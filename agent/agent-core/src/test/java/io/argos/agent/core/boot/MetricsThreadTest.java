@@ -123,6 +123,192 @@ class MetricsThreadTest {
     }
   }
 
+  /** Counts full snapshots and summaries. */
+  private static final class CountingTask implements MetricsThread.ActiveTask {
+    final AtomicInteger snapshots = new AtomicInteger();
+    final AtomicInteger summaries = new AtomicInteger();
+    final List<Long> summaryTimes = new ArrayList<Long>();
+
+    @Override
+    public void snapshot(long nowMs) {
+      snapshots.incrementAndGet();
+    }
+
+    @Override
+    public void summary(long nowMs) {
+      summaries.incrementAndGet();
+      summaryTimes.add(nowMs);
+    }
+  }
+
+  private static TraceRuntime emptyRuntime() {
+    return TraceRuntime.create(
+        AgentConfig.of(Collections.<String, String>emptyMap()), new AgentCounters());
+  }
+
+  private static AgentConfig config(String key, String value) {
+    return AgentConfig.of(Collections.singletonMap(key, value));
+  }
+
+  /** The first tick of a 10 s grid (a full snapshot is due on it). */
+  private static long base() {
+    return (System.currentTimeMillis() / 10_000L) * 10_000L + 200L;
+  }
+
+  @Test
+  @Tag("req:C-329")
+  @DisplayName(
+      "T-AG-131a the 1-second active summary goes out on every tick without a full snapshot and"
+          + " never on the tick of one (active.summary-interval-ms 1000, snapshots every 5 s); an"
+          + " extra tick within the second adds none")
+  void summaryCadenceSkipsFullTicks() {
+    CountingTask task = new CountingTask();
+    MetricsThread thread =
+        new MetricsThread(
+            AgentConfig.of(Collections.<String, String>emptyMap()),
+            emptyRuntime(),
+            null,
+            task,
+            () -> true);
+    long base = base();
+    thread.tick(base);
+    assertThat(task.snapshots.get()).isEqualTo(1);
+    assertThat(task.summaries.get()).as("the full snapshot's tick").isZero();
+    for (int s = 1; s <= 4; s++) {
+      thread.tick(base + s * 1_000L);
+    }
+    assertThat(task.snapshots.get()).isEqualTo(1);
+    assertThat(task.summaries.get()).as("ticks 1 to 4").isEqualTo(4);
+    thread.tick(base + 5_000L);
+    assertThat(task.snapshots.get()).isEqualTo(2);
+    assertThat(task.summaries.get()).as("skipped on the full snapshot's tick").isEqualTo(4);
+    thread.tick(base + 6_000L);
+    thread.tick(base + 6_500L);
+    assertThat(task.summaries.get()).as("one per second").isEqualTo(5);
+    assertThat(task.summaryTimes)
+        .containsExactly(base + 1_000L, base + 2_000L, base + 3_000L, base + 4_000L, base + 6_000L);
+  }
+
+  @Test
+  @Tag("req:C-329")
+  @DisplayName(
+      "T-AG-131b active.summary-interval-ms 0 sends no summary; 2000 one every other second; a"
+          + " remote change applies from the next tick (0 stops, 1000 resumes)")
+  void summaryIntervalAndRemoteChange() {
+    CountingTask off = new CountingTask();
+    MetricsThread offThread =
+        new MetricsThread(
+            config("active.summary-interval-ms", "0"), emptyRuntime(), null, off, () -> true);
+    long base = base();
+    for (int s = 0; s < 12; s++) {
+      offThread.tick(base + s * 1_000L);
+    }
+    assertThat(off.snapshots.get()).isEqualTo(3);
+    assertThat(off.summaries.get()).as("interval 0 = off").isZero();
+
+    CountingTask two = new CountingTask();
+    MetricsThread twoThread =
+        new MetricsThread(
+            config("active.summary-interval-ms", "2000"), emptyRuntime(), null, two, () -> true);
+    for (int s = 0; s <= 6; s++) {
+      twoThread.tick(base + s * 1_000L);
+    }
+    assertThat(two.summaryTimes)
+        .as("on the 2 s grid, not on the full snapshot's tick")
+        .containsExactly(base + 2_000L, base + 4_000L, base + 6_000L);
+
+    CountingTask remote = new CountingTask();
+    MetricsThread remoteThread =
+        new MetricsThread(
+            AgentConfig.of(Collections.<String, String>emptyMap()),
+            emptyRuntime(),
+            null,
+            remote,
+            () -> true);
+    io.argos.agent.core.config.LoadedConfig loaded =
+        new io.argos.agent.core.config.LoadedConfig(
+            AgentConfig.of(Collections.<String, String>emptyMap()),
+            new io.argos.agent.core.config.EffectiveConfig(
+                Collections.<String, io.argos.agent.core.config.EffectiveConfig.Entry>emptyMap()),
+            null,
+            Collections.<String>emptyList());
+    io.argos.agent.core.config.RuntimeConfig running =
+        new io.argos.agent.core.config.RuntimeConfig(loaded);
+    io.argos.agent.core.config.RuntimeConfig.install(running);
+    try {
+      remoteThread.tick(base);
+      remoteThread.tick(base + 1_000L);
+      assertThat(remote.summaries.get()).isEqualTo(1);
+      running.publish(
+          io.argos.agent.core.config.RuntimeConfig.State.of(
+              loaded.config(),
+              loaded.effective(),
+              Collections.singletonMap("active.summary-interval-ms", "0")));
+      remoteThread.tick(base + 2_000L);
+      remoteThread.tick(base + 3_000L);
+      assertThat(remote.summaries.get()).as("remote 0 stops them").isEqualTo(1);
+      running.publish(
+          io.argos.agent.core.config.RuntimeConfig.State.of(
+              loaded.config(),
+              loaded.effective(),
+              Collections.singletonMap("active.summary-interval-ms", "1000")));
+      remoteThread.tick(base + 4_000L);
+      assertThat(remote.summaries.get()).as("remote 1000 resumes them").isEqualTo(2);
+    } finally {
+      io.argos.agent.core.config.RuntimeConfig.install(null);
+    }
+  }
+
+  @Test
+  @Tag("req:C-329")
+  @DisplayName(
+      "T-AG-132a no summary while the session's server did not announce active_summary (the gate"
+          + " is read on every tick, so a new session turns them on or off at the next one); the"
+          + " agent's own gate sends none without a session")
+  void summaryGate() {
+    CountingTask task = new CountingTask();
+    final boolean[] accepted = {false};
+    MetricsThread thread =
+        new MetricsThread(
+            AgentConfig.of(Collections.<String, String>emptyMap()),
+            emptyRuntime(),
+            null,
+            task,
+            () -> accepted[0]);
+    long base = base();
+    for (int s = 0; s < 3; s++) {
+      thread.tick(base + s * 1_000L);
+    }
+    assertThat(task.summaries.get()).as("feature not announced").isZero();
+    accepted[0] = true;
+    thread.tick(base + 3_000L);
+    assertThat(task.summaries.get()).as("announced by the next session").isEqualTo(1);
+    accepted[0] = false;
+    thread.tick(base + 4_000L);
+    thread.tick(base + 6_000L);
+    assertThat(task.summaries.get()).as("a reconnect to an older server").isEqualTo(1);
+
+    io.argos.agent.core.transport.AgentSession none =
+        io.argos.agent.core.transport.AgentSession.current();
+    assertThat(
+            none == null
+                || !none.acceptsNow(io.argos.agent.core.transport.AgentSession.ACTIVE_SUMMARY))
+        .as("no established session with active_summary in a unit test")
+        .isTrue();
+    CountingTask noSession = new CountingTask();
+    MetricsThread agentGate =
+        new MetricsThread(
+            AgentConfig.of(Collections.<String, String>emptyMap()),
+            emptyRuntime(),
+            null,
+            noSession);
+    for (int s = 0; s < 4; s++) {
+      agentGate.tick(base + s * 1_000L);
+    }
+    assertThat(noSession.snapshots.get()).isEqualTo(1);
+    assertThat(noSession.summaries.get()).as("no session: no summary").isZero();
+  }
+
   private static List<QueueItem> drain(TraceRuntime runtime, BatchKind kind) {
     List<QueueItem> out = new ArrayList<QueueItem>();
     if (kind == BatchKind.METRICS) {

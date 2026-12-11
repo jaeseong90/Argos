@@ -78,6 +78,15 @@
   }, {
     "name" : "reauth",
     "frame" : "{\"op\":\"reauth\"}"
+  }, {
+    "name" : "ack pulse",
+    "frame" : "{\"op\":\"ack\",\"id\":\"p1\",\"topic\":\"pulse\",\"since\":\"2026-11-22T00:00:18.200Z\"}"
+  }, {
+    "name" : "push pulse",
+    "frame" : "{\"op\":\"push\",\"id\":\"p1\",\"topic\":\"pulse\",\"t\":\"2026-11-22T00:00:21.500Z\",\"data\":{\"window_end\":\"2026-11-22T00:00:20.000Z\",\"apps\":[{\"app_id\":3,\"count\":3,\"tps\":3.0,\"avg_ms\":186.667,\"error_count\":1,\"active\":5,\"instances\":[{\"instance_id\":12,\"count\":2,\"avg_ms\":250.0,\"error_count\":1,\"active\":3,\"active_elapsed_ms\":[2400,900,15],\"active_truncated\":false,\"active_at\":\"2026-11-22T00:00:19.000Z\",\"state\":\"UP\"},{\"instance_id\":13,\"count\":1,\"avg_ms\":60.0,\"error_count\":0,\"active\":2,\"active_elapsed_ms\":[],\"active_truncated\":true,\"active_at\":\"2026-11-22T00:00:13.000Z\",\"state\":\"WARN\"}]}]}}"
+  }, {
+    "name" : "error forbidden (pulse, application outside the scope)",
+    "frame" : "{\"op\":\"error\",\"id\":\"p2\",\"code\":\"forbidden\",\"message\":\"An application of the subscription is not visible to this session\"}"
   } ],
   "client" : [ {
     "name" : "subscribe xlog",
@@ -100,5 +109,8 @@
   }, {
     "name" : "ping",
     "frame" : "{\"op\":\"ping\",\"t\":1795305600123}"
+  }, {
+    "name" : "subscribe pulse",
+    "frame" : "{\"op\":\"subscribe\",\"id\":\"p1\",\"topic\":\"pulse\",\"params\":{\"apps\":[3]}}"
   } ]
 }

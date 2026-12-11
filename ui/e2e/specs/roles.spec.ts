@@ -25,6 +25,8 @@ import { credentialFile } from '../stack/paths';
  * licences are in the account menu since UI review round 3 (checked below), not in the side menu.
  */
 const VIEWER_MENU = [
+  // The live console (ADR-0011 C-329 (1)): first item of the overview area, every role.
+  'live',
   'overview',
   'dashboards',
   'explore',

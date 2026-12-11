@@ -67,6 +67,15 @@ public final class AgentSession {
   /** Bit of {@link #FEATURE_JDBC_ISSUE_STEP} for {@link #serverAccepts(int)}. */
   public static final int JDBC_ISSUE_STEP = 1;
 
+  /**
+   * {@code ServerHello.features} name (11 §4.2, ADR-0011 C-329 (5)): the server takes the 1-second
+   * {@code ActiveTransactionSnapshot} summaries ({@code summary_only}, {@code elapsed_ms}).
+   */
+  public static final String FEATURE_ACTIVE_SUMMARY = "active_summary";
+
+  /** Bit of {@link #FEATURE_ACTIVE_SUMMARY} for {@link #serverAccepts(int)}. */
+  public static final int ACTIVE_SUMMARY = 2;
+
   /** 11 §4.2: the agent reads at most 32 feature names of a {@code ServerHello}. */
   static final int MAX_FEATURES = 32;
 
@@ -78,7 +87,8 @@ public final class AgentSession {
   private final AgentIdentity identity;
   private final SessionClient session;
   private volatile byte[] userIdSalt = new byte[0];
-  // Bits of the known ServerHello.features of the last accepted session (0 before it).
+  // Bits of the known ServerHello.features of the current session (0 before the first one and
+  // from a session loss until the next ServerHello is recorded).
   private volatile int serverFeatures;
 
   // The last value each update method sent (null: nothing sent yet).
@@ -142,17 +152,39 @@ public final class AgentSession {
   }
 
   /**
-   * Whether the server of the last accepted session announced {@code feature} (a bit such as {@link
-   * #JDBC_ISSUE_STEP}) in {@code ServerHello.features}. False before the first session and with an
-   * older server. Any thread, no blocking.
+   * Whether the server of the current session announced {@code feature} (a bit such as {@link
+   * #JDBC_ISSUE_STEP}) in {@code ServerHello.features}. False before the first session, from a
+   * session loss until the next {@code ServerHello} is recorded, and with an older server. Any
+   * thread, no blocking.
    */
   public boolean serverAccepts(int feature) {
     return (serverFeatures & feature) != 0;
   }
 
-  /** Records the features of an accepted {@code ServerHello} (argos-io). */
+  /**
+   * True while a session is established and its server announced {@code feature}: what a producer
+   * of an additive message checks right before it builds one (ADR-0011 C-329 (5): the 1-second
+   * active summary). Any thread, no blocking.
+   */
+  public boolean acceptsNow(int feature) {
+    return serverAccepts(feature) && established();
+  }
+
+  /**
+   * Records the features of an accepted {@code ServerHello} (argos-io): read again on every
+   * accepted session, so a reconnect to an older server turns a feature off.
+   */
   void serverFeatures(List<String> names) {
     serverFeatures = featureBits(names);
+  }
+
+  /**
+   * Forgets the features when the session is lost (argos-io): the session client marks the next
+   * session established just before its {@code ServerHello} is recorded, and in between no producer
+   * may take the previous server's features for the new one.
+   */
+  void sessionLost() {
+    serverFeatures = 0;
   }
 
   /**
@@ -169,6 +201,8 @@ public final class AgentSession {
       }
       if (FEATURE_JDBC_ISSUE_STEP.equals(name)) {
         bits |= JDBC_ISSUE_STEP;
+      } else if (FEATURE_ACTIVE_SUMMARY.equals(name)) {
+        bits |= ACTIVE_SUMMARY;
       }
     }
     return bits;

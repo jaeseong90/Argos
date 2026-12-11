@@ -1231,6 +1231,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/ui/menu': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Change the menu display setting
+     * @description Replaces both lists. Ids match ^[a-z][a-z0-9-]{0,63}$, at most 100 per list, duplicates are kept once. The areas overview and admin and the screens live, overview and admin-* cannot be hidden (400 not_hideable). Unknown ids are kept (a newer UI may know them). Hiding is not a permission.
+     */
+    put: operations['ui_menu_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/users': {
     parameters: {
       query?: never;
@@ -2597,6 +2617,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/apps/{appId}/xlog/groups': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * XLog transactions grouped by one dimension
+     * @description The transactions of the XLog filters and of a Y-axis rectangle (y between y_min and y_max; y is elapsed_ms by default or one of sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count, ext_count; y_min 0 by default, so an unmeasured CPU time of -1 is left out) grouped by service, instance, user, ip, trace, error (exception class of failed transactions) or status (HTTP status), count descending. data.total is the number of groups, data.truncated (and meta.truncated) says that more groups than limit exist. user and ip group the stored values as they are (a hashed user id stays hashed; ip only rows in mode full) and only when instances of the application record them: otherwise 400 group_by/not_collected. Range at most 24 h.
+     */
+    get: operations['xlog_groups'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/apps/{appId}/xlog/summary': {
     parameters: {
       query?: never;
@@ -2608,7 +2648,7 @@ export interface paths {
     put?: never;
     /**
      * Summary of a dragged XLog rectangle
-     * @description count, then the 10 largest groups by service, instance, exception class (failed transactions) and HTTP status. Range at most 24 h. A read-only query whose filters travel in the body.
+     * @description count, then the 10 largest groups by service, instance, exception class (failed transactions) and HTTP status. Range at most 24 h. A read-only query whose filters travel in the body. y, y_min and y_max bound a Y-axis column other than elapsed_ms as on GET .../xlog/groups (ADR-0011 C-331 (6)); min_ms and max_ms still bound elapsed_ms.
      */
     post: operations['xlog_summarize'];
     delete?: never;
@@ -4702,6 +4742,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/live/pulse': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The last seconds of the live console's 1-second windows
+     * @description The pulse windows (the data of the WebSocket topic pulse) of the applications that the server holds in memory: per application the newest 600 one-second windows, oldest first; a window lists the requested applications that have it, in the order requested. Every kind of transaction counts; ids only, no names. Elapsed lists are kept for the newest 10 windows only (older windows have active_elapsed_ms [] and active_truncated true when active > 0). After a server start the history begins then: meta.since is the start of the first window the server closed (absent before the first). An application out of the user's scope or unknown is 404.
+     */
+    get: operations['live_pulse_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/map': {
     parameters: {
       query?: never;
@@ -5851,6 +5911,26 @@ export interface paths {
      * @description The response of transactions_get as an attachment (argos-transaction-<txId>.json); heavy bucket; recorded as EXPORT_CSV (view transaction_detail, format json) and, when full bind parameters are included, SENSITIVE_VIEW.
      */
     get: operations['transactions_export'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/ui/menu': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The menu display setting
+     * @description Areas and screens an administrator hid from the side menu, and the screens the menu marks Beta. Display only: a hidden screen still opens for whoever may open it.
+     */
+    get: operations['ui_menu_get'];
     put?: never;
     post?: never;
     delete?: never;
@@ -10630,6 +10710,10 @@ export interface components {
       data: components['schemas']['TopologyMapDetail'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeUiMenu: {
+      data: components['schemas']['UiMenu'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeUserPreferences: {
       data: components['schemas']['UserPreferences'];
       meta: components['schemas']['QueryMeta'];
@@ -12129,6 +12213,43 @@ export interface components {
       allowed?: boolean;
       /** @description Required, not empty, when allowed is true (400 invalid_request, kiosk_session.ip_cidrs required); ignored when allowed is false */
       ip_cidrs?: string[];
+    };
+    LivePulse: {
+      apps: components['schemas']['LivePulseApp'][];
+      /** Format: date-time */
+      window_end: string;
+    };
+    LivePulseApp: {
+      /** Format: int64 */
+      active: number | null;
+      /** Format: int32 */
+      app_id: number;
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      count: number;
+      /** Format: int64 */
+      error_count: number;
+      instances: components['schemas']['LivePulseInstance'][];
+      /** Format: double */
+      tps: number;
+    };
+    LivePulseInstance: {
+      /** Format: int64 */
+      active: number | null;
+      /** Format: date-time */
+      active_at: string | null;
+      active_elapsed_ms: number[];
+      active_truncated: boolean;
+      /** Format: double */
+      avg_ms: number | null;
+      /** Format: int64 */
+      count: number;
+      /** Format: int64 */
+      error_count: number;
+      /** Format: int32 */
+      instance_id: number;
+      state: string;
     };
     LogHistogram: {
       buckets: components['schemas']['LogHistogramBucket'][];
@@ -13958,6 +14079,8 @@ export interface components {
       sampling?: components['schemas']['QuerySampling'];
       /** Format: int64 */
       shown?: number;
+      /** Format: date-time */
+      since?: string;
       /** Format: int32 */
       slow_threshold_ms?: number;
       /** @enum {string} */
@@ -14648,6 +14771,10 @@ export interface components {
       data: components['schemas']['InstanceComparison'][];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeListLivePulse: {
+      data: components['schemas']['LivePulse'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeListLogLogger: {
       data: components['schemas']['LogLogger'][];
       meta: components['schemas']['QueryMeta'];
@@ -14750,6 +14877,10 @@ export interface components {
     };
     ResponseEnvelopeTransactionDetail: {
       data: components['schemas']['TransactionDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    ResponseEnvelopeXlogGroups: {
+      data: components['schemas']['XlogGroups'];
       meta: components['schemas']['QueryMeta'];
     };
     ResponseEnvelopeXlogSummary: {
@@ -16397,6 +16528,18 @@ export interface components {
       trace_id?: string;
       user_id?: string;
       version_id?: string[];
+      /** @description The Y-axis column of an XLog drag (ADR-0011 C-331 (6)): elapsed_ms (default), sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count or ext_count; other values 400 y/unsupported_value */
+      y?: string;
+      /**
+       * Format: int64
+       * @description The y column at most (default unbounded)
+       */
+      y_max?: number;
+      /**
+       * Format: int64
+       * @description The y column at least (default 0, so an unmeasured CPU time of -1 is left out; negative 400 y_min/out_of_range)
+       */
+      y_min?: number;
     };
     TransactionSearchRequest: {
       cursor?: string;
@@ -16511,6 +16654,17 @@ export interface components {
       /** Format: int64 */
       total_ms: number;
     };
+    UiMenu: {
+      beta_screens: string[];
+      hidden_areas: string[];
+      hidden_screens: string[];
+    };
+    UiMenuUpdateRequest: {
+      /** @description Area ids, ^[a-z][a-z0-9-]{0,63}$, at most 100 */
+      hidden_areas: string[];
+      /** @description Screen ids, ^[a-z][a-z0-9-]{0,63}$, at most 100 */
+      hidden_screens: string[];
+    };
     UpdateChannelRequest: {
       allow_http?: boolean;
       api_base?: string;
@@ -16597,12 +16751,44 @@ export interface components {
         [key: string]: Untrusted;
       };
     };
+    XlogGroup: {
+      /** Format: double */
+      avg_ms: number;
+      /** Format: int64 */
+      count: number;
+      /** Format: int64 */
+      errors: number;
+      key: Untrusted;
+      label: Untrusted | null;
+      /** Format: int64 */
+      max_ms: number;
+      /** Format: int64 */
+      sum_ms: number;
+    };
+    XlogGroups: {
+      groups: components['schemas']['XlogGroup'][];
+      /** Format: int64 */
+      total: number;
+      truncated: boolean;
+    };
     XlogPoints: {
+      /** @description CPU time in ms per point, -1 when not measured (virtual threads); only when fields names it */
+      cpu_time_ms?: number[];
+      /** @description Connection wait in ms per point; only when fields names it */
+      dbc_wait_ms?: number[];
       dictionary: components['schemas']['XlogDictionary'];
       elapsed_ms: number[];
+      /** @description Outgoing calls per point; only when fields names it */
+      ext_count?: number[];
+      /** @description Outgoing call time in ms per point; only when fields names it */
+      ext_time_ms?: number[];
       instance_id: number[];
       kind: number[];
       service_id: string[];
+      /** @description SQL statements per point; only when fields names it */
+      sql_count?: number[];
+      /** @description SQL time in ms per point; only when fields names it (ADR-0011 C-331) */
+      sql_time_ms?: number[];
       status: number[];
       ts: number[];
       tx_id: string[];
@@ -16656,6 +16842,18 @@ export interface components {
       min_ms?: number;
       service?: string[];
       to: string;
+      /** @description The Y-axis column of the rectangle (ADR-0011 C-331 (6)): elapsed_ms (default), sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count or ext_count; other values 400 y/unsupported_value */
+      y?: string;
+      /**
+       * Format: int64
+       * @description The y column at most (default unbounded)
+       */
+      y_max?: number;
+      /**
+       * Format: int64
+       * @description The y column at least (default 0, so an unmeasured CPU time of -1 is left out; negative 400 y_min/out_of_range)
+       */
+      y_min?: number;
     };
     XlogSummaryService: {
       /** Format: double */
@@ -18715,6 +18913,30 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeIssuedTokenResponse'];
+        };
+      };
+    };
+  };
+  ui_menu_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['UiMenuUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeUiMenu'];
         };
       };
     };
@@ -20897,6 +21119,8 @@ export interface operations {
         limit?: number;
         /** @description status (default), instance or service: a UI hint, validated only */
         color_by?: string;
+        /** @description Y-axis columns added to every point under the same names (ADR-0011 C-331): comma-separated, any of sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count, ext_count; cpu_time_ms is -1 when not measured. An unknown name is 400 fields/unsupported_value */
+        fields?: string[];
       };
       header?: never;
       path: {
@@ -20913,6 +21137,54 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['XlogResponse'];
+        };
+      };
+    };
+  };
+  xlog_groups: {
+    parameters: {
+      query: {
+        /** @description Range start, ISO-8601 UTC */
+        from: string;
+        /** @description Range end (exclusive) */
+        to: string;
+        /** @description service, instance, user, ip, trace, error or status */
+        group_by: string;
+        /** @description HTTP (default), BATCH, MESSAGE, ALL */
+        kind?: string;
+        /** @description Service keys (decimal), repeatable, at most 100 */
+        service?: string[];
+        /** @description Instances, repeatable, at most 100 */
+        instance?: number[];
+        error?: boolean;
+        /** @description JDBC resource issues: true or one kind name (as GET .../xlog) */
+        jdbc_issue?: string;
+        min_ms?: number;
+        max_ms?: number;
+        /** @description The bounded Y-axis column (default elapsed_ms) */
+        y?: string;
+        /** @description The y column at least (default 0) */
+        y_min?: number;
+        /** @description The y column at most (default no bound) */
+        y_max?: number;
+        /** @description Most groups, 1 to 200 (default 50) */
+        limit?: number;
+      };
+      header?: never;
+      path: {
+        appId: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeXlogGroups'];
         };
       };
     };
@@ -23970,6 +24242,31 @@ export interface operations {
       };
     };
   };
+  live_pulse_get: {
+    parameters: {
+      query: {
+        /** @description Applications, repeatable, 1 to 12 */
+        app: number[];
+        /** @description Seconds of history, 1 to 600 (default 600) */
+        seconds?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeListLivePulse'];
+        };
+      };
+    };
+  };
   map_get: {
     parameters: {
       query: {
@@ -25634,6 +25931,26 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeTransactionDetail'];
+        };
+      };
+    };
+  };
+  ui_menu_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeUiMenu'];
         };
       };
     };

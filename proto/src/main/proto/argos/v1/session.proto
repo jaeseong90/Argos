@@ -178,6 +178,8 @@ message ServerHello {
   bytes user_id_salt = 18;
   // Additive (JENNIFER P0, C-310, DSN-11-12): names of the additive features this server accepts
   // (<= 32 names, each <= 32 B). "jdbc_issue_step": the server stores StepType.JDBC_ISSUE steps.
+  // "active_summary" (ADR-0011 C-329 (5)): the server takes 1-second ActiveTransactionSnapshot
+  // summaries (summary_only, elapsed_ms) between full snapshots.
   // An older server sends none; the agent ignores names it does not know.
   repeated string features = 19;
 }

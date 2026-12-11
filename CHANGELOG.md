@@ -2029,8 +2029,63 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   `versions/<version>/argos-agent.jar` and switch the link `argos-agent.jar` atomically, never
   touching a jar a running JVM has open, keep the last 3 versions, and offer `--status` (JVMs that
   still run an older version) and `--rollback`.
+- Agent 1-second active summary for the live console (ADR-0011 C-329 (5)). Between the full active
+  snapshots (every 5 seconds, unchanged) the agent sends, once a second, how many transactions run
+  and how long each has run (`ActiveTransactionSnapshot.summary_only` and `elapsed_ms`, the 500
+  longest, descending), without any other detail. It sends them only to a collector that announces
+  the feature `active_summary` and never on the tick of a full snapshot; the collector does not
+  store them. New agent key `active.summary-interval-ms` (default `1000`, `0` turns it off, otherwise
+  1000 to 5000, remote by default: it joins the default `remote-config.allow`).
+- Agent key `sampling.profile.normal-max-per-second` (default `50`, `0` = no cap, at most 10,000,
+  remote through `sampling.**`; ADR-0011 C-330): at most this many normal transactions per second
+  keep their profile on one instance; errors, slow transactions and transactions with a JDBC
+  resource issue are never held back by it. The agent self metric
+  `argos_agent_profiles_capped_total` (also in the self-diagnosis) counts the normal transactions
+  the cap left without a profile.
+- Live console pulse (ADR-0011 C-329 (4)): the WebSocket topic `pulse` (params `apps`, 1 to 12)
+  pushes one 1-second window a second per application: transactions, average, errors, active count
+  and the elapsed times of the running transactions (the 200 longest) per instance, with its state.
+  A second closes 1.5 seconds after its end and rows that arrive later are left out. The server
+  keeps the last 600 seconds per application in memory: `GET /api/v1/live/pulse?app=..&seconds=..`
+  (with `meta.since`, the first window since the server started). A subscription or request that
+  names an application the user cannot see is refused (`forbidden` / 404). The collector announces
+  `active_summary` and keeps each instance's latest 1-second summary in memory only.
+- XLog depth (ADR-0011 C-331): `GET /api/v1/apps/{appId}/xlog` and the WebSocket `xlog` topic take
+  `fields` (`sql_time_ms`, `ext_time_ms`, `cpu_time_ms`, `dbc_wait_ms`, `sql_count`, `ext_count`)
+  and return those columns next to the points; `GET /api/v1/apps/{appId}/xlog/groups` groups the
+  transactions of a dragged rectangle (`y` one of those columns or `elapsed_ms`) by service,
+  instance, user, IP, trace, error or status (user and IP only when an instance collects them).
+  `POST /api/v1/apps/{appId}/xlog/summary` and the `POST /api/v1/apps/{appId}/transactions/search`
+  filters take the same `y`, `y_min` and `y_max`, so a drag in another column narrows the summary
+  and the list too.
+- Menu display setting (ADR-0011 C-332 (1)): `GET /api/v1/ui/menu` lists the areas and screens an
+  administrator hid and the beta screens; `PUT /api/v1/admin/ui/menu` (administrators, audited
+  `UI_MENU_CHANGED`) changes them. Hiding is display only, not a permission; the overview, admin
+  and live console cannot be hidden.
+- Live console screen `/live` (ADR-0011 C-329 (1)-(3)), the first item of the overview area: a
+  status strip, an active equalizer per instance (running transactions stacked by the viewer's
+  elapsed thresholds, 30-second average line, a click opens the instance's running transactions),
+  the live XLog of every chosen application, 1-second lines for TPS, average response time, errors
+  and active over the last 10 minutes (per application or total), instance resources and the alert
+  and event panels. Up to 12 applications (`apps` URL key, default: the busiest visible ones); a
+  missing second is a gap and a stale badge shows after 10 s. Opens dark while the theme preference
+  is "system", supports `?kiosk=1` and a 1920x1080 wall layout.
+- Menu visibility in the UI (ADR-0011 C-332): the side menu leaves out the areas and screens an
+  administrator hid (hidden screens still open by address, with a note) and marks beta screens;
+  administrators choose them in the "Menu visibility" card of Administration > Configuration.
 ### Changed
 
+- The start page after sign-in (`/`) is the live console (`/live`) instead of the overview, which
+  stays at `/overview` as the next item of the overview area (ADR-0011 C-329 (1)).
+- Every normal transaction keeps its profile by default (ADR-0011 C-330): the agent default of
+  `sampling.profile.normal-rate` goes from `0.1` to `1.0`, within the new cap of 50 normal profiles
+  per second per instance (`sampling.profile.normal-max-per-second`). Clicking any XLog point shows
+  its steps. **The profile storage grows after the agent upgrade**: an instance with 50 or more
+  requests per second sends about 50 normal profiles a second instead of 10 % of its requests (with
+  500 transactions per second on 50 instances, profiles take about 8.3 GB a day instead of about
+  1 GB). The agent's CPU guard still halves the rate (1.0 to 0.5) when the agent threads use more
+  than 1 % of the host CPU. To go back, set `sampling.profile.normal-rate: 0.1` (locally or as a
+  remote change); see `docs/upgrade/0.1.md`.
 - The left menu opens only the current area (docs/26 chapter 1, ADR-0011 C-325). Clicking another
   area's heading opens it for a while (one at a time) and it closes when the current area changes;
   nothing is stored per user any more, and the default folded areas are gone. The infrastructure

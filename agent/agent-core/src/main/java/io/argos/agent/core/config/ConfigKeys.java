@@ -88,6 +88,10 @@ public final class ConfigKeys {
       "sampling.profile.slow-threshold-ms.services.";
 
   public static final String NORMAL_RATE = "sampling.profile.normal-rate";
+
+  /** Normal-transaction profiles per wall-clock second at most (ADR-0011 C-330 (2)); 0 = no cap. */
+  public static final String NORMAL_MAX_PER_SECOND = "sampling.profile.normal-max-per-second";
+
   public static final String MAX_STEPS = "sampling.profile.max-steps";
 
   // --- capture.* ------------------------------------------------------------------------------
@@ -213,6 +217,11 @@ public final class ConfigKeys {
   /** Least step elapsed time before an active item carries its step detail (C-319, 10 §20.4). */
   public static final String ACTIVE_DETAIL_MIN_MS = "active.detail-min-ms";
 
+  /**
+   * Milliseconds between the active summaries of the live console (ADR-0011 C-329 (5)); 0 = off.
+   */
+  public static final String ACTIVE_SUMMARY_INTERVAL_MS = "active.summary-interval-ms";
+
   // --- sql.* ----------------------------------------------------------------------------------
   public static final String SQL_MAX_LENGTH = "sql.max-length";
   public static final String SQL_BACKSLASH_ESCAPE = "sql.backslash-escape";
@@ -309,7 +318,7 @@ public final class ConfigKeys {
       "sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled,"
           + " transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth,"
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
-          + " active.detail-min-ms,"
+          + " active.detail-min-ms, active.summary-interval-ms,"
           + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
           + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
           + " metrics.micrometer.enabled, metrics.gc-events.enabled,"
@@ -383,10 +392,18 @@ public final class ConfigKeys {
             .remote(KeySpec.Remote.Y));
     add(
         KeySpec.builder(NORMAL_RATE, KeySpec.Type.DOUBLE)
-            .defaultValue("0.1")
+            .defaultValue("1.0")
             .range(0.0, 1.0)
             .remote(KeySpec.Remote.Y)
             .description("Share (0..1) of normal transactions whose profile is sent."));
+    add(
+        integer(
+                NORMAL_MAX_PER_SECOND,
+                "50",
+                0,
+                10_000,
+                "Normal-transaction profiles per second at most (0 = no cap).")
+            .remote(KeySpec.Remote.Y));
     add(
         integer(
                 MAX_STEPS,
@@ -795,6 +812,15 @@ public final class ConfigKeys {
                 0,
                 60_000,
                 "Step milliseconds before an active item carries its step detail.")
+            .remote(KeySpec.Remote.Y));
+    add(
+        integer(
+                ACTIVE_SUMMARY_INTERVAL_MS,
+                "1000",
+                1000,
+                5000,
+                "Milliseconds between the active summaries of the live console (0 = off).")
+            .orZero()
             .remote(KeySpec.Remote.Y));
 
     // sql.*

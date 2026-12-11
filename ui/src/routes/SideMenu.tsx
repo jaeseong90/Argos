@@ -28,7 +28,9 @@
 // Left folds an open one or, on an item, moves to its area's heading. The collapsed menu (an icon
 // rail, 'argos.ui.sidebar') shows every item and no fold buttons, so the focus never lands on a
 // hidden control.
-// Items the user's role cannot open are hidden (useCan; the server enforces regardless). Links
+// Items the user's role cannot open are hidden (useCan; the server enforces regardless). Areas and
+// screens an administrator hid (GET /ui/menu, ADR-0011 C-332) are left out too; their routes still
+// open. Beta screens carry a "Beta" badge (screens.ts `beta`, and the server's beta list). Links
 // carry the global state (docs/15 §5). A menu screen whose path prefixes another's ("alerts" of
 // "alerts/rules") matches its own path only (NavLink `end`), so one item is highlighted at a time.
 import { useQuery } from '@tanstack/react-query';
@@ -39,6 +41,7 @@ import { NavLink, useLocation } from 'react-router';
 import { countAlertHealthFindings } from '../api/alertHealth';
 import type { App } from '../api/apps';
 import { queryKeys } from '../api/queryKeys';
+import { useUiMenu, type UiMenu } from '../api/uiMenu';
 import { hasNavIcon, NavIcon } from '../components/NavIcon';
 import { SafeText } from '../components/SafeText';
 import { useAuthStore } from '../state/authStore';
@@ -47,6 +50,7 @@ import { readRecentApps } from '../state/preferences';
 import { useUiStore } from '../state/uiStore';
 
 import { AREA_ICONS, AREAS, HIDDEN_AREAS, type Area } from './areas';
+import { hiddenFromMenu, isBeta } from './menuVisibility';
 import { useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
 import { SCREENS, type ScreenDef } from './screens';
 import { useApps } from './TopBar';
@@ -147,20 +151,29 @@ export function toggleArea(
 /**
  * The menu screens of an area the user may open, in registry order. Application screens are listed
  * on routes without an application too (docs/15 §3.3), so the menu keeps the same items in the
- * same places on every screen. A hidden area (none since C-307, routes/areas.ts) has none.
+ * same places on every screen. A hidden area (none since C-307, routes/areas.ts) has none, and so
+ * has an area the administrator hid; a screen the administrator hid is left out (C-332).
  */
-export function menuItems(area: Area, allowed: (screen: ScreenDef) => boolean): ScreenDef[] {
+export function menuItems(
+  area: Area,
+  allowed: (screen: ScreenDef) => boolean,
+  menu?: UiMenu,
+): ScreenDef[] {
   if (HIDDEN_AREAS.has(area)) {
     return [];
   }
-  return SCREENS.filter((screen) => screen.menu && screen.area === area && allowed(screen));
+  return SCREENS.filter(
+    (screen) =>
+      screen.menu && screen.area === area && allowed(screen) && !hiddenFromMenu(screen, menu),
+  );
 }
 
 /** The areas the menu shows for a user, each with its items (areas without items left out). */
 export function menuAreas(
   allowed: (screen: ScreenDef) => boolean,
+  menu?: UiMenu,
 ): { readonly area: Area; readonly items: ScreenDef[] }[] {
-  return AREAS.map((area) => ({ area, items: menuItems(area, allowed) })).filter(
+  return AREAS.map((area) => ({ area, items: menuItems(area, allowed, menu) })).filter(
     (entry) => entry.items.length > 0,
   );
 }
@@ -219,6 +232,8 @@ export function SideMenu() {
   const setCollapsed = useUiStore((s) => s.setSidebarCollapsed);
   const { hrefFor } = useCarriedNavigation();
   const allowed = (screen: ScreenDef): boolean => can(screen.permission, role, granted, appAccess);
+  // The administrator's menu choices (C-332): read once per session; until then nothing is hidden.
+  const uiMenu = useUiMenu().data;
   const current = useCurrentScreen();
   const { pathname } = useLocation();
   const navRef = useRef<HTMLElement>(null);
@@ -236,7 +251,7 @@ export function SideMenu() {
   const setFolded = (area: Area, next: boolean): void => {
     setChoices((prev) => toggleArea(prev, currentArea, area, !next));
   };
-  const areas = menuAreas(allowed);
+  const areas = menuAreas(allowed, uiMenu);
   const foldKey = areas.map(({ area }) => (folded(area) ? '1' : '0')).join('');
 
   // The current item in view after every route change (the menu scrolls on its own).
@@ -360,6 +375,7 @@ export function SideMenu() {
                 area={single ? undefined : area}
                 appId={screen.scope === 'app' ? linkAppId : appId}
                 collapsed={collapsed}
+                beta={isBeta(screen, uiMenu)}
                 badge={screen.id === 'alerts' && !isFolded}
                 hrefFor={hrefFor}
                 onKeyDown={onKeyDown}
@@ -462,6 +478,7 @@ function MenuItem({
   area,
   appId,
   collapsed,
+  beta,
   badge,
   hrefFor,
   onKeyDown,
@@ -472,6 +489,8 @@ function MenuItem({
   /** The application the item opens (application screens), or the route's. */
   readonly appId: number | null;
   readonly collapsed: boolean;
+  /** Shows the "Beta" badge after the label (C-332 (2)). */
+  readonly beta: boolean;
   /** Shows the alert setup health badge (the item of an open area; a folded one has it on its heading). */
   readonly badge: boolean;
   readonly hrefFor: (screen: ScreenDef, appId?: number | null) => string;
@@ -480,6 +499,12 @@ function MenuItem({
   const { t } = useTranslation(['common', 'shell']);
   const short = menuLabelKey(screen.label);
   const label = short === undefined ? t(`shell:screen.${screen.label}`) : t(short);
+  // In the icon rail the tag is read, not shown (like the label), and joins the item's tooltip.
+  const betaBadge = beta ? (
+    <span className="side-menu__beta" data-testid={`side-menu-${screen.id}-beta`}>
+      {collapsed ? ` · ${t('shell:menu.beta')}` : t('shell:menu.beta')}
+    </span>
+  ) : null;
   const icon = (
     <span className="side-menu__icon" aria-hidden="true">
       {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}
@@ -499,6 +524,7 @@ function MenuItem({
         >
           {icon}
           <span className="side-menu__label">{label}</span>
+          {betaBadge}
         </span>
       </li>
     );
@@ -511,13 +537,14 @@ function MenuItem({
         className={({ isActive }) =>
           isActive ? 'side-menu__link side-menu__link--active' : 'side-menu__link'
         }
-        title={collapsed ? label : undefined}
+        title={collapsed ? (beta ? `${label} · ${t('shell:menu.beta')}` : label) : undefined}
         data-area={area}
         onKeyDown={onKeyDown}
         data-testid={`side-menu-${screen.id}`}
       >
         {icon}
         <span className="side-menu__label">{label}</span>
+        {betaBadge}
         {badge ? <HealthBadge /> : null}
       </NavLink>
     </li>

@@ -67,7 +67,8 @@ final class XlogBundler {
               session.instanceId(),
               p.serviceId(),
               p.kind().getNumber(),
-              p.jdbcIssues()));
+              p.jdbcIssues(),
+              p.depth()));
     }
     if (accepted.isEmpty()) {
       return new Offered(0, late, 0);

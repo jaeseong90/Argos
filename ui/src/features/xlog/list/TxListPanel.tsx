@@ -191,8 +191,9 @@ export function TxListPanel({
         filters: query.filters,
         sort: query.sort,
         sel: query.sel,
+        y: query.y,
       }),
-    [appId, query.time, query.kind, query.filters, query.sort, query.sel],
+    [appId, query.time, query.kind, query.filters, query.sort, query.sel, query.y],
   );
   const selKey = selectionKey(query);
   const hasSelection = query.sel !== undefined;
@@ -205,7 +206,7 @@ export function TxListPanel({
       range: { from: Date.parse(call.body.from ?? ''), to: Date.parse(call.body.to ?? '') },
       kind: query.kind,
       filters: query.filters,
-      extra: { sel: selKey, sort },
+      extra: { sel: selKey, sort, y: query.y ?? 'elapsed' },
     }),
     queryFn: ({ signal }) => searchTransactions(call, signal),
     enabled,

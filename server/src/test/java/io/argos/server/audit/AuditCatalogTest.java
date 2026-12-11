@@ -178,7 +178,8 @@ class AuditCatalogTest {
   void enumEqualsSnapshot() throws IOException {
     List<String> names = Arrays.stream(AuditEvent.values()).map(Enum::name).toList();
     assertThat(names).containsExactlyElementsOf(snapshot().catalog());
-    assertThat(names).hasSize(123).doesNotHaveDuplicates();
+    // 124: UI_MENU_CHANGED added by ADR-0011 C-332 (1) (the menu display setting, SEC-139).
+    assertThat(names).hasSize(124).doesNotHaveDuplicates();
   }
 
   @Test

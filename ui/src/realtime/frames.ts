@@ -6,8 +6,8 @@
 // payload with its own schema and marks collected strings with untrusted() (SEC-60).
 import { z } from '../app/zod';
 
-/** Topics of docs/14 §5.3. */
-export const TOPICS = ['xlog', 'counter', 'active', 'alert', 'overview', 'admin'] as const;
+/** Topics of docs/14 §5.3 (`pulse`: the live console's one-second windows, ADR-0011 C-329 (4)). */
+export const TOPICS = ['xlog', 'counter', 'active', 'alert', 'overview', 'admin', 'pulse'] as const;
 export type Topic = (typeof TOPICS)[number];
 
 /** Subscription parameters (docs/14 §5.2): app id, env, kind, filter arrays. */

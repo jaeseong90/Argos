@@ -8,6 +8,7 @@ import io.argos.server.api.query.CursorCodec;
 import io.argos.server.api.query.QueryLimits;
 import io.argos.server.api.query.QuerySources;
 import io.argos.server.api.query.UntrustedStrings;
+import io.argos.server.api.xlog.YRange;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.privacy.salt.UserIdHasher;
 import io.argos.server.storage.query.DictionaryNames;
@@ -233,6 +234,7 @@ public class TransactionSearchService {
     if (minMs > maxMs) {
       throw new ApiException(ErrorCode.FILTER_INVALID).detail("max_ms", "below_min_ms");
     }
+    YRange y = YRange.parse(f.y(), f.yMin(), f.yMax());
     RemoteIps.Filter ip =
         f.remoteIp() == null ? null : RemoteIps.filter(QueryLimits.text("remote_ip", f.remoteIp()));
     if (f.userId() != null) {
@@ -259,6 +261,7 @@ public class TransactionSearchService {
     note(set, "trace_id", trace != null);
     int jdbcMask = JdbcIssueKinds.mask(f.jdbcIssue());
     note(set, "jdbc_issue", jdbcMask != 0);
+    note(set, "y", YRange.given(f.y(), f.yMin(), f.yMax()));
 
     boolean byElapsed = sort.field().equals("elapsed_ms");
     String scope =
@@ -285,7 +288,8 @@ public class TransactionSearchService {
                 versions,
                 f.hasProfile(),
                 trace,
-                jdbcMask);
+                jdbcMask,
+                y);
     List<String> cursor = null;
     if (req.cursor() != null && !req.cursor().isEmpty()) {
       List<String> values = cursors.decode(scope, req.cursor());
@@ -332,6 +336,7 @@ public class TransactionSearchService {
             .int64("has_profile", f.hasProfile() == null ? -1 : (f.hasProfile() ? 1 : 0))
             .string("trace", trace == null ? "" : trace)
             .int64("jdbc_mask", jdbcMask);
+    params = y.apply(params);
     boolean exceeded = from.isBefore(sources.now().minus(sources.xlogRetention()));
     return new Plan(
         appId,

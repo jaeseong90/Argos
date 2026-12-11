@@ -92,6 +92,7 @@
 | `shown/total` | XLog·검색에서 표시 수와 전체 수. `total`은 `count()` 선조회 값 |
 | `sampling` | XLog 10만 점 초과 서버 샘플링(A-5) 적용 여부와 규칙 문자열 |
 | `retention_exceeded` | 범위 일부가 원본 보존(30일) 밖이면 true. UI "원본 보존 기간 경과" 표시(D-03) |
+| `since` | 메모리 이력을 주는 응답의 첫 데이터 시각(ISO-8601 UTC). 지금은 `GET /live/pulse`(4.29)만 싣고, 서버가 첫 창을 닫기 전에는 없다. 서버 기동 뒤 그 시각보다 이른 이력은 없다는 뜻이다(가산, ADR-0011 C-329 (4)) |
 | 목록 응답 | `data`는 배열, `meta.next_cursor`로 이어 받는다 |
 
 ### 2.6 에러 스키마·상태 코드 (DSN-14-05)
@@ -221,8 +222,9 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `GET /apps/{appId}/xlog` | viewer | `from`, `to`, `kind`, `service[]`, `instance[]`, `error?`, `min_ms?`, `max_ms?`, `limit≤100000`, `color_by?: status\|instance\|service` | **컬럼형 JSON**: `data: { tx_id: string[](u64 문자열), ts: number[](epoch ms), elapsed_ms: number[], status: number[](0 정상 1 지연 2 에러), instance_id: number[], service_id: string[](u64 문자열), kind: number[] }`, `data.dictionary: { service: {id: name}, instance: {id: name} }`, `meta.shown/total/sampling`, `meta.slow_threshold_ms`, `meta.outages[]` | `xlog` | 범위 ≤ 24h. 10만 점 초과 시 A-5 샘플링(결정적). 응답 gzip. 2초(N-07) |
-| `POST /apps/{appId}/xlog/summary` | viewer | `{ from, to, min_ms, max_ms, kind, service[], instance[] }`(드래그 영역) | `{ count, by_service: [{service_id, name, count, avg_ms, max_ms, errors}](상위 10), by_instance[], by_error_class[], by_status[], p50_ms, p95_ms, percentiles_estimated }`. `p50_ms`·`p95_ms`는 영역의 `elapsed_ms` 최근접 순위(정렬한 값의 `ceil(p·n)`번째, 건수 0이면 null), 200만 건 초과는 t-digest 추정으로 `percentiles_estimated: true`(ADR-0010 C-270) | `xlog` | 범위 ≤ 24h, 1초 |
+| `GET /apps/{appId}/xlog` | viewer | `from`, `to`, `kind`, `service[]`, `instance[]`, `error?`, `min_ms?`, `max_ms?`, `limit≤100000`, `color_by?: status\|instance\|service`, `fields?`(쉼표 목록 또는 반복, ≤ 6: `sql_time_ms`·`ext_time_ms`·`cpu_time_ms`·`dbc_wait_ms`·`sql_count`·`ext_count`, 대소문자 무시, 모르는 이름은 400 `unsupported_value`, ADR-0011 C-331 (2)) | **컬럼형 JSON**: `data: { tx_id: string[](u64 문자열), ts: number[](epoch ms), elapsed_ms: number[], status: number[](0 정상 1 지연 2 에러), instance_id: number[], service_id: string[](u64 문자열), kind: number[] }` + `fields`로 고른 열만 같은 이름의 `number[]`(`tx_id`와 같은 순서, `cpu_time_ms`는 µs를 ms로 내림, 측정 안 됨(가상 스레드 등) −1), `data.dictionary: { service: {id: name}, instance: {id: name} }`, `meta.shown/total/sampling`, `meta.slow_threshold_ms`, `meta.outages[]` | `xlog` | 범위 ≤ 24h. 10만 점 초과 시 A-5 샘플링(결정적). 응답 gzip. 2초(N-07) |
+| `POST /apps/{appId}/xlog/summary` | viewer | `{ from, to, min_ms, max_ms, kind, service[], instance[], error?, jdbc_issue?, y?, y_min?, y_max? }`(드래그 영역. `y`·`y_min`·`y_max`는 `GET .../xlog/groups`와 같은 뜻·검증으로 `elapsed_ms`가 아닌 관점의 사각형을 건다: `y` 기본 `elapsed_ms` 또는 `fields`의 6열, `y_min` 기본 0이라 측정 안 된 CPU −1은 빠지고 음수는 400 `y_min` `out_of_range`, 모르는 `y`는 400 `invalid_request` `y` `unsupported_value`, `y_max < y_min`은 400 `filter_invalid` `below_y_min`. `min_ms`·`max_ms`는 계속 `elapsed_ms`를 묶는다. ADR-0011 C-331 (6)) | `{ count, by_service: [{service_id, name, count, avg_ms, max_ms, errors}](상위 10), by_instance[], by_error_class[], by_status[], p50_ms, p95_ms, percentiles_estimated }`. `p50_ms`·`p95_ms`는 영역의 `elapsed_ms` 최근접 순위(정렬한 값의 `ceil(p·n)`번째, 건수 0이면 null), 200만 건 초과는 t-digest 추정으로 `percentiles_estimated: true`(ADR-0010 C-270) | `xlog` | 범위 ≤ 24h, 1초 |
+| `GET /apps/{appId}/xlog/groups` | viewer | `from`, `to`, `group_by: service\|instance\|user\|ip\|trace\|error\|status`(필수), `kind`, `service[]`, `instance[]`, `error?`, `jdbc_issue?`, `min_ms?`, `max_ms?`, `y?`(기본 `elapsed_ms`, 또는 `fields`의 6열), `y_min?`(기본 0: 측정 안 된 CPU −1은 빠진다), `y_max?`, `limit?`(1~200, 기본 50) | `{ groups: [{ key(untrusted), label?(서비스·인스턴스·예외 클래스 이름, untrusted), count, errors, avg_ms, max_ms, sum_ms }](count 내림차순), total(묶음 수), truncated }`. `key`: service·error는 부호 없는 10진 키(클래스 없는 실패는 `"0"`, error는 실패 트랜잭션만), instance는 id, user는 저장된 값 그대로(plain 또는 에이전트 해시), ip는 IPv4 점 표기(IP 모드 full인 행만), trace는 소문자 16진(trace 없는 행 제외), status는 HTTP 상태(BATCH 0 성공·1 실패) | `xlog` + PG `dictionary`·`instances` | XLog 드래그 영역의 묶음 보기(ADR-0011 C-331 (3)). 범위 ≤ 24h, 10초. user·ip는 그 앱에 user_id 모드 plain·hashed(ip는 full) 인스턴스가 있을 때만, 아니면 400 `group_by` `not_collected`(SEC-138). `meta.truncated` = `truncated` |
 
 부호 없는 64비트 키(`tx_id`와 xxh3_64 사전 키 `service_id`·`sql_id`·`host_id`·`db_id`·에러 그룹 키 등)는 REST·WS·CSV·URL 모두 부호 없는 10진 문자열이다(OpenAPI `type: string`, `pattern: '^[0-9]{1,20}$'`). 2^53 안쪽 정수 키(`app_id`·`instance_id` 등)는 number다. UI는 64비트 키를 불투명 문자열로 다루고 `Number()`로 바꾸지 않는다(C-175 (1)).
 
@@ -232,7 +234,7 @@
 
 | 메서드·경로 | 역할 | 파라미터 | 응답 | 소스 | 제한 |
 |---|---|---|---|---|---|
-| `POST /apps/{appId}/transactions/search` | viewer | `{ from, to, kind, filters: { service_id[], instance_id[], http_status[], error?, error_class_id[], error_group_id?, min_ms, max_ms, remote_ip?(모드 masked면 /24), user_id?, request_id?, sql_id?(SQL 포함, A-10), version_id[], has_profile?, trace_id? }, sort: elapsed_ms:desc\|ts:desc, cursor, limit≤1000 }` | `[{ tx_id, ts, service, elapsed_ms, http_status, error_class, instance, sql_count, sql_time_ms, ext_count, ext_time_ms, user_id?, has_profile, kind, version }]` | `xlog`(+ bloom `tx_id`·`trace_id`·`sql_ids`) | 범위 ≤ 24h. `user_id`·`request_id` 검색은 1시간 3초(N-24). 텍스트 필터 각 1KB |
+| `POST /apps/{appId}/transactions/search` | viewer | `{ from, to, kind, filters: { service_id[], instance_id[], http_status[], error?, error_class_id[], error_group_id?, min_ms, max_ms, remote_ip?(모드 masked면 /24), user_id?, request_id?, sql_id?(SQL 포함, A-10), version_id[], has_profile?, trace_id?, jdbc_issue?, y?, y_min?, y_max? }, sort: elapsed_ms:desc\|ts:desc, cursor, limit≤1000 }`(`y`·`y_min`·`y_max`는 4.5 `xlog/summary`·`xlog/groups`와 같은 사각형·검증이라 다른 관점의 드래그가 목록과 `meta.total`도 좁힌다. 정렬은 그대로, 커서 범위에 포함. ADR-0011 C-331 (6)) | `[{ tx_id, ts, service, elapsed_ms, http_status, error_class, instance, sql_count, sql_time_ms, ext_count, ext_time_ms, user_id?, has_profile, kind, version }]` | `xlog`(+ bloom `tx_id`·`trace_id`·`sql_ids`) | 범위 ≤ 24h. `user_id`·`request_id` 검색은 1시간 3초(N-24). 텍스트 필터 각 1KB |
 | `GET /transactions/{txId}` | viewer | `ts?`(힌트) | 상세(아래 스키마) | `xlog` 1행(ts는 `tx_id >> 23`으로 복원) + `profile_step` + 사전 | 0.5초. 없으면 404 |
 | `GET /transactions/{txId}/baseline` | viewer | - | `{ service_p50_ms, service_p95_ms, percentile_of_this, sample_normal_tx_id }` | `service_stat_1m`(±30분), `xlog` | 같은 서비스·같은 인스턴스 우선 |
 | `GET /transactions/{txId}/export` (A: `EXPORT_CSV`(detail `format=json`)·`SENSITIVE_VIEW`) | viewer | - | 상세 JSON 파일(`Content-Disposition`) | | 분당 10. 감사 이름은 16 §11.1 카탈로그(C-176 (1)) |
@@ -782,6 +784,19 @@ SNMP 장비·인터페이스 조회는 viewer 이상이고 장비를 볼 수 있
 
 대시보드 위젯 4종(사용자 정의 대시보드 정의, `docs/25` 4장): `network_topology { map(UUID\|"all"), labels? always·auto(기본)·never, problems_only?(불리언) }` 최소 6×4, `facility_room { room(UUID) }` 최소 4×3, `facility_rack { racks[UUID](1~4, 서로 다름), face? front·rear·both }` 최소 3×4, `status_grid { kind, team?[], namespace?[](장비만), type?[](장비만), tag?[], sort? problems_first·name }`(필터 값 목록 상한) 최소 3×2. 높이는 이 네 위젯만 8행까지(다른 위젯 4). 참조한 지도·전산실·랙이 없어도 저장된다(위젯이 "삭제됨" 표시). 위반은 400 `invalid_request`(`definition.widgets[i].options.<키>`: `required`·`invalid_id`·`not_a_boolean`·`too_many`·`duplicate`·`not_for_source`·`invalid_value`, 크기 `out_of_range`).
 
+### 4.29 실시간 콘솔 펄스 (ADR-0011 C-329 (4), SEC-137)
+
+| 메서드·경로 | 역할 | 요청 | 응답 | 비고 |
+|---|---|---|---|---|
+| `GET /live/pulse` | viewer | `app`(반복 또는 쉼표 목록, 1~12개, 필수, 양의 정수, 중복은 한 번), `seconds?`(1~600, 기본 600) | `[LivePulse]` 오래된 창부터: `LivePulse { window_end(ISO-8601, 1초 창의 끝), apps: [LivePulseApp] }`. `LivePulseApp { app_id, count, tps, avg_ms\|null, error_count, active\|null, instances: [LivePulseInstance] }`, `LivePulseInstance { instance_id, count, avg_ms\|null, error_count, active\|null, active_elapsed_ms: number[](내림차순 ≤ 200), active_truncated, active_at\|null, state(UP\|WARN\|BUSY\|STALE\|DOWN) }`. `meta.since` = 서버가 닫은 첫 창의 끝(없으면 생략), `meta.shown`·`total` = 창 수 | 서버 메모리의 앱별 600초 링(12 §3.7). 창은 초 끝 + 1.5초에 닫히고 그 뒤 도착한 행은 들어가지 않는다(D-15). `count`는 모든 종류(HTTP·BATCH·MESSAGE)의 끝난 트랜잭션, `tps` = `count`(1초 창), `avg_ms`는 건수 0이면 null, 앱 `active` = 인스턴스 `active` 합(모두 null이면 null). 인스턴스 `active`는 15초 안의 최신 요약(C-329 (5))과 전체 스냅샷 중 새 것, 경과 시간 목록은 최신 10초 창만 싣고 그보다 오래된 창은 `[]`(`active_truncated` = active > 0). 요청 앱마다 같은 순서로 행 하나(트랜잭션이 없어도 0 행). 앱 접근(C-276): 볼 수 없는 앱이나 모르는 앱이 하나라도 있으면 404. 오류: `app` 없음 400 `invalid_request`(`app: missing`), 0 이하 `invalid_value`, 13개 이상 400 `limit_exceeded`(`app: too_many_values`), `seconds` 범위 밖 400(`seconds: out_of_range`). rows 600 |
+
+### 4.30 메뉴 표시 설정 (ADR-0011 C-332 (1), SEC-139)
+
+| 메서드·경로 | 역할 | 요청 | 응답 | 비고 |
+|---|---|---|---|---|
+| `GET /ui/menu` | viewer | - | `UiMenu { hidden_areas: string[], hidden_screens: string[], beta_screens: string[] }` | 관리자가 숨긴 영역·화면 id와 서버가 정한 베타 화면 목록(고정, 15 화면 id: 네트워크 화면들·SLO). 저장 행이 없거나 읽을 수 없으면 빈 목록(읽을 수 없는 행은 WARN 1줄). 소스 PG `settings` 키 `ui.menu` |
+| `PUT /admin/ui/menu` (A: `UI_MENU_CHANGED`) | admin | `UiMenuUpdateRequest { hidden_areas: string[], hidden_screens: string[] }`(둘 다 필수, 전체 교체, 빈 배열 = 모두 표시) | `UiMenu`(저장 뒤 값) | id `^[a-z][a-z0-9-]{0,63}$`(아니면 400 `invalid_value`), 목록마다 ≤ 100(400 `limit_exceeded` `too_many_values`), 중복은 한 번. 숨길 수 없는 id는 400 `not_hideable`: 영역 `overview`·`admin`, 화면 `live`·`overview`·`admin`·`admin-*`. 모르는 id는 받는다(다른 버전 UI의 화면). 숨김은 표시만 바꾸고 권한이 아니다: 숨긴 화면의 라우트·API는 그대로 열린다(SEC-139). 감사는 before/after 목록, 대상 `setting`(`ui.menu`) |
+
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 
 ### 5.1 연결
@@ -802,6 +817,8 @@ SNMP 장비·인터페이스 조회는 viewer 이상이고 장비를 볼 수 있
 {"op": "subscribe",   "id": "s4", "topic": "alert",   "params": {"env": "prod"}}
 {"op": "subscribe",   "id": "s5", "topic": "overview","params": {"env": "prod"}}
 {"op": "subscribe",   "id": "s6", "topic": "admin",   "params": {"change_id": "..."}}
+{"op": "subscribe",   "id": "s7", "topic": "pulse",   "params": {"apps": [3, 4]}}
+{"op": "subscribe",   "id": "s8", "topic": "xlog",    "params": {"app": 3, "fields": ["sql_time_ms", "cpu_time_ms"]}}
 {"op": "unsubscribe", "id": "s1"}
 {"op": "ping", "t": 1729645323456}
 ```
@@ -818,6 +835,7 @@ SNMP 장비·인터페이스 조회는 viewer 이상이고 장비를 볼 수 있
 {"op": "push",  "id": "s4", "topic": "alert",   "t": "...", "data": { "event": { ...4.13 알림 이벤트 스키마(reason, rule {id, name, metric, unit} 포함) } }}
 {"op": "push",  "id": "s5", "topic": "overview","t": "...", "data": { "apps": [ { "app_id": 3, "status": "WARN", "tps": .., "p95_ms": .., "error_rate": .., "active": .., "firing": {..} } ] }}
 {"op": "push",  "id": "s6", "topic": "admin",   "t": "...", "data": { "change_id": "...", "instance_id": 12, "status": "applied" }}
+{"op": "push",  "id": "s7", "topic": "pulse",   "t": "...", "data": { "window_end": "...", "apps": [ { "app_id": 3, "count": 41, "tps": 41, "avg_ms": 83.5, "error_count": 1, "active": 3, "instances": [ { "instance_id": 12, "count": 41, "avg_ms": 83.5, "error_count": 1, "active": 3, "active_elapsed_ms": [2400, 900, 15], "active_truncated": false, "active_at": "...", "state": "UP" } ] } ] }}
 {"op": "error", "id": "s9", "code": "forbidden|limit_exceeded|invalid_params|topic_unknown", "message": "..."}
 {"op": "pong",  "t": 1729645323456, "server_t": "2026-10-23T01:02:03.700Z"}
 {"op": "notice", "code": "backpressure", "topic": "xlog", "dropped": 1250}
@@ -831,14 +849,15 @@ SNMP 장비·인터페이스 조회는 viewer 이상이고 장비를 볼 수 있
 
 | 토픽 | 주기 | 내용 | 역할 |
 |---|---|---|---|
-| `xlog` | 100ms 묶음 | 종료 트랜잭션 점(컬럼형, 4.5와 동일 필드). 도착이 `ts + 60s`를 넘는 행은 제외(D-15) | viewer |
+| `xlog` | 100ms 묶음 | 종료 트랜잭션 점(컬럼형, 4.5와 동일 필드). 도착이 `ts + 60s`를 넘는 행은 제외(D-15). `params.fields`(4.5의 6열, ≤ 6, 모르는 이름·7개 이상은 `invalid_params`)를 주면 그 열을 같은 이름의 배열로 더 싣는다(C-331 (2)) | viewer |
 | `counter` | 5초 | 앱 카운터(대시보드 타일·시계열 마지막 점·인스턴스별 액티브·상태) | viewer |
 | `active` | 5초 | 액티브 스냅샷(4.9와 동일) | viewer |
 | `alert` | 즉시 | 알림 상태 전이·전송 결과. 모든 전이에 이력과 같은 `reason`을 싣고, `rule`은 REST와 같은 {id, name, metric, unit}(C-228 (2)·C-230 (5)) | viewer |
 | `overview` | 5초 | 추적 앱 전체 행(latest-only, 행 수는 추적 앱 수로 묶임, C-213 (3)) | viewer |
+| `pulse` | 1초 | `params.apps`(1~12개)의 1초 창(4.29의 `LivePulse` 1개, 구독의 앱 순서, 푸시 시점에 보이는 앱만). 초 끝 + 1.5초에 닫고 늦은 행은 빠진다. 보이지 않는 앱이 하나라도 있으면 구독 전체 `forbidden`(범위가 제한된 세션에는 모르는 id도 같다, 모든 앱을 보는 세션의 모르는 id는 `invalid_params`), 앱 0개·13개 이상·0 이하는 `invalid_params`(ADR-0011 C-329 (4), SEC-137) | viewer |
 | `admin` | 즉시 | 설정 변경 적용 결과, 킬 스위치 결과, 명령 상태 전이(`command_id`) | admin 전용. 운영자는 명령 상태를 `GET /commands/{commandId}`로 폴링한다(C-231 (3)) |
 
-- 백프레셔: 구독자 송신 버퍼가 1MB를 넘으면 가장 오래된 `xlog` 묶음부터 버리고 `notice backpressure`로 드롭 수를 알린다. `counter`·`active`는 최신 1건만 유지.
+- 백프레셔: 구독자 송신 버퍼가 1MB를 넘으면 가장 오래된 `xlog` 묶음부터 버리고 `notice backpressure`로 드롭 수를 알린다. `counter`·`active`는 최신 1건만 유지. `pulse`는 매초 창이 따로 의미가 있어 latest-only가 아니다: 구독당 대기 30개를 넘으면 그 구독의 가장 오래된 창을 버리고, 1MB를 넘으면 `xlog` 다음으로 오래된 `pulse`부터 버린다(빠진 초는 `GET /live/pulse`로 보충).
 - 서버 측 시간 `t`는 묶음 생성 시각. 클라이언트는 `ping/pong`으로 왕복 지연을 측정해 "N초 전 기준" 표시에 쓴다.
 - 재접속: 클라이언트는 지수 백오프(1s→30s)로 재접속하고, 마지막 수신 `t`부터 현재까지를 REST(`/xlog`, `/dashboard`)로 보충한다(2.0 공통 규칙). 서버는 재전송하지 않는다.
 - 하트비트: 클라이언트 `ping` 30초, 서버는 60초 무응답 시 close `4408`.

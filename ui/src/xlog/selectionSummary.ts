@@ -4,6 +4,7 @@
 // (docs/15 §7.4, docs/05 §2.1): point count, top services (count, average, maximum, errors),
 // distribution per instance, status, HTTP status and error class, and the slowest points for the
 // list. Names come from the local dictionaries and are untrusted text (SEC-60).
+import type { YField } from './perspective';
 import {
   STATUS_ERROR,
   STATUS_SLOW,
@@ -76,6 +77,11 @@ function lookup(names: readonly string[] | null, index: number): string | null {
 export interface SummaryOptions {
   readonly topServices?: number;
   readonly sampled?: boolean;
+  /**
+   * The y perspective (ADR-0011 C-331 (1)): the services' average and maximum are of its values
+   * (response time by default); a point without a value counts as 0 there.
+   */
+  readonly yField?: YField;
 }
 
 /**
@@ -128,10 +134,12 @@ function summarize(
   const unknownInstance = instanceKeys;
   let slow = 0;
   let error = 0;
+  const values = points.column(options.yField ?? 'elapsed');
 
   for (let i = 0; i < count; i += 1) {
     const p = physicalAt(i);
-    const e = points.elapsed[p] ?? 0;
+    const raw = values[p] ?? 0;
+    const e = raw > 0 ? raw : 0;
     const status = points.status[p] ?? 0;
     const isError = status === STATUS_ERROR;
     if (isError) {

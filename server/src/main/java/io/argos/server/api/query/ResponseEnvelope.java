@@ -77,6 +77,8 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
    * @param slowThresholdMs the slow threshold of the XLog status (14 §4.5)
    * @param pauses BUSY periods in the range where {@code outages} is given (additive, ADR-0011
    *     C-321), drawn apart from outages
+   * @param since the oldest time the server holds in memory for the answer (additive, ADR-0011
+   *     C-329 (4): {@code GET /live/pulse} after a server start answers from then on)
    */
   @JsonPropertyOrder({
     "request_id",
@@ -92,7 +94,8 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
     "retention_exceeded",
     "outages",
     "slow_threshold_ms",
-    "pauses"
+    "pauses",
+    "since"
   })
   @JsonInclude(JsonInclude.Include.NON_NULL)
   @Schema(
@@ -116,7 +119,8 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
       @JsonProperty("retention_exceeded") Boolean retentionExceeded,
       @JsonProperty("outages") List<Outage> outages,
       @JsonProperty("slow_threshold_ms") Integer slowThresholdMs,
-      @JsonProperty("pauses") List<Pause> pauses) {
+      @JsonProperty("pauses") List<Pause> pauses,
+      @JsonProperty("since") Instant since) {
 
     public Meta {
       outages = outages == null ? null : List.copyOf(outages);
@@ -191,6 +195,7 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
     private List<Outage> outages;
     private List<Pause> pauses;
     private Integer slowThresholdMs;
+    private Instant since;
 
     private Builder(T data) {
       this.data = data;
@@ -284,6 +289,12 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
       return this;
     }
 
+    /** {@code since} (ADR-0011 C-329 (4)). */
+    public Builder<T> since(Instant value) {
+      this.since = value;
+      return this;
+    }
+
     /** The envelope. */
     public ResponseEnvelope<T> build() {
       return new ResponseEnvelope<>(
@@ -302,7 +313,8 @@ public record ResponseEnvelope<T>(T data, Meta meta) {
               retentionExceeded,
               outages,
               slowThresholdMs,
-              pauses));
+              pauses,
+              millis(since)));
     }
 
     private static Instant millis(Instant t) {

@@ -1238,7 +1238,9 @@ Flyway. `server/src/main/resources/db/pg/V{N}__{desc}.sql`. 기동 시 PG 소유
 
 ```
 xlog     = TPS × 86,400 × B_x                       (전 kind 합)
-profile  = TPS × 캡처율(기본 0.12) × step 수(평균 8, 접힘 후) × 86,400 × B_p
+profile  = TPS × 캡처율 × step 수(평균 8, 접힘 후) × 86,400 × B_p
+           캡처율 = 정상 비율(normal-rate, 기본 1.0) × min(1, 상한(normal-max-per-second, 기본 50) / 인스턴스당 정상 TPS)
+                    + 느림·에러·JDBC 이슈 비율(상한·비율과 무관하게 전부)      (ADR-0011 C-330)
 metric   = 인스턴스 × 시리즈(기본 150) × 17,280 × B_m
 sql_stat = 인스턴스 × 활성 SQL 종(평균 200) × 8,640 × B_s       (10초 창, 창마다 활성 SQL만 행 생성)
 ext_stat = 인스턴스 × 활성 호스트(평균 10) × 8,640 × B_e
@@ -1255,9 +1257,13 @@ rollup   ≈ (service 100 + sql 2,000 + ext 50 + error 50 + instance N) × 1,440
 
 | 규모 | 전제 | xlog/일 | profile/일 | metric/일 | stat/일 | 롤업/일 | 합계/일 | 보존 누적(30/7/14/14/90+365) |
 |---|---|---|---|---|---|---|---|---|
-| 500 TPS, 50 인스턴스 | 기본 S | 3.0 GB | 1.0 GB | 0.5 GB | 0.4 GB | 0.4 GB | 5.3 GB | 약 150 GB |
-| 2,000 TPS, 150 인스턴스 | S 상한 | 12 GB | 4.1 GB | 1.6 GB | 1.1 GB | 0.6 GB | 19 GB | 약 530 GB → 500GB 디스크 초과, 보존 단축(xlog 14일) 또는 1TB |
-| 5,000 TPS, 300 인스턴스 | N-06 상한(1시간) | 30 GB | 10 GB | 3.1 GB | 2.2 GB | 0.8 GB | 46 GB | 지속 운용 불가. M 토폴로지 또는 보존 7/3/7일 |
+| 500 TPS, 50 인스턴스 | 기본 S(인스턴스당 10 TPS < 상한 50 → 캡처율 1.0) | 3.0 GB | 8.6 GB | 0.5 GB | 0.4 GB | 0.4 GB | 12.9 GB | 약 200 GB(profile 7일 약 60 GB) |
+| 2,000 TPS, 150 인스턴스 | S 상한(인스턴스당 13 TPS → 캡처율 1.0) | 12 GB | 35 GB | 1.6 GB | 1.1 GB | 0.6 GB | 50 GB | 약 740 GB → 500GB 디스크 초과. 아래 권고 |
+| 5,000 TPS, 300 인스턴스 | N-06 상한(1시간, 인스턴스당 17 TPS → 캡처율 1.0) | 30 GB | 86 GB | 3.1 GB | 2.2 GB | 0.8 GB | 122 GB | 지속 운용 불가. M 토폴로지와 아래 권고 |
+
+정상 프로파일 기본값(ADR-0011 C-330: 정상 비율 1.0, 인스턴스당 초당 50개)에서는 인스턴스당 TPS가 50 이하인 설치(예: 인스턴스 약 20개 × 수십 TPS)의 캡처율이 1.0이라 profile이 일 증가량의 가장 큰 항목이다(이전 기본 0.12 대비 약 8배: 500 TPS × 8 step × 86,400 × 25 B ≈ 8.6 GB/일, profile 7일 보존 약 60 GB, ADR-0011 C-330). 인스턴스당 TPS가 상한을 넘으면 정상 캡처는 인스턴스당 초당 50개에서 멈춘다(예: 인스턴스당 200 TPS → 정상 캡처율 0.25). **2,000 TPS 이상**이거나 디스크가 표의 보존 누적보다 작으면 둘 중 하나를 권한다: (1) profile 보존 3일(`argos.retention.profile: 3d` 또는 `PUT /admin/settings/retention` `profile_days: 3`, 2,000 TPS에서 profile 누적 약 240 GB → 약 105 GB), (2) 정상 비율을 낮춘다(`sampling.profile.normal-rate` 0.1~0.25를 앱 원격 설정으로, 2,000 TPS에서 0.12면 이전 표와 같은 약 4 GB/일). 느림·에러 프로파일은 어느 쪽에서도 줄지 않는다. 디스크 90% 비상 단축(8장)은 `profile_step`의 가장 오래된 파티션을 `xlog`보다 먼저 지우므로 늘어난 profile이 XLog 보존을 먼저 깎지는 않는다.
+
+서버 수집 경로는 소규모 설치(인스턴스 수십 개)에서 이 증가를 그대로 받는다(C-330 점검): 인스턴스당 step 쿼터 20,000/s(12 §3.3)는 정상 캡처 50/s × 평균 8 step = 400 step/s의 50배이고, 라이터(`flush-rows` 50,000·`flush-interval` 2초·대기 200,000행)는 2,000 TPS × 8 step = 16,000 행/s를 2초마다 32,000행씩 쓴다. 한 인스턴스가 초당 50개 정상 프로파일을 모두 `max-steps` 1,000으로 채우면(50,000 step/s) step 쿼터를 넘어 넘는 step만 `ACK_PARTIAL_DROP`(`argos_collector_dropped_total{reason="quota"}`)로 잘린다. 이것은 의도한 상한이라 바꾸지 않는다(SEC-12. 필요하면 `argos.collector.quota.steps-per-second`). `ServerHello.Limits`와 배치 상한은 배치당 크기라 프로파일 수가 늘어도 그대로다. 액티브 요약(C-329 (5))은 인스턴스당 초당 1건, 저장하지 않으므로 이 표에 없다.
 
 운영 매뉴얼(17 문서)은 이 표와 "디스크 = 일 증가량 × 보존 + 20% 머지 여유 + WAL 10GiB + 백업(켠 경우)"를 싣는다. Gate 1에서 도그푸딩 실측과 ±30% 안이면 확정.
 

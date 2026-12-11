@@ -747,8 +747,9 @@ public final class V1Protocol implements CollectorProtocol {
             .setLimits(ProtocolLimits.defaults())
             .putAllConfig(answer.config())
             .setUserIdSalt(answer.userIdSalt())
-            // ADR-0011 C-310: like the current server, the fake stores JDBC_ISSUE steps.
-            .addFeatures("jdbc_issue_step");
+            // ADR-0011 C-310, C-329 (5): the names the test chose (FakeCollector.DEFAULT_FEATURES:
+            // JDBC_ISSUE steps are stored like on the current server).
+            .addAllFeatures(answer.features());
       } else {
         hello
             .setRejectReason(RejectReason.valueOf(answer.rejectReason()))
@@ -1283,7 +1284,8 @@ public final class V1Protocol implements CollectorProtocol {
     for (ReceivedBatch batch : batches) {
       if (batch.kind() != BatchKind.ACTIVE_SNAPSHOT
           || !batch.acked()
-          || !(batch.body() instanceof ActiveTransactionSnapshot snapshot)) {
+          || !(batch.body() instanceof ActiveTransactionSnapshot snapshot)
+          || snapshot.getSummaryOnly()) {
         continue;
       }
       List<Collected.ActiveItem> items = new ArrayList<>();
@@ -1319,6 +1321,28 @@ public final class V1Protocol implements CollectorProtocol {
               batch.receivedAt().toEpochMilli()));
     }
     return snapshots;
+  }
+
+  /** Every acknowledged 1-second active summary (ADR-0011 C-329 (5)). */
+  @Override
+  public List<Collected.ActiveSummary> activeSummaries(List<ReceivedBatch> batches) {
+    List<Collected.ActiveSummary> summaries = new ArrayList<>();
+    for (ReceivedBatch batch : batches) {
+      if (batch.kind() == BatchKind.ACTIVE_SNAPSHOT
+          && batch.acked()
+          && batch.body() instanceof ActiveTransactionSnapshot snapshot
+          && snapshot.getSummaryOnly()) {
+        summaries.add(
+            new Collected.ActiveSummary(
+                snapshot.getSnapshotTsMs(),
+                Integer.toUnsignedLong(snapshot.getTotalActive()),
+                snapshot.getTruncated(),
+                unsigned(snapshot.getElapsedMsList()),
+                snapshot.getItemsCount(),
+                batch.receivedAt().toEpochMilli()));
+      }
+    }
+    return summaries;
   }
 
   private static List<Long> unsigned(List<Integer> values) {

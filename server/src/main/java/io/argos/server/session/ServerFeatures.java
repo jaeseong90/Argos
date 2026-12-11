@@ -17,6 +17,13 @@ public final class ServerFeatures {
   /** The server stores {@code StepType.JDBC_ISSUE} steps (ADR-0011 C-310). */
   public static final String JDBC_ISSUE_STEP = "jdbc_issue_step";
 
+  /**
+   * The server takes 1-second {@code ActiveTransactionSnapshot} summaries ({@code summary_only},
+   * {@code elapsed_ms}) between full snapshots and uses them for the live console's {@code pulse}
+   * only, never storing them (ADR-0011 C-329 (5)).
+   */
+  public static final String ACTIVE_SUMMARY = "active_summary";
+
   /** 11 §4.2: at most 32 names. */
   public static final int MAX_FEATURES = 32;
 
@@ -27,7 +34,7 @@ public final class ServerFeatures {
    * The names sent in every accepted {@code ServerHello}. Empty until a JENNIFER P0 lane makes its
    * feature storable (the lane that adds the storage adds the name here).
    */
-  public static final List<String> ANNOUNCED = List.of(JDBC_ISSUE_STEP);
+  public static final List<String> ANNOUNCED = List.of(JDBC_ISSUE_STEP, ACTIVE_SUMMARY);
 
   static {
     check(ANNOUNCED);

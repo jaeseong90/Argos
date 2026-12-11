@@ -1,0 +1,635 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/*
+ * Live console /live (docs/15 §9.24, ADR-0011 C-329): one page without scrolling at 1366×768
+ * (standard grid) and a wider grid at 1920×1080 and up (`live-grid--wall`, WALL_QUERY). Colours
+ * are tokens only (visual language v2, docs/15 §13.2): applications take the series palette in
+ * console order (`live-app--N`, slots 8 to 11 repeat the palette with a dashed swatch), elapsed
+ * bands the active screen's band swatches, instance states the status tokens.
+ */
+
+.live-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.live-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.live-stale,
+.live-cap {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.live-stale {
+  border: 1px solid var(--status-stale-border);
+  background: var(--status-stale-bg);
+  color: var(--status-stale-text);
+}
+
+.live-cap {
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.live-muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+/* ---- Application colours ------------------------------------------------------------------ */
+
+.live-app--0,
+.live-app--8 {
+  --live-app: var(--series-1);
+}
+.live-app--1,
+.live-app--9 {
+  --live-app: var(--series-2);
+}
+.live-app--2,
+.live-app--10 {
+  --live-app: var(--series-3);
+}
+.live-app--3,
+.live-app--11 {
+  --live-app: var(--series-4);
+}
+.live-app--4 {
+  --live-app: var(--series-5);
+}
+.live-app--5 {
+  --live-app: var(--series-6);
+}
+.live-app--6 {
+  --live-app: var(--series-7);
+}
+.live-app--7 {
+  --live-app: var(--series-8);
+}
+
+.live-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--live-app, var(--series-1));
+  border-radius: 2px;
+  background: var(--live-app, var(--series-1));
+}
+
+/* The second round of the palette: an outlined, dashed swatch (the lines are dashed too). */
+.live-app--8 .live-swatch,
+.live-app--9 .live-swatch,
+.live-app--10 .live-swatch,
+.live-app--11 .live-swatch {
+  border-style: dashed;
+  background: transparent;
+}
+
+/* ---- Grid ----------------------------------------------------------------------------------- */
+
+.live-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-areas:
+    'notice notice notice notice notice notice notice notice notice notice notice notice'
+    'strip strip strip strip strip strip strip strip strip strip strip strip'
+    'eq eq eq eq eq xlog xlog xlog xlog xlog xlog xlog'
+    'lines lines lines lines lines lines lines lines lines lines lines lines'
+    'res res res res firing firing firing firing events events events events';
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.live-grid--wall {
+  grid-template-areas:
+    'notice notice notice notice notice notice notice notice notice notice notice notice'
+    'strip strip strip strip strip strip strip strip strip strip strip strip'
+    'eq eq eq eq xlog xlog xlog xlog xlog firing firing firing'
+    'lines lines lines lines lines lines lines lines lines events events events'
+    'res res res res res res res res res events events events';
+  gap: var(--space-3);
+}
+
+.live-grid__notice {
+  grid-area: notice;
+}
+
+.live-grid__strip {
+  grid-area: strip;
+  min-width: 0;
+}
+
+.live-grid__eq {
+  grid-area: eq;
+  min-width: 0;
+}
+
+.live-grid__xlog {
+  grid-area: xlog;
+  min-width: 0;
+}
+
+.live-grid__lines {
+  grid-area: lines;
+  min-width: 0;
+}
+
+.live-grid__resources {
+  grid-area: res;
+  min-width: 0;
+}
+
+.live-grid__firing {
+  grid-area: firing;
+  min-width: 0;
+  max-height: 168px;
+  overflow: hidden;
+}
+
+.live-grid__events {
+  grid-area: events;
+  min-width: 0;
+  max-height: 168px;
+  overflow: hidden;
+}
+
+.live-grid--wall .live-grid__firing {
+  max-height: 330px;
+}
+
+.live-grid--wall .live-grid__events {
+  max-height: none;
+}
+
+.live-empty {
+  max-width: 720px;
+}
+
+/* ---- Status strip --------------------------------------------------------------------------- */
+
+.live-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-strip__app {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-size: var(--fs-sm);
+  line-height: 20px;
+}
+
+.live-strip__app[data-worst='DOWN'] {
+  border-color: var(--status-down-border);
+  background: var(--status-down-bg);
+}
+
+.live-strip__app[data-worst='STALE'] {
+  border-color: var(--status-stale-border);
+  background: var(--status-stale-bg);
+}
+
+.live-strip__name {
+  max-width: 14em;
+  overflow: hidden;
+  color: var(--color-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-strip__chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.live-chip {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--status-unknown);
+}
+
+.live-chip--up {
+  background: var(--status-up);
+}
+
+.live-chip--warn {
+  background: var(--status-warn);
+}
+
+.live-chip--busy {
+  background: var(--status-busy);
+}
+
+/* Suspected down: a ring, so it differs from a warning by shape as well as colour. */
+.live-chip--stale {
+  border: 2px solid var(--status-stale);
+  background: transparent;
+}
+
+/* Down: a square. */
+.live-chip--down {
+  border-radius: 2px;
+  background: var(--status-down);
+}
+
+.live-strip__none,
+.live-strip__more,
+.live-strip__tps {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-strip__firing {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.live-strip__firing--critical {
+  background: var(--status-down-bg);
+  color: var(--status-down-text);
+}
+
+.live-strip__firing--warn {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
+/* ---- Equalizer ------------------------------------------------------------------------------ */
+
+.live-eq {
+  display: flex;
+  gap: var(--space-2);
+  height: 236px;
+  min-width: 0;
+}
+
+.live-grid--wall .live-eq {
+  height: 300px;
+}
+
+.live-eq__axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 18px 0 34px;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.live-eq__groups {
+  display: flex;
+  flex: 1;
+  gap: var(--space-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.live-eq__group {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.live-eq__bars {
+  display: flex;
+  flex: 1;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.live-eq__app {
+  max-width: 12em;
+  overflow: hidden;
+  padding-top: 2px;
+  border-top: 2px solid var(--live-app, var(--series-1));
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-eq__col {
+  display: flex;
+  width: 28px;
+}
+
+.live-grid--wall .live-eq__col {
+  width: 36px;
+}
+
+.live-eq__button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.live-eq__button:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Running values older than 15 s: faded (the bar is not current). */
+.live-eq__button--old {
+  opacity: 0.45;
+}
+
+.live-eq__count {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.live-eq__track {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column-reverse;
+  border-radius: 2px 2px 0 0;
+  background: var(--color-surface-muted);
+}
+
+.live-eq__seg {
+  flex: none;
+  min-height: 2px;
+}
+
+.live-eq__seg + .live-eq__seg {
+  border-bottom: 1px solid var(--color-surface);
+}
+
+/* The 30-second running average: a line across the bar. */
+.live-eq__avg {
+  position: absolute;
+  right: -2px;
+  left: -2px;
+  height: 0;
+  border-top: 2px solid var(--color-text);
+}
+
+.live-eq__name {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 16px;
+  overflow: hidden;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-eq__state {
+  font-weight: 700;
+}
+
+.live-eq__state--down {
+  color: var(--status-down-text);
+}
+
+.live-eq__state--stale {
+  color: var(--status-stale-text);
+}
+
+.live-eq__state--warn,
+.live-eq__state--busy {
+  color: var(--status-warn-text);
+}
+
+/* ---- Live lines ----------------------------------------------------------------------------- */
+
+.live-lines {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.live-lines__chart {
+  min-width: 0;
+}
+
+.live-lines__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.live-lines__title {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.live-lines__value {
+  font-size: var(--fs-md);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+/* ---- Resources ------------------------------------------------------------------------------ */
+
+.live-resources__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.live-resources__table th,
+.live-resources__table td {
+  padding: 2px var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.live-resources__table thead th {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.live-resources__table th:first-child,
+.live-resources__table td:first-child {
+  text-align: left;
+}
+
+.live-resources__name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 14em;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+}
+
+.live-meter {
+  display: inline-block;
+  width: 48px;
+  height: 6px;
+  margin-right: var(--space-1);
+  border-radius: 3px;
+  background: var(--color-surface-muted);
+  vertical-align: middle;
+}
+
+.live-meter__fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--series-1);
+}
+
+.live-resources__more {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+/* ---- Application picker --------------------------------------------------------------------- */
+
+.live-picker {
+  position: relative;
+  display: inline-block;
+}
+
+.live-picker__popup {
+  width: 300px;
+}
+
+.live-picker__hint {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.live-picker__list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.live-picker__actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: var(--space-2);
+}
+
+/* ---- Instance drawer ------------------------------------------------------------------------ */
+
+.live-drawer__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: flex;
+  justify-content: flex-end;
+  background: var(--scrim);
+}
+
+.live-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(960px, 100%);
+  height: 100%;
+  padding: var(--space-4);
+  overflow-y: auto;
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-drawer);
+}
+
+.live-drawer:focus {
+  outline: none;
+}
+
+.live-drawer__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.live-drawer__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 28px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.live-drawer__app {
+  color: var(--color-text-muted);
+}
+
+.live-drawer__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.live-drawer__asof {
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .live-eq__seg,
+  .live-eq__avg {
+    transition: none;
+  }
+}

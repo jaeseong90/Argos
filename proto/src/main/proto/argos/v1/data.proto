@@ -332,6 +332,14 @@ message ActiveTransactionSnapshot {
   // Elapsed time descending, <= 500.
   repeated ActiveTransaction items = 4;
   bool truncated = 5;
+  // Additive (live console, ADR-0011 C-329 (5)): a 1-second summary between full snapshots, sent
+  // only to a server whose ServerHello.features has "active_summary". A summary has no items:
+  // total_active counts every active transaction and elapsed_ms lists their elapsed times. A
+  // server keeps summaries for real-time views only and never stores them.
+  bool summary_only = 6;
+  // Elapsed ms of the active transactions, descending, <= 500 (total_active may be larger: the
+  // shortest ones are left out). Filled in summaries only; a full snapshot leaves it empty.
+  repeated uint32 elapsed_ms = 7;
 }
 
 message ActiveTransaction {

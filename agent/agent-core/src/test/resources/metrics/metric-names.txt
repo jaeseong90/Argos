@@ -73,6 +73,7 @@ counter argos_agent_dictionary_overflow_total{kind}
 counter argos_agent_service_dictionary_overflow_total{}
 counter argos_agent_sql_unparsed_total{}
 counter argos_agent_profile_dropped_total{}
+counter argos_agent_profiles_capped_total{}
 counter argos_agent_scope_chain_cut_total{}
 counter argos_agent_user_id_skipped_total{reason}
 counter argos_agent_log_dropped_total{}

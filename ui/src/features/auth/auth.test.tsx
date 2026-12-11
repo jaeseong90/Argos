@@ -164,7 +164,8 @@ describe('T-SEC-41 /login (docs/15 §9.11)', () => {
     const app = renderApp(`/login?next=${encodeURIComponent('//evil.example/x')}`);
     await submitLogin();
     await screen.findByTestId('app-shell', {}, FIND);
-    expect(app.url()).toBe('/overview');
+    // The default start page: the live console since ADR-0011 C-329 (1) (the overview before).
+    expect(app.url()).toBe('/live');
   });
 
   it('T-SEC-41 deep link 1: a link opened without a session returns there after sign-in', async () => {
@@ -336,7 +337,7 @@ describe('T-SEC-47 /setup (docs/15 §9.11, docs/16 §7.8)', () => {
     expect(finish.textContent).toContain('installation guide');
     // The agent hints stay; nobody is signed in, and the way on is the sign-in page.
     expect(finish).toHaveTextContent(enAuth.setup.finish.agentToken);
-    expect(screen.queryByTestId('setup-open-overview')).toBeNull();
+    expect(screen.queryByTestId('setup-open-live')).toBeNull();
     expect(useAuthStore.getState().status).toBe('anonymous');
     expect(useAuthStore.getState().user).toBeNull();
     await user.click(screen.getByTestId('setup-go-sign-in'));

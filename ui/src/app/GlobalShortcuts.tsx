@@ -7,6 +7,7 @@ import { Modal } from 'antd';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { toggleXLogDragMode } from '../features/xlog/zoom/dragMode';
 import { useAppId, useCarriedNavigation, useCurrentScreen } from '../routes/navigation';
 import { screenById } from '../routes/screens';
 import { GLOBAL_SEARCH_ID } from '../routes/TopBar';
@@ -120,6 +121,13 @@ export function GlobalShortcuts() {
           return false;
         }
         time.dispatch({ type: 'toggleLive' });
+        return true;
+      case 'xlogDragMode':
+        // Only the XLog screen has the two drag modes (ADR-0011 C-331 (4)).
+        if (screen?.id !== 'xlog') {
+          return false;
+        }
+        toggleXLogDragMode();
         return true;
       case 'preset':
         if (preset === undefined) {

@@ -12,12 +12,14 @@ import io.argos.agent.core.metric.MetricCollector;
 import io.argos.agent.core.stats.StatsAggregator;
 import io.argos.agent.core.trace.TraceRuntime;
 import io.argos.agent.core.trace.TracerImpl;
+import io.argos.agent.core.transport.AgentSession;
 import io.argos.agent.core.transport.PreparedBatch;
 import io.argos.proto.v1.MetricBatch;
 import io.argos.proto.v1.StatBatch;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
 
 /**
  * The {@code argos-metrics} thread (10 §11, §14 thread budget: metrics, statistics flush, active
@@ -31,17 +33,22 @@ import java.util.concurrent.locks.LockSupport;
  *   <li>every tick: {@link StatsAggregator#drain} into the {@code stats} queue (a window leaves
  *       about one second after its end, 10 §9.3);
  *   <li>every {@code ServerHello.active_snapshot_interval_s}, else {@code
- *       active.snapshot-interval-seconds} (5 s): the {@link ActiveTask} (C-225 (1)).
+ *       active.snapshot-interval-seconds} (5 s): the {@link ActiveTask} (C-225 (1));
+ *   <li>on the {@code active.summary-interval-ms} grid (1,000 ms; 0 = off) and only on a tick
+ *       without a full snapshot: the 1-second active summary of the live console ({@link
+ *       ActiveTask#summary}, ADR-0011 C-329 (5)), only while the current session's server announced
+ *       {@code active_summary} in {@code ServerHello.features} (checked before anything is built).
  * </ul>
  *
- * The two periods are read from the configuration in force at each tick ({@link
+ * The periods are read from the configuration in force at each tick ({@link
  * RuntimeConfig#current()} once the transport built it, WO-17), so a remote change of {@code
- * metrics.interval-seconds} or {@code active.snapshot-interval-seconds} applies from the next grid
- * point on. The collector is built on this thread at its first tick, never on the premain thread
- * (P7 only starts the thread, ADR-0009 C-79). {@link #stop} (shutdown hook, before the sender's
- * final flush) ends the thread and puts the open statistics window into the queue once ({@link
- * StatsAggregator#drainAll()}), so that a JVM stopped right after its last requests still reports
- * them (10 §10.2). A failing task is logged once and skipped; the thread never dies of it.
+ * metrics.interval-seconds}, {@code active.snapshot-interval-seconds} or {@code
+ * active.summary-interval-ms} applies from the next grid point on. The collector is built on this
+ * thread at its first tick, never on the premain thread (P7 only starts the thread, ADR-0009 C-79).
+ * {@link #stop} (shutdown hook, before the sender's final flush) ends the thread and puts the open
+ * statistics window into the queue once ({@link StatsAggregator#drainAll()}), so that a JVM stopped
+ * right after its last requests still reports them (10 §10.2). A failing task is logged once and
+ * skipped; the thread never dies of it.
  */
 final class MetricsThread {
   /** Offset of the tick within the wall-clock second. */
@@ -54,12 +61,20 @@ final class MetricsThread {
   interface ActiveTask {
     /** One snapshot at wall-clock {@code nowMs}; must not block, may throw (logged once). */
     void snapshot(long nowMs);
+
+    /**
+     * One summary at wall-clock {@code nowMs} (ADR-0011 C-329 (5)); must not block, may throw
+     * (logged once). None by default.
+     */
+    default void summary(long nowMs) {}
   }
 
   private final AgentConfig config;
   private final TraceRuntime runtime;
   private final SelfDiagnosticsCollector diagnostics;
   private final boolean activeSnapshots;
+  // null: the session's features (sessionAcceptsSummary); a test passes its own gate.
+  private final BooleanSupplier summaryAccepted;
   private final Object tickLock = new Object();
   private volatile boolean running;
   private volatile Thread thread;
@@ -69,9 +84,11 @@ final class MetricsThread {
   private boolean collectorFailed;
   private long nextMetricMs = Long.MIN_VALUE;
   private long nextActiveMs = Long.MIN_VALUE;
+  private long nextSummaryMs = Long.MIN_VALUE;
   private boolean metricFailed;
   private boolean statsFailed;
   private boolean activeFailed;
+  private boolean summaryFailed;
   private boolean logsFailed;
   private boolean crashFailed;
 
@@ -96,7 +113,20 @@ final class MetricsThread {
       TraceRuntime runtime,
       SelfDiagnosticsCollector diagnostics,
       ActiveTask active) {
-    this(config, runtime, diagnostics, active, false);
+    this(config, runtime, diagnostics, active, false, null);
+  }
+
+  /**
+   * A thread whose summary gate is {@code summaryAccepted} instead of the session's features
+   * (tests).
+   */
+  MetricsThread(
+      AgentConfig config,
+      TraceRuntime runtime,
+      SelfDiagnosticsCollector diagnostics,
+      ActiveTask active,
+      BooleanSupplier summaryAccepted) {
+    this(config, runtime, diagnostics, active, false, summaryAccepted);
   }
 
   private MetricsThread(
@@ -104,12 +134,14 @@ final class MetricsThread {
       TraceRuntime runtime,
       SelfDiagnosticsCollector diagnostics,
       ActiveTask active,
-      boolean activeSnapshots) {
+      boolean activeSnapshots,
+      BooleanSupplier summaryAccepted) {
     this.config = config;
     this.runtime = runtime;
     this.diagnostics = diagnostics;
     this.active = active;
     this.activeSnapshots = activeSnapshots;
+    this.summaryAccepted = summaryAccepted;
   }
 
   /**
@@ -119,7 +151,7 @@ final class MetricsThread {
    */
   static MetricsThread withActiveSnapshots(
       AgentConfig config, TraceRuntime runtime, SelfDiagnosticsCollector diagnostics) {
-    return new MetricsThread(config, runtime, diagnostics, null, true);
+    return new MetricsThread(config, runtime, diagnostics, null, true, null);
   }
 
   synchronized void start() {
@@ -313,6 +345,11 @@ final class MetricsThread {
             public void snapshot(long nowMs) {
               snapshotter.snapshot(nowMs);
             }
+
+            @Override
+            public void summary(long nowMs) {
+              snapshotter.summary(nowMs);
+            }
           };
     } catch (Throwable t) {
       activeUnavailable = true;
@@ -326,21 +363,70 @@ final class MetricsThread {
     if (task == null) {
       return;
     }
+    AgentConfig inForce = current();
     int server = runtime.serverActiveSnapshotIntervalSeconds();
     long periodMs =
-        (server > 0 ? server : Math.max(1, current().activeSnapshotIntervalSeconds())) * 1000L;
-    if (nextActiveMs != Long.MIN_VALUE && nowMs < nextActiveMs) {
+        (server > 0 ? server : Math.max(1, inForce.activeSnapshotIntervalSeconds())) * 1000L;
+    long summaryMs = inForce.activeSummaryIntervalMs();
+    if (nextActiveMs == Long.MIN_VALUE || nowMs >= nextActiveMs) {
+      nextActiveMs = Math.floorDiv(nowMs, periodMs) * periodMs + periodMs;
+      // C-329 (5): no summary on the tick of a full snapshot; the next one a summary period on.
+      nextSummaryMs = summaryMs > 0 ? nextGrid(nowMs, summaryMs) : Long.MIN_VALUE;
+      try {
+        task.snapshot(nowMs);
+      } catch (Throwable t) {
+        if (!activeFailed) {
+          activeFailed = true;
+          AgentLogger.warn("active snapshot failed: {}", t.getClass());
+        }
+      }
       return;
     }
-    nextActiveMs = Math.floorDiv(nowMs, periodMs) * periodMs + periodMs;
+    summary(task, nowMs, summaryMs);
+  }
+
+  /**
+   * The 1-second active summary (ADR-0011 C-329 (5)) when {@code active.summary-interval-ms} is on,
+   * its grid point is due and the session's server takes summaries; the gate is read before
+   * anything is built.
+   */
+  private void summary(ActiveTask task, long nowMs, long summaryMs) {
+    if (summaryMs <= 0) {
+      nextSummaryMs = Long.MIN_VALUE;
+      return;
+    }
+    if (nextSummaryMs != Long.MIN_VALUE && nowMs < nextSummaryMs) {
+      return;
+    }
+    nextSummaryMs = nextGrid(nowMs, summaryMs);
+    if (!summaryAccepted()) {
+      return;
+    }
     try {
-      task.snapshot(nowMs);
+      task.summary(nowMs);
     } catch (Throwable t) {
-      if (!activeFailed) {
-        activeFailed = true;
-        AgentLogger.warn("active snapshot failed: {}", t.getClass());
+      if (!summaryFailed) {
+        summaryFailed = true;
+        AgentLogger.warn("active summary failed: {}", t.getClass());
       }
     }
+  }
+
+  /**
+   * The summary gate: a session is established and its server announced {@code active_summary} in
+   * {@code ServerHello.features} (ADR-0011 C-329 (5), read again on every accepted session).
+   */
+  private boolean summaryAccepted() {
+    if (summaryAccepted != null) {
+      return summaryAccepted.getAsBoolean();
+    }
+    AgentSession session = AgentSession.current();
+    return session != null && session.acceptsNow(AgentSession.ACTIVE_SUMMARY);
+  }
+
+  /** The first point of the {@code periodMs} grid after {@code nowMs}. */
+  private static long nextGrid(long nowMs, long periodMs) {
+    return Math.floorDiv(nowMs, periodMs) * periodMs + periodMs;
   }
 
   /**

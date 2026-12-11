@@ -2032,6 +2032,27 @@ paths:
       - tokens-controller
       x-argos-audit: TOKEN_ROTATED,TOKEN_ISSUED
       x-argos-role: admin
+  /api/v1/admin/ui/menu:
+    put:
+      description: Replaces both lists. Ids match ^[a-z][a-z0-9-]{0,63}$, at most 100 per list, duplicates are kept once. The areas overview and admin and the screens live, overview and admin-* cannot be hidden (400 not_hideable). Unknown ids are kept (a newer UI may know them). Hiding is not a permission.
+      operationId: ui_menu_update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UiMenuUpdateRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeUiMenu'
+          description: OK
+      summary: Change the menu display setting
+      tags:
+      - ui-menu-controller
+      x-argos-audit: UI_MENU_CHANGED
+      x-argos-role: admin
   /api/v1/admin/users:
     get:
       operationId: admin_users_list
@@ -5022,6 +5043,14 @@ paths:
         required: false
         schema:
           type: string
+      - description: 'Y-axis columns added to every point under the same names (ADR-0011 C-331): comma-separated, any of sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count, ext_count; cpu_time_ms is -1 when not measured. An unknown name is 400 fields/unsupported_value'
+        in: query
+        name: fields
+        required: false
+        schema:
+          items:
+            type: string
+          type: array
       responses:
         '200':
           content:
@@ -5043,9 +5072,131 @@ paths:
       - postgres:apps
       - postgres:instances
       - postgres:events
+  /api/v1/apps/{appId}/xlog/groups:
+    get:
+      description: 'The transactions of the XLog filters and of a Y-axis rectangle (y between y_min and y_max; y is elapsed_ms by default or one of sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count, ext_count; y_min 0 by default, so an unmeasured CPU time of -1 is left out) grouped by service, instance, user, ip, trace, error (exception class of failed transactions) or status (HTTP status), count descending. data.total is the number of groups, data.truncated (and meta.truncated) says that more groups than limit exist. user and ip group the stored values as they are (a hashed user id stays hashed; ip only rows in mode full) and only when instances of the application record them: otherwise 400 group_by/not_collected. Range at most 24 h.'
+      operationId: xlog_groups
+      parameters:
+      - in: path
+        name: appId
+        required: true
+        schema:
+          format: int32
+          type: integer
+      - description: Range start, ISO-8601 UTC
+        in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      - description: Range end (exclusive)
+        in: query
+        name: to
+        required: true
+        schema:
+          type: string
+      - description: service, instance, user, ip, trace, error or status
+        in: query
+        name: group_by
+        required: true
+        schema:
+          type: string
+      - description: HTTP (default), BATCH, MESSAGE, ALL
+        in: query
+        name: kind
+        required: false
+        schema:
+          type: string
+      - description: Service keys (decimal), repeatable, at most 100
+        in: query
+        name: service
+        required: false
+        schema:
+          items:
+            pattern: ^[0-9]{1,20}$
+            type: string
+          type: array
+      - description: Instances, repeatable, at most 100
+        in: query
+        name: instance
+        required: false
+        schema:
+          items:
+            format: int32
+            type: integer
+          type: array
+      - in: query
+        name: error
+        required: false
+        schema:
+          type: boolean
+      - description: 'JDBC resource issues: true or one kind name (as GET .../xlog)'
+        in: query
+        name: jdbc_issue
+        required: false
+        schema:
+          type: string
+      - in: query
+        name: min_ms
+        required: false
+        schema:
+          format: int64
+          type: integer
+      - in: query
+        name: max_ms
+        required: false
+        schema:
+          format: int64
+          type: integer
+      - description: The bounded Y-axis column (default elapsed_ms)
+        in: query
+        name: y
+        required: false
+        schema:
+          type: string
+      - description: The y column at least (default 0)
+        in: query
+        name: y_min
+        required: false
+        schema:
+          format: int64
+          type: integer
+      - description: The y column at most (default no bound)
+        in: query
+        name: y_max
+        required: false
+        schema:
+          format: int64
+          type: integer
+      - description: Most groups, 1 to 200 (default 50)
+        in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeXlogGroups'
+          description: OK
+      summary: XLog transactions grouped by one dimension
+      tags:
+      - xlog-controller
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - xlog
+      - postgres:dictionary
+      - postgres:instances
   /api/v1/apps/{appId}/xlog/summary:
     post:
-      description: count, then the 10 largest groups by service, instance, exception class (failed transactions) and HTTP status. Range at most 24 h. A read-only query whose filters travel in the body.
+      description: count, then the 10 largest groups by service, instance, exception class (failed transactions) and HTTP status. Range at most 24 h. A read-only query whose filters travel in the body. y, y_min and y_max bound a Y-axis column other than elapsed_ms as on GET .../xlog/groups (ADR-0011 C-331 (6)); min_ms and max_ms still bound elapsed_ms.
       operationId: xlog_summarize
       parameters:
       - in: path
@@ -9442,6 +9593,43 @@ paths:
       x-argos-source:
       - postgres:profiling_sessions
       - memory:sessions
+  /api/v1/live/pulse:
+    get:
+      description: 'The pulse windows (the data of the WebSocket topic pulse) of the applications that the server holds in memory: per application the newest 600 one-second windows, oldest first; a window lists the requested applications that have it, in the order requested. Every kind of transaction counts; ids only, no names. Elapsed lists are kept for the newest 10 windows only (older windows have active_elapsed_ms [] and active_truncated true when active > 0). After a server start the history begins then: meta.since is the start of the first window the server closed (absent before the first). An application out of the user''s scope or unknown is 404.'
+      operationId: live_pulse_get
+      parameters:
+      - description: Applications, repeatable, 1 to 12
+        in: query
+        name: app
+        required: true
+        schema:
+          items:
+            format: int32
+            type: integer
+          type: array
+      - description: Seconds of history, 1 to 600 (default 600)
+        in: query
+        name: seconds
+        required: false
+        schema:
+          format: int32
+          type: integer
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeListLivePulse'
+          description: OK
+      summary: The last seconds of the live console's 1-second windows
+      tags:
+      - live-controller
+      x-argos-limits:
+        rows_max: 600
+      x-argos-role: viewer
+      x-argos-source:
+      - memory:pulse
+      - postgres:apps
   /api/v1/map:
     get:
       description: 'Every application of env (every environment without it), the databases and hosts they call and the calls between them. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller''s transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller''s outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host''s statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.'
@@ -12025,6 +12213,21 @@ paths:
       - xlog
       - profile_step
       - postgres:dictionary
+  /api/v1/ui/menu:
+    get:
+      description: 'Areas and screens an administrator hid from the side menu, and the screens the menu marks Beta. Display only: a hidden screen still opens for whoever may open it.'
+      operationId: ui_menu_get
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeUiMenu'
+          description: OK
+      summary: The menu display setting
+      tags:
+      - ui-menu-controller
+      x-argos-role: viewer
 components:
   schemas:
     About:
@@ -24461,6 +24664,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeUiMenu:
+      properties:
+        data:
+          $ref: '#/components/schemas/UiMenu'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeUserPreferences:
       properties:
         data:
@@ -28103,6 +28316,102 @@ components:
           items:
             type: string
           type: array
+      type: object
+    LivePulse:
+      properties:
+        apps:
+          items:
+            $ref: '#/components/schemas/LivePulseApp'
+          type: array
+        window_end:
+          format: date-time
+          type: string
+      required:
+      - apps
+      - window_end
+      type: object
+    LivePulseApp:
+      properties:
+        active:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        app_id:
+          format: int32
+          type: integer
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        count:
+          format: int64
+          type: integer
+        error_count:
+          format: int64
+          type: integer
+        instances:
+          items:
+            $ref: '#/components/schemas/LivePulseInstance'
+          type: array
+        tps:
+          format: double
+          type: number
+      required:
+      - active
+      - app_id
+      - avg_ms
+      - count
+      - error_count
+      - instances
+      - tps
+      type: object
+    LivePulseInstance:
+      properties:
+        active:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        active_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        active_elapsed_ms:
+          items:
+            format: int32
+            type: integer
+          type: array
+        active_truncated:
+          type: boolean
+        avg_ms:
+          format: double
+          type:
+          - number
+          - 'null'
+        count:
+          format: int64
+          type: integer
+        error_count:
+          format: int64
+          type: integer
+        instance_id:
+          format: int32
+          type: integer
+        state:
+          type: string
+      required:
+      - active
+      - active_at
+      - active_elapsed_ms
+      - active_truncated
+      - avg_ms
+      - count
+      - error_count
+      - instance_id
+      - state
       type: object
     LogHistogram:
       properties:
@@ -32600,6 +32909,9 @@ components:
         shown:
           format: int64
           type: integer
+        since:
+          format: date-time
+          type: string
         slow_threshold_ms:
           format: int32
           type: integer
@@ -34444,6 +34756,18 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeListLivePulse:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/LivePulse'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeListLogLogger:
       properties:
         data:
@@ -34728,6 +35052,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/TransactionDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    ResponseEnvelopeXlogGroups:
+      properties:
+        data:
+          $ref: '#/components/schemas/XlogGroups'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -38888,6 +39222,17 @@ components:
             pattern: ^[0-9]{1,20}$
             type: string
           type: array
+        y:
+          description: 'The Y-axis column of an XLog drag (ADR-0011 C-331 (6)): elapsed_ms (default), sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count or ext_count; other values 400 y/unsupported_value'
+          type: string
+        y_max:
+          description: The y column at most (default unbounded)
+          format: int64
+          type: integer
+        y_min:
+          description: The y column at least (default 0, so an unmeasured CPU time of -1 is left out; negative 400 y_min/out_of_range)
+          format: int64
+          type: integer
       type: object
     TransactionSearchRequest:
       properties:
@@ -39152,6 +39497,41 @@ components:
       - step_type
       - total_ms
       type: object
+    UiMenu:
+      properties:
+        beta_screens:
+          items:
+            type: string
+          type: array
+        hidden_areas:
+          items:
+            type: string
+          type: array
+        hidden_screens:
+          items:
+            type: string
+          type: array
+      required:
+      - beta_screens
+      - hidden_areas
+      - hidden_screens
+      type: object
+    UiMenuUpdateRequest:
+      properties:
+        hidden_areas:
+          description: Area ids, ^[a-z][a-z0-9-]{0,63}$, at most 100
+          items:
+            type: string
+          type: array
+        hidden_screens:
+          description: Screen ids, ^[a-z][a-z0-9-]{0,63}$, at most 100
+          items:
+            type: string
+          type: array
+      required:
+      - hidden_areas
+      - hidden_screens
+      type: object
     UpdateChannelRequest:
       properties:
         allow_http:
@@ -39351,13 +39731,87 @@ components:
       - instance
       - service
       type: object
+    XlogGroup:
+      properties:
+        avg_ms:
+          format: double
+          type: number
+        count:
+          format: int64
+          type: integer
+        errors:
+          format: int64
+          type: integer
+        key:
+          type: string
+          x-argos-untrusted: true
+        label:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        max_ms:
+          format: int64
+          type: integer
+        sum_ms:
+          format: int64
+          type: integer
+      required:
+      - avg_ms
+      - count
+      - errors
+      - key
+      - label
+      - max_ms
+      - sum_ms
+      type: object
+    XlogGroups:
+      properties:
+        groups:
+          items:
+            $ref: '#/components/schemas/XlogGroup'
+          type: array
+        total:
+          format: int64
+          type: integer
+        truncated:
+          type: boolean
+      required:
+      - groups
+      - total
+      - truncated
+      type: object
     XlogPoints:
       properties:
+        cpu_time_ms:
+          description: CPU time in ms per point, -1 when not measured (virtual threads); only when fields names it
+          items:
+            format: int32
+            type: integer
+          type: array
+        dbc_wait_ms:
+          description: Connection wait in ms per point; only when fields names it
+          items:
+            format: int32
+            type: integer
+          type: array
         dictionary:
           $ref: '#/components/schemas/XlogDictionary'
         elapsed_ms:
           items:
             format: int64
+            type: integer
+          type: array
+        ext_count:
+          description: Outgoing calls per point; only when fields names it
+          items:
+            format: int32
+            type: integer
+          type: array
+        ext_time_ms:
+          description: Outgoing call time in ms per point; only when fields names it
+          items:
+            format: int32
             type: integer
           type: array
         instance_id:
@@ -39377,6 +39831,18 @@ components:
           items:
             pattern: ^[0-9]{1,20}$
             type: string
+          type: array
+        sql_count:
+          description: SQL statements per point; only when fields names it
+          items:
+            format: int32
+            type: integer
+          type: array
+        sql_time_ms:
+          description: SQL time in ms per point; only when fields names it (ADR-0011 C-331)
+          items:
+            format: int32
+            type: integer
           type: array
         status:
           items:
@@ -39538,6 +40004,17 @@ components:
           type: array
         to:
           type: string
+        y:
+          description: 'The Y-axis column of the rectangle (ADR-0011 C-331 (6)): elapsed_ms (default), sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count or ext_count; other values 400 y/unsupported_value'
+          type: string
+        y_max:
+          description: The y column at most (default unbounded)
+          format: int64
+          type: integer
+        y_min:
+          description: The y column at least (default 0, so an unmeasured CPU time of -1 is left out; negative 400 y_min/out_of_range)
+          format: int64
+          type: integer
       required:
       - from
       - to

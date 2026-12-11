@@ -50,7 +50,7 @@ AgentService
 ├─ SendMetrics(MetricBatch)                  returns (Ack)      // 카운터(5초 격자) + 에이전트 자기 메트릭
 ├─ SendStats(StatBatch)                      returns (Ack)      // 전수 SQL·외부 호출 10초 창 통계(D-12)
 ├─ SendLogs(LogBatch)                        returns (Ack)      // 애플리케이션 로그 줄(가산, ADR-0010 C-280)
-├─ SendActiveSnapshot(ActiveTransactionSnapshot) returns (Ack)  // 진행 중 트랜잭션 5초 스냅샷
+├─ SendActiveSnapshot(ActiveTransactionSnapshot) returns (Ack)  // 진행 중 트랜잭션 5초 스냅샷(+ "active_summary" 협상 시 1초 요약, C-329 (5))
 └─ UploadArtifact(stream ArtifactChunk) returns (ArtifactAck)    // 힙 덤프 산출물(클라이언트 스트리밍, 가산, ADR-0010 C-282 (3))
 ```
 
@@ -61,7 +61,7 @@ AgentService
 | SendProfiles | unary | 100ms 또는 2,000 step | 5초 |
 | SendMetrics | unary | 5초 격자마다 1회 | 5초 |
 | SendStats | unary | 10초 창 종료마다 1회 | 5초 |
-| SendActiveSnapshot | unary | 5초마다 1회(진행 중 0건이면 `total_active=0`로 전송) | 3초 |
+| SendActiveSnapshot | unary | 5초마다 1회(진행 중 0건이면 `total_active=0`로 전송). `active_summary` 협상 세션이면 그 사이 매초 요약(`summary_only`, 전체 스냅샷 틱은 건너뜀, 재전송 없음, C-329 (5)) | 3초 |
 | SendLogs | unary | 1초 틱마다(줄이 있을 때), 배치 ≤ 1,000줄·약 1 MiB. `AgentHello.log_batches = true`인 에이전트만. 이전 서버의 `UNIMPLEMENTED`면 에이전트는 그 세션 동안 로그 배치를 버리고 센다 | 5초 |
 | UploadArtifact | 클라이언트 스트리밍(`artifact.proto`: 헤더 → `ArtifactData` ≤ 1 MiB → 트레일러), 데이터 호출과 같은 메타데이터·인증 | `HEAP_DUMP` 명령의 덤프가 끝난 뒤 1회, `diagnostics.heap-dump.max-rate`(8 MiB/s) 이하·흐름 제어, 이어 보내기 없음. 서버는 그 세션 인스턴스의 대기 명령에만·명령 id당 1회 받고, 없으면 `FAILED_PRECONDITION`, 상한 초과 `RESOURCE_EXHAUSTED`, 60초 무메시지 `DEADLINE_EXCEEDED`, 크기·SHA-256 불일치 `INVALID_ARGUMENT`. 이전 서버는 `UNIMPLEMENTED` | 없음(서버 유휴 60초) |
 
@@ -239,7 +239,7 @@ message ServerHello {
   uint32 stat_window_s = 16;           // 기본 10
   Limits limits = 17;                  // 에이전트가 배치를 만들 때 지킬 상한
   bytes user_id_salt = 18;             // 가산(C-101, 16 §6.3): `capture.user-id.mode: hashed`용 앱 솔트 32B. TLS로만, 에이전트는 메모리에만 두고 로그에 쓰지 않는다. hashed가 아니면 빈 값
-  repeated string features = 19;       // 가산(JENNIFER P0, C-310): 서버가 받는 가산 기능 이름(≤ 32개, 각 ≤ 32B). "jdbc_issue_step"(StepType.JDBC_ISSUE 적재). 이전 서버는 비워 보낸다. 에이전트는 모르는 이름을 무시한다
+  repeated string features = 19;       // 가산(JENNIFER P0, C-310): 서버가 받는 가산 기능 이름(≤ 32개, 각 ≤ 32B). "jdbc_issue_step"(StepType.JDBC_ISSUE 적재), "active_summary"(1초 액티브 요약 수신, ADR-0011 C-329 (5)). 이전 서버는 비워 보낸다. 에이전트는 모르는 이름을 무시한다
 }
 
 enum RejectReason {
@@ -531,6 +531,10 @@ message ActiveTransactionSnapshot {
   uint32 total_active = 3;
   repeated ActiveTransaction items = 4;   // 경과 시간 내림차순 ≤ 500
   bool truncated = 5;
+  // 가산(라이브 콘솔, ADR-0011 C-329 (5)): 전체 스냅샷 사이의 1초 요약. ServerHello.features에 "active_summary"가 있는 세션에만 보낸다.
+  // 요약은 items가 없고 문자열도 없다. total_active = 진행 중 전부, truncated = total_active > elapsed_ms 개수. 서버는 실시간 화면에만 쓰고 저장하지 않는다
+  bool summary_only = 6;
+  repeated uint32 elapsed_ms = 7;      // 요약에서만: 진행 중 트랜잭션 경과 ms 내림차순 ≤ 500(Limits.max_active_items 상한도 같다). 전체 스냅샷은 비운다
 }
 message ActiveTransaction {
   uint64 tx_id = 1; uint64 service_id = 2; TransactionKind kind = 3;
@@ -763,7 +767,7 @@ trailer 키: `argos-retry-after-ms`(u32), `argos-reject-reason`. `argos-reject-r
 | DSN-11-09 | WAL 상한 초과 시 서버는 `ACK_OK + dropped_items`로 응답(에이전트 재전송 무의미) | UNAVAILABLE | 에이전트 큐가 불필요하게 차지 않게, 드롭을 서버 드롭으로 정확히 집계 | D-06 |
 | DSN-11-10 | `remote_ip`·`user_id` 마스킹은 에이전트에서 적용하고 모드를 Hello로 보고 | 서버 마스킹 | 원문이 네트워크·WAL에 실리지 않게(최소 수집) | SEC-31·32 |
 | DSN-11-11 | 명령 타입은 폐쇄 enum, 코드·스크립트 인자 타입 없음 | 범용 "exec" | 임의 코드 실행 불가 보증 | SEC-91 |
-| DSN-11-12 | (JENNIFER P0, 2026-12-08) 가산만: `StepType.JDBC_ISSUE`·`JdbcIssueKind`·`TransactionRecord.jdbc_issue_flags`(C-310), `ActiveTransaction` 13~17·`IN_FETCH`·`CommandType.ACTIVE_PROFILE`(C-319), `Heartbeat` 10~14·`InstanceState.BUSY`·`CloseReason.LIVENESS_TIMEOUT`·heartbeat 기본 5초(C-320, 사용자 승인), `ServerHello.features`(C-310). 새 step 종류는 서버가 `features`로 받는다고 알릴 때만 보낸다 | 프로토콜 v2 | 이전 서버는 필수 enum의 모르는 값을 항목째 버리므로(§4.4) 기능 협상이 필요하다. 나머지는 모르는 필드 무시로 호환 | F-A03, F-S28, F-U04 |
+| DSN-11-12 | (JENNIFER P0, 2026-12-08) 가산만: `StepType.JDBC_ISSUE`·`JdbcIssueKind`·`TransactionRecord.jdbc_issue_flags`(C-310), `ActiveTransaction` 13~17·`IN_FETCH`·`CommandType.ACTIVE_PROFILE`(C-319), `Heartbeat` 10~14·`InstanceState.BUSY`·`CloseReason.LIVENESS_TIMEOUT`·heartbeat 기본 5초(C-320, 사용자 승인), `ServerHello.features`(C-310), `ActiveTransactionSnapshot.summary_only`·`elapsed_ms`(ADR-0011 C-329 (5), 기능 이름 `active_summary`). 새 step 종류와 액티브 요약은 서버가 `features`로 받는다고 알릴 때만 보낸다 | 프로토콜 v2 | 이전 서버는 필수 enum의 모르는 값을 항목째 버리므로(§4.4) 기능 협상이 필요하다. 나머지는 모르는 필드 무시로 호환 | F-A03, F-S28, F-U04 |
 
 ## 15. 미결·가정
 

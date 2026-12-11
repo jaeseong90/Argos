@@ -462,9 +462,9 @@ function SetupFinish({
           type="button"
           className="auth-form__submit"
           onClick={() => {
-            void navigate('/overview', { replace: true });
+            void navigate('/live', { replace: true });
           }}
-          data-testid="setup-open-overview"
+          data-testid="setup-open-live"
         >
           {t('auth:setup.finish.open')}
         </button>

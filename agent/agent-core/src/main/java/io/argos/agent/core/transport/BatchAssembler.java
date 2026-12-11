@@ -329,8 +329,8 @@ final class BatchAssembler {
    * ({@code service_id}, {@code thread_name_id}, {@code state_name_id} by state) go to the {@link
    * DictionaryCache} so that their texts are pre-sent (11 §7 (1)); an active snapshot keeps at most
    * the session's {@code Limits.max_active_items} items (the longest running, the items are sorted)
-   * and is then {@code truncated}. Metric batches carry their series names inline and pass as they
-   * are.
+   * and is then {@code truncated}, a summary as many {@code elapsed_ms} (C-329 (5)). Metric batches
+   * carry their series names inline and pass as they are.
    */
   Message prepared(BatchKind kind, Message body) {
     if (kind == BatchKind.STATS && body instanceof StatBatch) {
@@ -352,6 +352,15 @@ final class BatchAssembler {
             snapshot.toBuilder().clearItems().setTruncated(true);
         for (int i = 0; i < max; i++) {
           fewer.addItems(snapshot.getItems(i));
+        }
+        snapshot = fewer.build();
+      }
+      // ADR-0011 C-329 (5): a summary keeps the same number of elapsed times (the longest).
+      if (snapshot.getElapsedMsCount() > max) {
+        ActiveTransactionSnapshot.Builder fewer =
+            snapshot.toBuilder().clearElapsedMs().setTruncated(true);
+        for (int i = 0; i < max; i++) {
+          fewer.addElapsedMs(snapshot.getElapsedMs(i));
         }
         snapshot = fewer.build();
       }

@@ -1,0 +1,89 @@
+{
+  "page": {
+    "title": "$t(shell:screen.live)",
+    "description": "고른 애플리케이션을 초 단위로 봅니다: 인스턴스, 실행 중 트랜잭션, XLog, 최근 10분.",
+    "stale_other": "{{count, number}}초째 갱신 없음",
+    "capped": "애플리케이션 {{total, number}}개 중 {{count, number}}개 표시(트래픽 많은 순)",
+    "unknownApps_other": "고른 애플리케이션 {{count, number}}개는 볼 수 없어 뺐습니다.",
+    "topicForbidden": "볼 수 없는 애플리케이션이 있어 실시간 갱신이 거부되었습니다. 애플리케이션을 다시 고르세요.",
+    "topicError": "실시간 갱신을 쓸 수 없습니다({{code}}). 대신 10초마다 새로 고칩니다."
+  },
+  "picker": {
+    "button_other": "애플리케이션 {{count, number}}개",
+    "label": "관제할 애플리케이션",
+    "hint": "최대 {{max, number}}개까지 고를 수 있습니다.",
+    "full": "최대 {{max, number}}개입니다. 먼저 하나를 빼세요.",
+    "default": "트래픽 많은 애플리케이션"
+  },
+  "lines": {
+    "title": "최근 10분, 초 단위",
+    "mode": "선",
+    "perApp": "애플리케이션별",
+    "totalMode": "합계",
+    "total": "합계",
+    "tps": "TPS",
+    "avg": "평균 응답 시간",
+    "errors": "에러",
+    "active": "실행 중"
+  },
+  "equalizer": {
+    "title": "실행 중 트랜잭션",
+    "label": "인스턴스별 실행 중 트랜잭션",
+    "barLabel_other": "실행 중 {{count, number}}건: {{bands}}; 30초 평균 {{average}}",
+    "unknown": "최근 15초 동안 실행 중 값 없음",
+    "open": "이 인스턴스의 실행 중 트랜잭션 보기",
+    "empty": "고른 애플리케이션에 연결된 인스턴스가 없습니다."
+  },
+  "xlog": {
+    "title": "실시간 XLog",
+    "description": "고른 애플리케이션 전체입니다. 점을 드래그하면 분석합니다.",
+    "color": "점 색",
+    "colorStatus": "상태별",
+    "colorApp": "애플리케이션별"
+  },
+  "resources": {
+    "title": "자원",
+    "caption": "애플리케이션별 CPU, 힙, GC 정지(최근 5초 값)",
+    "app": "애플리케이션",
+    "cpu": "CPU",
+    "heap": "힙 사용량",
+    "gc": "GC 정지",
+    "more_other": "애플리케이션 {{count, number}}개는 표시하지 않습니다(앞의 {{max, number}}개만)."
+  },
+  "strip": {
+    "label": "애플리케이션 상태",
+    "noInstances": "인스턴스 없음",
+    "more": "+{{count, number}}",
+    "firing_other": "알림 {{count, number}}건",
+    "tps": "{{value}} TPS"
+  },
+  "drawer": {
+    "title": "실행 중:",
+    "asOf": "{{time}} 기준",
+    "caption": "인스턴스의 실행 중 트랜잭션",
+    "openActive": "액티브 트랜잭션 열기",
+    "close": "닫기",
+    "empty": {
+      "title": "지금 이 인스턴스에서 실행 중인 트랜잭션이 없습니다.",
+      "description": "목록은 5초마다 갱신됩니다."
+    }
+  },
+  "empty": {
+    "noApps": {
+      "title": "아직 애플리케이션이 없습니다",
+      "admin": "애플리케이션을 등록한 뒤 서버에 에이전트를 설치하세요. 첫 에이전트가 연결되면 바로 채워집니다.",
+      "viewer": "등록된 애플리케이션이 없습니다. 관리자에게 등록과 에이전트 설치를 요청하세요.",
+      "register": "애플리케이션 등록"
+    },
+    "noChoice": {
+      "title": "고른 애플리케이션이 없습니다",
+      "description": "선택기로 애플리케이션을 고르거나, 트래픽 많은 애플리케이션으로 돌아가세요."
+    },
+    "noAgents": {
+      "title": "아직 연결된 에이전트가 없습니다",
+      "admin": "애플리케이션 서버에 에이전트를 설치하세요(관리, 애플리케이션, 설치 안내). 첫 연결 후 몇 초 안에 채워집니다.",
+      "viewer": "이 애플리케이션들에 연결된 에이전트가 없습니다. 관리자에게 에이전트 설치를 요청하세요.",
+      "install": "설치 안내 열기"
+    }
+  }
+}

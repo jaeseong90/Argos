@@ -4,12 +4,15 @@
 // ADR-0010 C-167 (1)). WsManager validates the frame envelope and leaves `data` unknown; a payload
 // that fails here is dropped and counted (docs/15 §10), never partly applied.
 import { z } from '../../../app/zod';
+import { EXTRA_FIELDS } from '../../../xlog/perspective';
 import type { XLogPointColumns } from '../data/columns';
 
 /** Most rows accepted from one 100 ms push (a guard against a runaway payload). */
 export const MAX_PUSH_ROWS = 50_000;
 
 const Id64 = z.string().regex(/^[0-9]{1,20}$/);
+/** An extra measure column: numbers, -1 or null where not measured. */
+const Measure = z.array(z.number().nullable()).max(MAX_PUSH_ROWS).optional();
 
 const XLogPushData = z
   .object({
@@ -22,6 +25,13 @@ const XLogPushData = z
     kind: z.array(z.number().int()).max(MAX_PUSH_ROWS),
     // ADR-0011 C-310: additive, only in a push with a point that has JDBC resource issues.
     jdbc_issues: z.array(z.number().int()).max(MAX_PUSH_ROWS).optional(),
+    // ADR-0011 C-331 (2): the extra measures asked for with the subscription's `fields`.
+    sql_time_ms: Measure,
+    ext_time_ms: Measure,
+    cpu_time_ms: Measure,
+    dbc_wait_ms: Measure,
+    sql_count: Measure,
+    ext_count: Measure,
   })
   .refine(
     (data) => {
@@ -33,7 +43,8 @@ const XLogPushData = z
         data.instance_id.length === n &&
         data.service_id.length === n &&
         data.kind.length === n &&
-        (data.jdbc_issues === undefined || data.jdbc_issues.length === n)
+        (data.jdbc_issues === undefined || data.jdbc_issues.length === n) &&
+        EXTRA_FIELDS.every((field) => data[field] === undefined || data[field].length === n)
       );
     },
     { message: 'columns of different lengths' },

@@ -89,8 +89,10 @@ export function createRouteTree({ version }: RouteTreeOptions): RouteObject[] {
       HydrateFallback: RouteLoading,
       children: [
         {
+          // The first screen is the live console (ADR-0011 C-329 (1)); the overview is one item
+          // below it in the menu.
           index: true,
-          loader: ({ request }) => redirectWithQuery(request, '/overview'),
+          loader: ({ request }) => redirectWithQuery(request, '/live'),
         },
         // WO-04 PoC: unchanged (no shell, no Ant Design, no session), but only outside the
         // production bundle (ADR-0010 C-203): the dev server, the unit tests and the perf build

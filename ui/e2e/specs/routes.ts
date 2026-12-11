@@ -22,6 +22,8 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // With an administrator present the wizard is closed and says so (docs/15 §9.11, SEC-47).
   { pattern: '/setup', kind: 'screen', role: 'anonymous' },
   { pattern: '/account', kind: 'screen', role: 'viewer' },
+  // The live console (ADR-0011 C-329 (1)): the start page, first item of the overview area.
+  { pattern: '/live', kind: 'screen', role: 'viewer' },
   { pattern: '/overview', kind: 'screen', role: 'viewer' },
   { pattern: '/alerts', kind: 'screen', role: 'viewer' },
   { pattern: '/alerts/rules', kind: 'screen', role: 'operator' },

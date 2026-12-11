@@ -130,15 +130,25 @@ public class XlogController {
       @Parameter(description = "status (default), instance or service: a UI hint, validated only")
           @RequestParam(value = "color_by", required = false)
           String colorBy,
+      @Parameter(
+              description =
+                  "Y-axis columns added to every point under the same names (ADR-0011 C-331):"
+                      + " comma-separated, any of "
+                      + XlogFields.NAMES
+                      + "; cpu_time_ms is -1 when not measured. An unknown name is 400"
+                      + " fields/unsupported_value")
+          @RequestParam(value = "fields", required = false)
+          List<String> fields,
       HttpServletRequest request) {
     access.check(ArgosPrincipal.current().orElse(null), appId);
     if (colorBy != null && !COLOR_BY.contains(colorBy)) {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("color_by", "unsupported_value");
     }
+    Set<XlogFields> columns = XlogFields.parse(fields);
     int max = QueryLimits.limit("limit", limit, XlogService.MAX_LIMIT, XlogService.MAX_LIMIT);
     XlogService.Filter filter =
         xlog.filter(appId, from, to, kind, service, instance, error, minMs, maxMs, jdbcIssue);
-    ResponseEnvelope<XlogPoints> envelope = xlog.points(filter, max);
+    ResponseEnvelope<XlogPoints> envelope = xlog.points(filter, max, columns);
     byte[] body = json.writeValueAsBytes(envelope);
     ResponseEntity.BodyBuilder response =
         ResponseEntity.ok()
@@ -148,6 +158,71 @@ public class XlogController {
       return response.header(HttpHeaders.CONTENT_ENCODING, "gzip").body(gzip(body));
     }
     return response.body(body);
+  }
+
+  /** The groups of a range or a dragged rectangle (14 §4.5, ADR-0011 C-331 (3)). */
+  @GetMapping(
+      value = "/api/v1/apps/{appId}/xlog/groups",
+      produces = MediaType.APPLICATION_JSON_VALUE)
+  @Operation(
+      operationId = "xlog_groups",
+      summary = "XLog transactions grouped by one dimension",
+      description =
+          "The transactions of the XLog filters and of a Y-axis rectangle (y between y_min and"
+              + " y_max; y is elapsed_ms by default or one of sql_time_ms, ext_time_ms,"
+              + " cpu_time_ms, dbc_wait_ms, sql_count, ext_count; y_min 0 by default, so an"
+              + " unmeasured CPU time of -1 is left out) grouped by service, instance, user, ip,"
+              + " trace, error (exception class of failed transactions) or status (HTTP status),"
+              + " count descending. data.total is the number of groups, data.truncated (and"
+              + " meta.truncated) says that more groups than limit exist. user and ip group the"
+              + " stored values as they are (a hashed user id stays hashed; ip only rows in mode"
+              + " full) and only when instances of the application record them: otherwise 400"
+              + " group_by/not_collected. Range at most 24 h.")
+  @ArgosLimits(rangeMax = "24h", rowsMax = XlogService.GROUPS_MAX_LIMIT, timeoutS = 10)
+  @ArgosSource({"xlog", "postgres:dictionary", "postgres:instances"})
+  public ResponseEnvelope<XlogGroups> groups(
+      @PathVariable("appId") int appId,
+      @Parameter(description = "Range start, ISO-8601 UTC") @RequestParam("from") String from,
+      @Parameter(description = "Range end (exclusive)") @RequestParam("to") String to,
+      @Parameter(description = "service, instance, user, ip, trace, error or status")
+          @RequestParam("group_by")
+          String groupBy,
+      @Parameter(description = "HTTP (default), BATCH, MESSAGE, ALL")
+          @RequestParam(value = "kind", required = false)
+          String kind,
+      @Parameter(description = "Service keys (decimal), repeatable, at most 100")
+          @RequestParam(value = "service", required = false)
+          @ArgosUnsignedId
+          List<String> service,
+      @Parameter(description = "Instances, repeatable, at most 100")
+          @RequestParam(value = "instance", required = false)
+          List<Integer> instance,
+      @RequestParam(value = "error", required = false) Boolean error,
+      @Parameter(description = "JDBC resource issues: true or one kind name (as GET .../xlog)")
+          @RequestParam(value = "jdbc_issue", required = false)
+          String jdbcIssue,
+      @RequestParam(value = "min_ms", required = false) Long minMs,
+      @RequestParam(value = "max_ms", required = false) Long maxMs,
+      @Parameter(description = "The bounded Y-axis column (default elapsed_ms)")
+          @RequestParam(value = "y", required = false)
+          String y,
+      @Parameter(description = "The y column at least (default 0)")
+          @RequestParam(value = "y_min", required = false)
+          Long yMin,
+      @Parameter(description = "The y column at most (default no bound)")
+          @RequestParam(value = "y_max", required = false)
+          Long yMax,
+      @Parameter(description = "Most groups, 1 to 200 (default 50)")
+          @RequestParam(value = "limit", required = false)
+          Integer limit) {
+    access.check(ArgosPrincipal.current().orElse(null), appId);
+    XlogService.GroupBy by = XlogService.GroupBy.parse(groupBy);
+    int max =
+        QueryLimits.limit(
+            "limit", limit, XlogService.GROUPS_DEFAULT_LIMIT, XlogService.GROUPS_MAX_LIMIT);
+    XlogService.Filter filter =
+        xlog.filter(appId, from, to, kind, service, instance, error, minMs, maxMs, jdbcIssue);
+    return xlog.groups(filter, by, y, yMin, yMax, max);
   }
 
   /** The summary of a dragged rectangle (14 §4.5). */
@@ -160,7 +235,9 @@ public class XlogController {
       description =
           "count, then the 10 largest groups by service, instance, exception class (failed"
               + " transactions) and HTTP status. Range at most 24 h. A read-only query whose"
-              + " filters travel in the body.")
+              + " filters travel in the body. y, y_min and y_max bound a Y-axis column other"
+              + " than elapsed_ms as on GET .../xlog/groups (ADR-0011 C-331 (6)); min_ms and"
+              + " max_ms still bound elapsed_ms.")
   @ArgosAudit(none = "A read-only query; the POST only carries the filters")
   @ArgosLimits(rangeMax = "24h", timeoutS = 10)
   @ArgosSource({"xlog", "postgres:dictionary", "postgres:instances"})
@@ -182,7 +259,7 @@ public class XlogController {
             body.minMs(),
             body.maxMs(),
             body.jdbcIssue());
-    return xlog.summary(filter);
+    return xlog.summary(filter.withY(YRange.parse(body.y(), body.yMin(), body.yMax())));
   }
 
   /** Whether {@code Accept-Encoding} lists gzip with a non-zero quality. */

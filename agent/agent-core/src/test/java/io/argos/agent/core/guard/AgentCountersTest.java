@@ -46,6 +46,7 @@ class AgentCountersTest {
     counters.incServiceDictionaryOverflow();
     counters.incSqlUnparsed();
     counters.incProfileDropped();
+    counters.incProfileCapped();
     counters.incScopeChainCut();
 
     assertThat(counters.dropped("transaction")).isEqualTo(1);
@@ -84,6 +85,7 @@ class AgentCountersTest {
         .containsEntry("argos_agent_service_dictionary_overflow_total", 1L)
         .containsEntry("argos_agent_sql_unparsed_total", 1L)
         .containsEntry("argos_agent_profile_dropped_total", 1L)
+        .containsEntry("argos_agent_profiles_capped_total", 1L)
         .containsEntry("argos_agent_scope_chain_cut_total", 1L)
         .containsEntry("argos_agent_user_id_skipped_total{reason=\"no_salt\"}", 0L)
         .containsEntry("argos_agent_user_id_skipped_total{reason=\"mdc_absent\"}", 0L)
@@ -112,8 +114,9 @@ class AgentCountersTest {
       counters.incDictionaryOverflow(i);
     }
     Map<String, Long> snapshot = counters.snapshot();
-    // 110 before WO-12; argos_agent_user_id_skipped_total{reason} adds two labels (+1 _other_).
-    assertThat(snapshot.size()).isLessThanOrEqualTo(113);
+    // 110 before WO-12; argos_agent_user_id_skipped_total{reason} adds two labels (+1 _other_);
+    // argos_agent_profiles_capped_total adds one series (ADR-0011 C-330 (6)).
+    assertThat(snapshot.size()).isLessThanOrEqualTo(114);
     assertThat(snapshot.size()).isGreaterThan(before);
     assertThat(snapshot).containsEntry("argos_agent_dropped_total{queue=\"_other_\"}", 10_000L);
   }

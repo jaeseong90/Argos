@@ -34,6 +34,8 @@ class RemoteConfigContractTest {
             "active.snapshot-interval-seconds",
             // The active detail (ADR-0011 C-319).
             "active.detail-min-ms",
+            // The 1-second active summary of the live console (ADR-0011 C-329 (5)).
+            "active.summary-interval-ms",
             "metrics.interval-seconds",
             "transaction.max-duration-ms",
             // Log collection (ADR-0010 C-280 (12)) and app Micrometer meters (C-279 (9)).

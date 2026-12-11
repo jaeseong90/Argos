@@ -291,6 +291,66 @@ class SenderTest {
     }
 
     @Test
+    @Tag("req:C-329")
+    @DisplayName(
+        "T-AG-134b an active summary goes out only while the session's server takes it (one built"
+            + " for an earlier session never reaches an older server); a failed summary is not"
+            + " resent and frees its slot without a drop; a full snapshot keeps its retry")
+    void activeSummaryGate() {
+      sender();
+      final boolean[] accepted = {false};
+      sender.summaryGate(
+          new Sender.SummaryGate() {
+            @Override
+            public boolean accepted() {
+              return accepted[0];
+            }
+          });
+      ActiveTransactionSnapshot summary =
+          ActiveTransactionSnapshot.newBuilder()
+              .setSummaryOnly(true)
+              .setTotalActive(2)
+              .addElapsedMs(900)
+              .addElapsedMs(30)
+              .build();
+      runtime.queues().active().offer(PreparedBatch.active(summary));
+      afterFlushInterval();
+      step();
+      assertThat(transport.calls).as("server without active_summary").isEmpty();
+      assertThat(counters.dropped(Queues.ACTIVE)).isZero();
+
+      accepted[0] = true;
+      runtime.queues().active().offer(PreparedBatch.active(summary));
+      afterFlushInterval();
+      step();
+      assertThat(transport.calls).hasSize(1);
+      assertThat(((ActiveTransactionSnapshot) transport.last().batch).getSummaryOnly()).isTrue();
+      assertThat(((ActiveTransactionSnapshot) transport.last().batch).getElapsedMsList())
+          .containsExactly(900, 30);
+      transport.last().fail(Status.UNAVAILABLE);
+      step();
+      clock.advanceMillis(5_000);
+      step();
+      assertThat(transport.calls).as("a summary is never resent").hasSize(1);
+      assertThat(transportCounters.retries(BatchKind.ACTIVE)).isZero();
+      assertThat(counters.dropped(Queues.ACTIVE)).isZero();
+
+      runtime
+          .queues()
+          .active()
+          .offer(PreparedBatch.active(ActiveTransactionSnapshot.newBuilder().build()));
+      afterFlushInterval();
+      step();
+      assertThat(transport.calls).as("the slot of the summary was freed").hasSize(2);
+      transport.last().fail(Status.UNAVAILABLE);
+      step();
+      clock.advanceMillis(300);
+      step();
+      assertThat(transport.calls).as("a full snapshot is resent").hasSize(3);
+      assertThat(transportCounters.retries(BatchKind.ACTIVE)).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("11 §2: gzip only above 1 KiB, and never with sender.compression: none")
     void gzipThreshold() {
       sender();

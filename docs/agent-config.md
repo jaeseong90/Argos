@@ -192,6 +192,7 @@ remote-config:
     - async.step
     - active.snapshot-interval-seconds
     - active.detail-min-ms
+    - active.summary-interval-ms
     - metrics.interval-seconds
     - transaction.max-duration-ms
     - logs.enabled
@@ -232,6 +233,7 @@ remote-config:
     - async.step
     - active.snapshot-interval-seconds
     - active.detail-min-ms
+    - active.summary-interval-ms
     - metrics.interval-seconds
     - transaction.max-duration-ms
     - logs.enabled
@@ -278,7 +280,8 @@ keep.
   [Profiling sessions](#profiling-sessions)), `instrumentation.app-packages` (for errors that end afterwards; `[]` returns to the derived
   packages), `metrics.interval-seconds`, `metrics.micrometer.enabled`, the `logs.*` keys
   (see [Log collection](#log-collection)),
-  `active.snapshot-interval-seconds`, `active.detail-min-ms`, `transaction.max-duration-ms`, the
+  `active.snapshot-interval-seconds`, `active.detail-min-ms`, `active.summary-interval-ms`,
+  `transaction.max-duration-ms`, the
   `transaction.slow-stack.*` keys and the `jdbc.*` keys (see
   [JDBC resource issues](#jdbc-resource-issues)). `instrumentation.disabled` can turn off any module and turn
   back on a module the agent installed at start; a module that was already off at start was never
@@ -876,9 +879,31 @@ without an exception (`sendError`) records none either.
 **Self-throttling.** The agent measures the CPU time of its own threads over one-minute windows.
 When they use more than 1 % of the host's CPU (processors x 60 s) in a window, the agent halves
 `sampling.profile.normal-rate` (never above the configured or remote rate or the collector's
-throttle), sends the event `SELF_CPU_HIGH` and logs one WARN; after five calm minutes it returns
-to the configured rate with one INFO. The first window after start is measured but not judged.
-There is no key for these limits.
+throttle; the default 1.0 becomes 0.5), sends the event `SELF_CPU_HIGH` and logs one WARN; after
+five calm minutes it returns to the configured rate with one INFO. The first window after start is
+measured but not judged. There is no key for these limits.
+
+### Profiles of normal transactions
+
+A transaction that ends with an error, reaches its slow threshold or has a JDBC resource issue
+always sends its profile (its steps). Every other ("normal") transaction sends its profile with
+the probability `sampling.profile.normal-rate`, which is `1.0` by default: clicking any point of
+the XLog shows its steps. To bound the cost on busy instances, at most
+`sampling.profile.normal-max-per-second` (50) normal transactions per wall-clock second keep their
+profile on one instance; the further normal ones of that second are sent without steps
+(`profile_captured` false) and still count in every statistic. Errors, slow transactions and
+transactions with a JDBC resource issue are never held back by this cap and do not count against
+it. `0` removes the cap. The agent counts the normal transactions the cap left without a profile
+in the self metric `argos_agent_profiles_capped_total` (also in the self-diagnosis counters); a
+value that keeps growing means the instance runs above the cap.
+
+Profiles take most of the collector's storage. Agents of earlier builds kept 10 % of the normal
+profiles (`normal-rate` `0.1`); with the new defaults an instance sends every normal profile up
+to 50 a second, so the profile storage grows after the agent upgrade (see
+[Upgrading to 0.1](upgrade/0.1.md) and the disk sizing in
+[the Compose installation guide](install/compose.md#cpu-memory-and-disk)). To keep the earlier
+behaviour, set `sampling.profile.normal-rate: 0.1` locally or push it to the application; to keep
+every profile without a cap, set `sampling.profile.normal-max-per-second: 0`.
 
 ## SQL and connection pools
 
@@ -1123,7 +1148,8 @@ start.
 |---|---|---|---|---|
 | `sampling.profile.slow-threshold-ms` | int [0, 86400000] | `1000` | Y | Transactions slower than this (ms) always keep their profile. Per service below. |
 | `sampling.profile.slow-threshold-ms.services.*` | int [0, 86400000] | - | Y | Slow threshold of one service: `...slow-threshold-ms.services.<service name>` (at most 1,000). |
-| `sampling.profile.normal-rate` | number [0.0, 1.0] | `0.1` | Y | Share of normal transactions whose profile is kept. |
+| `sampling.profile.normal-rate` | number [0.0, 1.0] | `1.0` | Y | Share of normal transactions whose profile is kept. Every normal transaction by default, within `normal-max-per-second`. See [Profiles of normal transactions](#profiles-of-normal-transactions). |
+| `sampling.profile.normal-max-per-second` | int [0, 10000] | `50` | Y | Normal transactions per second at most whose profile is kept, per instance; `0` = no cap. Errors, slow transactions and transactions with a JDBC resource issue never count against it. |
 | `sampling.profile.max-steps` | int [1, 10000] | `1000` | Y | Steps kept per transaction; further steps are summarized. |
 
 ### Data capture
@@ -1254,6 +1280,7 @@ on for a limited time when you need to see where executor tasks start.
 | `stats.window-seconds` | int [1, 3600] | `10` | N | Seconds of one statistics window. |
 | `stats.max-keys` | int [1, 5000] | `5000` | N | SQL statements per statistics window; further ones are counted as `_other_`. |
 | `active.snapshot-interval-seconds` | int [1, 3600] | `5` | Y | Seconds between active transaction snapshots. |
+| `active.summary-interval-ms` | int 0 or [1000, 5000] | `1000` | Y | Milliseconds between the active summaries of the live console: how many transactions run and how long each has run (at most 500), no other detail. `0` turns them off. Sent only to a collector that asks for them, never on the tick of a full snapshot. Another value keeps the default with a WARN. |
 | `active.detail-min-ms` | int [0, 60000] | `1000` | Y | Step milliseconds before an active item carries its step detail. A running SQL, outgoing call or fetch that has run this long shows its detail on the active transactions screen: `METHOD /path` of an HTTP call (no query string) and, only when `capture.sql-parameters` is not `masked`, the bind values (at most 16, 512 bytes). Bind values are never sent in the default `masked` mode, whatever this key says. |
 
 ### SQL
@@ -1312,7 +1339,7 @@ on for a limited time when you need to see where executor tasks start.
 
 | Key | Type | Default | Remote | Description |
 |---|---|---|---|---|
-| `remote-config.allow` | list (<= 128 items) | `sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, active.detail-min-ms, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled, metrics.gc-events.enabled, diagnostics.crash-log.enabled, jdbc.leak.**, jdbc.fetch.*` | - | Key globs a collector may change; the hard limit, local configuration only. See [Remote configuration](#remote-configuration-remote-configallow). |
+| `remote-config.allow` | list (<= 128 items) | `sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled, transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth, instrumentation.app-packages, async.step, active.snapshot-interval-seconds, active.detail-min-ms, active.summary-interval-ms, metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level, logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout, metrics.micrometer.enabled, metrics.gc-events.enabled, diagnostics.crash-log.enabled, jdbc.leak.**, jdbc.fetch.*` | - | Key globs a collector may change; the hard limit, local configuration only. See [Remote configuration](#remote-configuration-remote-configallow). |
 | `log.level` | enum: ERROR, WARN, INFO, DEBUG, TRACE | `INFO` | Y | Agent log level. `DEBUG` and `TRACE` may write collected data, which can include personal data. |
 | `log.dir` | path | (automatic) | - | Agent log directory (created owner-only, `0700`); see [Known limitations](#known-limitations). |
 | `log.max-file-mb` | int [1, 1024] | `10` | - | Megabytes of one log file. |

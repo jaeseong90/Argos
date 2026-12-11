@@ -47,6 +47,7 @@ public final class AgentSession {
   private final ClockSync clock;
   private final SessionStream stream;
   private final AtomicReference<ActiveSnapshot> latestSnapshot = new AtomicReference<>();
+  private final AtomicReference<ActiveSnapshot> latestSummary = new AtomicReference<>();
   private final AtomicBoolean bindValuesWarned = new AtomicBoolean();
   private volatile String instanceName;
   private volatile String appVersion;
@@ -333,6 +334,20 @@ public final class AgentSession {
   /** Replaces the latest snapshot (12 §3.2: not written to the WAL). */
   public void replaceSnapshot(ActiveSnapshot snapshot) {
     latestSnapshot.set(snapshot);
+  }
+
+  /**
+   * The latest 1-second active summary ({@code summary_only}, ADR-0011 C-329 (5)), or {@code null}
+   * before the first. Only the live console's {@code pulse} reads it; the active screen, its
+   * WebSocket topic and the active gauge read {@link #latestSnapshot()} only.
+   */
+  public ActiveSnapshot latestSummary() {
+    return latestSummary.get();
+  }
+
+  /** Replaces the latest summary (memory only: never stored). */
+  public void replaceSummary(ActiveSnapshot summary) {
+    latestSummary.set(summary);
   }
 
   /**

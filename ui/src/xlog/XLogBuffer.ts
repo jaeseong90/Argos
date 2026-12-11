@@ -2,7 +2,12 @@
 //
 // Column store for XLog points (docs/15 §7.1): one TypedArray per field (structure of arrays),
 // used as a ring buffer in realtime mode. Points are never held as row objects in bulk; only the
-// small realtime batches (docs/15 §7.5, 100 ms) arrive as objects.
+// small realtime batches (docs/15 §7.5, 100 ms) arrive as objects. The extra measures of the y
+// perspectives (ADR-0011 C-331 (1): SQL time, outgoing call time, CPU time, connection wait, SQL
+// and call counts) are Int32Array columns allocated when first used, -1 where a point has no value;
+// `source` is the index of the application a point came from in a merged multi-application buffer
+// (the live console, C-329 (2)), 0 otherwise.
+import { EXTRA_FIELDS, NOT_MEASURED, type ExtraField, type YField } from './perspective';
 
 /** Point status (docs/15 §7.1). The server decides it; the UI only colours it. */
 export const STATUS_NORMAL = 0;
@@ -22,6 +27,7 @@ export const MAX_CAPACITY = 1_000_000;
 
 const MAX_U32 = 0xffff_ffff;
 const MAX_U16 = 0xffff;
+const MAX_I32 = 0x7fff_ffff;
 
 /** One point as delivered by a realtime batch. Index fields refer to the local dictionaries. */
 export interface XLogPoint {
@@ -54,6 +60,10 @@ export interface XLogColumns {
   readonly kind: ArrayLike<number>;
   readonly httpStatus: ArrayLike<number>;
   readonly errorClass: ArrayLike<number>;
+  /** Extra measures sent for the y perspective (`fields`); a column absent here is -1. */
+  readonly extra?: Readonly<Partial<Record<ExtraField, ArrayLike<number>>>>;
+  /** Application index per point (merged multi-application buffer); 0 when absent. */
+  readonly source?: ArrayLike<number>;
 }
 
 /**
@@ -65,6 +75,11 @@ export interface XLogDictionary {
   readonly instances: readonly string[];
   /** Error class names (index = errorClass - 1); null when the points carry no error class. */
   readonly errorClasses: readonly string[] | null;
+  /**
+   * Application names by `source` index (merged multi-application buffer, ADR-0011 C-329 (2));
+   * absent for a single application.
+   */
+  readonly sources?: readonly string[];
 }
 
 function clamp(value: number, max: number): number {
@@ -72,6 +87,14 @@ function clamp(value: number, max: number): number {
     return 0;
   }
   return value > max ? max : Math.floor(value);
+}
+
+/** An extra measure: a non-negative integer, or NOT_MEASURED for a negative or missing value. */
+function clampMeasure(value: number): number {
+  if (!(value >= 0)) {
+    return NOT_MEASURED;
+  }
+  return value > MAX_I32 ? MAX_I32 : Math.floor(value);
 }
 
 function normalizeStatus(value: number): XLogStatus {
@@ -95,6 +118,8 @@ export class XLogBuffer {
   readonly kind: Uint8Array;
   readonly httpStatus: Uint16Array;
   readonly errorClass: Uint32Array;
+  /** Application index of each point (multi-application buffer, C-329 (2)); 0 otherwise. */
+  readonly source: Uint8Array;
 
   /** Number of points held. */
   size = 0;
@@ -114,6 +139,8 @@ export class XLogBuffer {
   generation = 0;
 
   private readonly listeners = new Set<() => void>();
+  /** Extra measure columns allocated so far (column()), each filled with NOT_MEASURED first. */
+  private readonly extras: Partial<Record<ExtraField, Int32Array>> = {};
 
   constructor(capacity: number = DEFAULT_CAPACITY) {
     if (!Number.isInteger(capacity) || capacity < 1 || capacity > MAX_CAPACITY) {
@@ -132,6 +159,24 @@ export class XLogBuffer {
     this.kind = new Uint8Array(capacity);
     this.httpStatus = new Uint16Array(capacity);
     this.errorClass = new Uint32Array(capacity);
+    this.source = new Uint8Array(capacity);
+  }
+
+  /**
+   * The y values of a perspective (ADR-0011 C-331 (1)): the response time column, or the extra
+   * measure's column, allocated on first use with NOT_MEASURED in every slot (points loaded before
+   * the column was requested have no value). Read-only for callers.
+   */
+  column(field: YField): Uint32Array | Int32Array {
+    if (field === 'elapsed') {
+      return this.elapsed;
+    }
+    return this.extraColumn(field);
+  }
+
+  /** True once the extra column of `field` holds values (it was sent or requested). */
+  hasColumn(field: YField): boolean {
+    return field === 'elapsed' || this.extras[field] !== undefined;
   }
 
   /** Physical slot of the `logical`-th oldest point (0 <= logical < size). */
@@ -145,8 +190,9 @@ export class XLogBuffer {
     if (batch.length === 0) {
       return;
     }
+    const extras = this.extraTargets(undefined);
     for (const point of batch) {
-      this.write(
+      const p = this.write(
         point.ts,
         point.elapsed,
         point.status,
@@ -158,6 +204,12 @@ export class XLogBuffer {
         point.httpStatus,
         point.errorClass,
       );
+      if (p >= 0) {
+        this.source[p] = 0;
+        for (const [target] of extras) {
+          target[p] = NOT_MEASURED;
+        }
+      }
     }
     this.changed();
   }
@@ -168,8 +220,10 @@ export class XLogBuffer {
     if (count === 0) {
       return;
     }
+    const extras = this.extraTargets(columns.extra);
+    const source = columns.source;
     for (let i = 0; i < count; i += 1) {
-      this.write(
+      const p = this.write(
         columns.ts[i] ?? Number.NaN,
         columns.elapsed[i] ?? Number.NaN,
         columns.status[i] ?? 0,
@@ -181,6 +235,13 @@ export class XLogBuffer {
         columns.httpStatus[i] ?? 0,
         columns.errorClass[i] ?? 0,
       );
+      if (p < 0) {
+        continue;
+      }
+      this.source[p] = source === undefined ? 0 : clamp(source[i] ?? 0, 0xff);
+      for (const [target, values] of extras) {
+        target[p] = values === null ? NOT_MEASURED : clampMeasure(values[i] ?? Number.NaN);
+      }
     }
     this.changed();
   }
@@ -248,6 +309,16 @@ export class XLogBuffer {
       copy.kind[i] = this.kind[p] ?? 0;
       copy.httpStatus[i] = this.httpStatus[p] ?? 0;
       copy.errorClass[i] = this.errorClass[p] ?? 0;
+      copy.source[i] = this.source[p] ?? 0;
+    }
+    for (const field of EXTRA_FIELDS) {
+      const values = this.extras[field];
+      if (values !== undefined) {
+        const target = copy.extraColumn(field);
+        for (let i = 0; i < indices.length; i += 1) {
+          target[i] = values[indices[i] ?? 0] ?? NOT_MEASURED;
+        }
+      }
     }
     copy.size = indices.length;
     copy.appended = indices.length;
@@ -262,6 +333,39 @@ export class XLogBuffer {
     };
   }
 
+  private extraColumn(field: ExtraField): Int32Array {
+    let values = this.extras[field];
+    if (values === undefined) {
+      values = new Int32Array(this.capacity).fill(NOT_MEASURED);
+      this.extras[field] = values;
+    }
+    return values;
+  }
+
+  /**
+   * The extra columns one append writes, with their input (null = not in the input: the slot gets
+   * NOT_MEASURED, so a reused ring slot never keeps an older point's value). Columns in the input
+   * are allocated here. One small array per append, never per point.
+   */
+  private extraTargets(
+    input: XLogColumns['extra'],
+  ): (readonly [Int32Array, ArrayLike<number> | null])[] {
+    const targets: (readonly [Int32Array, ArrayLike<number> | null])[] = [];
+    for (const field of EXTRA_FIELDS) {
+      const values = input?.[field];
+      if (values !== undefined) {
+        targets.push([this.extraColumn(field), values]);
+      } else {
+        const existing = this.extras[field];
+        if (existing !== undefined) {
+          targets.push([existing, null]);
+        }
+      }
+    }
+    return targets;
+  }
+
+  /** Writes one point; returns its physical slot, or -1 when it was rejected. */
   private write(
     ts: number,
     elapsed: number,
@@ -273,10 +377,10 @@ export class XLogBuffer {
     kind: number,
     httpStatus: number,
     errorClass: number,
-  ): void {
+  ): number {
     if (!Number.isFinite(ts) || !Number.isFinite(elapsed)) {
       this.rejected += 1;
-      return;
+      return -1;
     }
     let p: number;
     if (this.size < this.capacity) {
@@ -298,6 +402,7 @@ export class XLogBuffer {
     this.httpStatus[p] = clamp(httpStatus, 999);
     this.errorClass[p] = clamp(errorClass, MAX_U32);
     this.appended += 1;
+    return p;
   }
 
   private changed(): void {

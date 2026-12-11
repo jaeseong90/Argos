@@ -827,3 +827,101 @@ describe('XLogEngine selection query cost (ADR-0003 C-36, WO-33 review r1-new-3)
     h.engine.destroy();
   });
 });
+
+describe('XLogEngine y perspective and drag modes (ADR-0011 C-331 (1)(4))', () => {
+  /** Six points 10 s apart; CPU time missing (-1) for two, SQL counts 0..5. */
+  function perspectiveBuffer(): XLogBuffer {
+    const buffer = new XLogBuffer(16);
+    const n = 6;
+    const range = Array.from({ length: n }, (_, i) => i);
+    buffer.appendColumns({
+      ts: range.map((i) => FROM + 10_000 + i * 10_000),
+      elapsed: range.map((i) => 100 * (i + 1)),
+      status: range.map(() => 0),
+      instance: range.map(() => 0),
+      service: range.map(() => 0),
+      txIdLo: range.map((i) => i + 1),
+      txIdHi: range.map(() => 0),
+      kind: range.map(() => 1),
+      httpStatus: range.map(() => 200),
+      errorClass: range.map(() => 0),
+      extra: { cpu_time_ms: [5, -1, 15, -1, 25, 30], sql_count: [0, 1, 2, 3, 4, 5] },
+    });
+    return buffer;
+  }
+
+  it('T-UI-572 draws no point without a value and reports how many were left out', () => {
+    const onNotMeasured = vi.fn();
+    const h = setup({
+      buffer: perspectiveBuffer(),
+      yField: 'cpu_time_ms',
+      yMax: 100,
+      onNotMeasured,
+    });
+    h.runFrames();
+    expect(h.pointsCtx().count('rect')).toBe(4);
+    expect(onNotMeasured).toHaveBeenLastCalledWith(2);
+    h.engine.destroy();
+    // The response time draws every point and reports none.
+    const elapsed = vi.fn();
+    const all = setup({ buffer: perspectiveBuffer(), yMax: 1000, onNotMeasured: elapsed });
+    all.runFrames();
+    expect(all.pointsCtx().count('rect')).toBe(6);
+    expect(elapsed).toHaveBeenLastCalledWith(0);
+    all.engine.destroy();
+  });
+
+  it('T-UI-571 a count perspective has an automatic axis from its own column, labelled as counts', () => {
+    const h = setup({
+      buffer: perspectiveBuffer(),
+      yField: 'sql_count',
+      yMax: null,
+      threshold: null,
+      formatCount: (value) => `n${String(value)}`,
+    });
+    h.runFrames();
+    // The axis follows SQL counts (at most 5), not response times (up to 600 ms).
+    expect(h.engine.scale().yMax).toBeLessThan(100);
+    expect(h.container.dataset['yUnit']).toBe('count');
+    const labels = h.overlayCtx().texts.filter((text) => text.startsWith('n'));
+    expect(labels.length).toBeGreaterThan(1);
+    expect(labels.every((text) => Number.isInteger(Number(text.slice(1))))).toBe(true);
+    h.engine.destroy();
+  });
+
+  it('T-UI-574 in zoom mode a drag reports its time band, never a selection', () => {
+    const onSelect = vi.fn();
+    const onZoom = vi.fn();
+    const h = setup({ dragMode: 'zoom', onSelect, onZoom });
+    h.runFrames();
+    // A horizontal drag: the vertical extent does not matter in zoom mode.
+    pointer(h.overlay, 'pointerdown', 200, 100);
+    pointer(h.overlay, 'pointermove', 600, 101);
+    h.runFrames();
+    pointer(h.overlay, 'pointerup', 600, 101);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onZoom).toHaveBeenCalledTimes(1);
+    // x 200..600 of 800 px over 100 s.
+    expect(onZoom).toHaveBeenCalledWith({ t1: FROM + 25_000, t2: FROM + 75_000 });
+    h.engine.destroy();
+  });
+
+  it('T-UI-574 in zoom mode the keyboard band zooms too, and a click still opens a point', () => {
+    const onSelect = vi.fn();
+    const onZoom = vi.fn();
+    const onPointClick = vi.fn();
+    const buffer = new XLogBuffer(4);
+    buffer.append([point(FROM + 50_000, 1000)]);
+    const h = setup({ buffer, dragMode: 'zoom', onSelect, onZoom, onPointClick });
+    h.runFrames();
+    expect(h.engine.selectTimeBand({ t1: FROM + 10_000, t2: FROM + 20_000 })).toBeNull();
+    expect(onZoom).toHaveBeenCalledWith({ t1: FROM + 10_000, t2: FROM + 20_000 });
+    // The point at 50 s, 1,000 ms: x 400, y 200.
+    pointer(h.overlay, 'pointerdown', 400, 200);
+    pointer(h.overlay, 'pointerup', 401, 200);
+    expect(onPointClick).toHaveBeenCalledWith(buffer.physical(0));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(onZoom).toHaveBeenCalledTimes(1);
+    h.engine.destroy();
+  });
+});

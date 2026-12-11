@@ -18,8 +18,9 @@ import org.springframework.stereotype.Component;
  * order rate limit, topic ({@code topic_unknown}), parameters ({@code invalid_params}), role
  * ({@code forbidden}), the 20 subscriptions of a connection ({@code limit_exceeded}, the connection
  * stays), the application ({@code invalid_params}; an application out of the session's application
- * scope answers exactly as an unknown one, ADR-0010 C-276); then {@code ack} (with {@code since})
- * is queued before the bus can push anything. A {@code subscribe} with the id of a live
+ * scope answers exactly as an unknown one, ADR-0010 C-276; a {@code pulse} subscription with an
+ * application out of scope is {@code forbidden}, ADR-0011 C-329 (4)); then {@code ack} (with {@code
+ * since}) is queued before the bus can push anything. A {@code subscribe} with the id of a live
  * subscription replaces it. {@code unsubscribe} of an unknown id is ignored; {@code ping} is
  * answered {@code pong}.
  */
@@ -96,6 +97,16 @@ public class SubscriptionManager implements WsConnection.FrameHandler {
           "At most " + WsConnection.MAX_SUBSCRIPTIONS + " subscriptions per connection");
       return;
     }
+    if (request instanceof TopicRequest.Pulse pulse && !visibleApps(connection.visible(), pulse)) {
+      // ADR-0011 C-329 (4), SEC-137: a pulse subscription with an application outside the
+      // session's scope is refused as a whole; an unknown id answers the same for a scoped user.
+      error(
+          connection,
+          id,
+          ServerFrames.FORBIDDEN,
+          "An application of the subscription is not visible to this session");
+      return;
+    }
     if (!visibleApp(connection.visible(), request)) {
       error(connection, id, ServerFrames.INVALID_PARAMS, unknownApp());
       return;
@@ -145,6 +156,16 @@ public class SubscriptionManager implements WsConnection.FrameHandler {
     int app = request.appId();
     if (app > 0) {
       return visible.contains(app);
+    }
+    return true;
+  }
+
+  /** Whether every application of a {@code pulse} subscription is in the session's scope. */
+  static boolean visibleApps(VisibleApps visible, TopicRequest.Pulse pulse) {
+    for (int app : pulse.apps()) {
+      if (!visible.contains(app)) {
+        return false;
+      }
     }
     return true;
   }

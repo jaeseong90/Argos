@@ -49,7 +49,7 @@ class TransactionSearchCursorTest {
   private static TransactionSearch.Filters filters(String requestId, String traceId) {
     return new TransactionSearch.Filters(
         null, null, null, null, null, null, null, null, null, null, requestId, null, null, null,
-        traceId, null);
+        traceId, null, null, null, null);
   }
 
   private static TransactionSearch.Request request(

@@ -194,11 +194,15 @@ public class IngestService implements IngestPipeline, DisposableBean {
   /**
    * Publishes the snapshot in real time and queues its {@code argos_active_transactions} gauge
    * sample for the WAL ({@link ActiveGauge}, ADR-0010 C-178 (1)); returns without waiting for
-   * either.
+   * either. A 1-second summary ({@code summary_only}, ADR-0011 C-329 (5)) is published only.
    */
   @Override
   public void onActive(SessionContext session, ActiveTransactionSnapshot snapshot) {
-    activeGauge.record(session, snapshot);
+    if (!snapshot.getSummaryOnly()) {
+      // ADR-0011 C-329 (5): a 1-second summary never reaches storage (series.active stays the
+      // full snapshots' gauge, one sample per 5 s).
+      activeGauge.record(session, snapshot);
+    }
     publisher.publishActive(session, snapshot);
   }
 

@@ -4,6 +4,7 @@ package io.argos.server.realtime;
 import io.argos.server.api.dashboard.Values;
 import io.argos.server.api.query.QueryLimits.TxKind;
 import io.argos.server.ingest.api.MetricPoint;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -37,6 +38,15 @@ import java.util.SplittableRandom;
  * #MAX_JVM_INSTANCES} instances of an application are kept; samples of further instances, of closed
  * seconds and too far ahead are excluded ({@link #jvmExcluded()}).
  *
+ * <p><b>1-second pulse windows</b> (ADR-0011 C-329 (4)): the same seconds are also closed one by
+ * one, {@value #PULSE_GRACE_MS} ms after their end ({@link #closePulse}), with the count, elapsed
+ * sum and errors of every kind together, per application and per instance (at most {@value
+ * #MAX_PULSE_INSTANCES} instances per second and application; the application totals stay exact). A
+ * point of a second whose pulse is closed still counts for the 5-second window while that one is
+ * open (the {@code counter} definition does not change); it is late for the pulse ({@link
+ * #pulseLate()}). A pulse second always closes before its 5-second window ({@value #PULSE_GRACE_MS}
+ * ms &lt; {@value #GRACE_MS} ms), so the window close never discards a second before its pulse.
+ *
  * <p>Thread safety: every method is synchronized (the xlog thread adds, the periodic thread
  * closes).
  */
@@ -59,6 +69,17 @@ final class CounterAggregator {
 
   /** Applications without points for this long are forgotten. */
   static final long IDLE_APP_MS = 10 * 60_000L;
+
+  /** How long after its end a 1-second pulse window closes (ADR-0011 C-329 (4)). */
+  static final long PULSE_GRACE_MS = 1_500;
+
+  /** Instances per second and application with their own pulse values. */
+  static final int MAX_PULSE_INSTANCES = 1_000;
+
+  /**
+   * Seconds one {@link #closePulse} call closes at most (after a stalled bus the rest is skipped).
+   */
+  static final int MAX_PULSE_CATCH_UP = 10;
 
   private static final int RING = 64;
   private static final int KINDS = 3;
@@ -112,6 +133,39 @@ final class CounterAggregator {
     }
   }
 
+  /**
+   * One instance in one closed pulse second (every kind).
+   *
+   * @param count transactions
+   * @param sumMs summed elapsed
+   * @param errors failed transactions
+   */
+  record PulseCount(long count, long sumMs, long errors) {}
+
+  /**
+   * One application in one closed pulse second (every kind).
+   *
+   * @param count transactions
+   * @param sumMs summed elapsed
+   * @param errors failed transactions
+   * @param instances the instances that had transactions (at most {@value #MAX_PULSE_INSTANCES})
+   */
+  record PulseApp(long count, long sumMs, long errors, Map<Integer, PulseCount> instances) {}
+
+  /**
+   * One closed pulse second.
+   *
+   * @param second its epoch second; the window is {@code [second, second + 1)}
+   * @param apps the applications that had transactions in it
+   */
+  record PulseSecond(long second, Map<Integer, PulseApp> apps) {
+
+    /** The window end, epoch milliseconds. */
+    long endMs() {
+      return (second + 1) * 1000;
+    }
+  }
+
   /** The JVM samples of one instance in one second (or merged over a window). */
   private static final class InstanceJvm {
     double heapSum;
@@ -160,9 +214,13 @@ final class CounterAggregator {
     /** JVM samples by instance, null without any. */
     Map<Integer, InstanceJvm> jvm;
 
+    /** Pulse values by instance ({@code [count, sum, errors]}, every kind), null without any. */
+    Map<Integer, long[]> pulse;
+
     void reset(long sec) {
       epochSecond = sec;
       jvm = null;
+      pulse = null;
       Arrays.fill(count, 0);
       Arrays.fill(errors, 0);
       Arrays.fill(sum, 0);
@@ -182,6 +240,11 @@ final class CounterAggregator {
   /** The first second that is not closed yet. */
   private long openFromSecond;
 
+  /** The first second whose pulse is not closed yet. */
+  private long pulseOpenFromSecond;
+
+  private long pulseLate;
+
   private long late;
   private long future;
   private long jvmExcluded;
@@ -189,6 +252,12 @@ final class CounterAggregator {
   /** An aggregator whose first window is the one open at {@code nowMs}. */
   CounterAggregator(long nowMs) {
     this.openFromSecond = closedThrough(nowMs) / 1000;
+    this.pulseOpenFromSecond = pulseClosedThrough(nowMs);
+  }
+
+  /** The end (epoch second) of the newest pulse second that may close at {@code nowMs}. */
+  static long pulseClosedThrough(long nowMs) {
+    return Math.floorDiv(nowMs - PULSE_GRACE_MS, 1000L);
   }
 
   /** The end (ms) of the newest window that may close at {@code nowMs}. */
@@ -241,8 +310,76 @@ final class CounterAggregator {
         s.errors[k]++;
       }
       sample(s, k, p.elapsedMs());
+      if (sec < pulseOpenFromSecond) {
+        pulseLate++;
+      } else {
+        pulse(s, p);
+      }
     }
     return excluded;
+  }
+
+  /** Adds a point to its instance's pulse values (bounded instances per second). */
+  private static void pulse(Second s, BusPoint p) {
+    if (s.pulse == null) {
+      s.pulse = new HashMap<>();
+    }
+    long[] c = s.pulse.get(p.instanceId());
+    if (c == null) {
+      if (s.pulse.size() >= MAX_PULSE_INSTANCES) {
+        return;
+      }
+      c = new long[3];
+      s.pulse.put(p.instanceId(), c);
+    }
+    c[0]++;
+    c[1] += p.elapsedMs();
+    if (p.error()) {
+      c[2]++;
+    }
+  }
+
+  /**
+   * Closes the pulse seconds that may close at {@code nowMs} (each {@value #PULSE_GRACE_MS} ms
+   * after its end), oldest first, at most {@value #MAX_PULSE_CATCH_UP}; empty when none. A second
+   * whose 5-second window was closed already (after a stalled bus) has no values and is returned
+   * empty.
+   */
+  synchronized List<PulseSecond> closePulse(long nowMs) {
+    long endSecond = pulseClosedThrough(nowMs);
+    if (endSecond <= pulseOpenFromSecond) {
+      return List.of();
+    }
+    long from = Math.max(pulseOpenFromSecond, endSecond - MAX_PULSE_CATCH_UP);
+    List<PulseSecond> out = new ArrayList<>((int) (endSecond - from));
+    for (long sec = from; sec < endSecond; sec++) {
+      Map<Integer, PulseApp> apps = new LinkedHashMap<>();
+      for (Map.Entry<Integer, AppBuckets> e : this.apps.entrySet()) {
+        Second s = e.getValue().ring[(int) Math.floorMod(sec, (long) RING)];
+        if (s == null || s.epochSecond != sec) {
+          continue;
+        }
+        long count = 0;
+        long sum = 0;
+        long errors = 0;
+        for (int k = 0; k < KINDS; k++) {
+          count += s.count[k];
+          sum += s.sum[k];
+          errors += s.errors[k];
+        }
+        if (count == 0) {
+          continue;
+        }
+        Map<Integer, PulseCount> instances = new HashMap<>();
+        if (s.pulse != null) {
+          s.pulse.forEach((i, c) -> instances.put(i, new PulseCount(c[0], c[1], c[2])));
+        }
+        apps.put(e.getKey(), new PulseApp(count, sum, errors, Map.copyOf(instances)));
+      }
+      out.add(new PulseSecond(sec, apps));
+    }
+    pulseOpenFromSecond = endSecond;
+    return out;
   }
 
   /**
@@ -479,6 +616,11 @@ final class CounterAggregator {
   /** Points excluded because their second was closed already. */
   synchronized long late() {
     return late;
+  }
+
+  /** Points added after their pulse second closed (still counted for the 5-second window). */
+  synchronized long pulseLate() {
+    return pulseLate;
   }
 
   /** Points excluded because they were too far ahead of the clock. */

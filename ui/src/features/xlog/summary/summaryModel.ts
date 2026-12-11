@@ -13,6 +13,7 @@
 import { untrusted } from '../../../api/untrusted';
 import type { Filter, Selection } from '../../../state/urlState';
 import { FILTER_MAX } from '../../../state/urlState';
+import type { YField } from '../../../xlog/perspective';
 import { summarizeIndices, type SelectionSummary } from '../../../xlog/selectionSummary';
 import type { XLogBuffer, XLogDictionary } from '../../../xlog/XLogBuffer';
 
@@ -37,17 +38,24 @@ export const NO_CLIENT_COLUMNS: ClientColumns = { httpStatus: false, errorClass:
 
 /**
  * Physical indices of the buffer's points inside the selection: tsFrom <= ts <= tsTo and
- * msMin <= elapsed <= msMax (docs/15 §7.3, the bounds the search uses). O(points).
+ * msMin <= y <= msMax (docs/15 §7.3, the bounds the search uses), y being the perspective's value
+ * (ADR-0011 C-331 (1), the response time by default; a point without a value is never inside).
+ * O(points).
  */
-export function selectedIndices(buffer: XLogBuffer, sel: Selection): Uint32Array {
+export function selectedIndices(
+  buffer: XLogBuffer,
+  sel: Selection,
+  field: YField = 'elapsed',
+): Uint32Array {
   const out = new Uint32Array(buffer.size);
   let n = 0;
-  const { ts, elapsed } = buffer;
+  const ts = buffer.ts;
+  const elapsed = buffer.column(field);
   for (let logical = 0; logical < buffer.size; logical += 1) {
     const p = buffer.physical(logical);
     const t = ts[p] ?? 0;
     const e = elapsed[p] ?? 0;
-    if (t >= sel.tsFrom && t <= sel.tsTo && e >= sel.msMin && e <= sel.msMax) {
+    if (t >= sel.tsFrom && t <= sel.tsTo && e >= 0 && e >= sel.msMin && e <= sel.msMax) {
       out[n] = p;
       n += 1;
     }
@@ -84,11 +92,12 @@ export function clientSummary(
   sel: Selection,
   sampled: boolean,
   now: () => number = () => performance.now(),
+  field: YField = 'elapsed',
 ): ClientSummary {
   const start = now();
-  const indices = selectedIndices(buffer, sel);
+  const indices = selectedIndices(buffer, sel, field);
   const selected = now();
-  const summary = summarizeIndices(buffer, indices, dictionary, { sampled });
+  const summary = summarizeIndices(buffer, indices, dictionary, { sampled, yField: field });
   return { summary, selectMs: selected - start, computeMs: now() - start };
 }
 

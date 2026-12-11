@@ -51,9 +51,15 @@ public interface CollectorProtocol {
   /** Every written stat batch as one window, in arrival order (WO-16). */
   List<Collected.StatWindow> statWindows(List<ReceivedBatch> batches, Map<Long, String> dictionary);
 
-  /** Every received active snapshot, in arrival order (WO-16). */
+  /** Every received full active snapshot (no summary), in arrival order (WO-16). */
   List<Collected.ActiveSnapshot> activeSnapshots(
       List<ReceivedBatch> batches, Map<Long, String> dictionary);
+
+  /**
+   * Every received 1-second active summary ({@code summary_only}, ADR-0011 C-329 (5)), in arrival
+   * order.
+   */
+  List<Collected.ActiveSummary> activeSummaries(List<ReceivedBatch> batches);
 
   /**
    * False while a transaction record is still waiting for data that travels on its own: the steps
@@ -153,6 +159,7 @@ public interface CollectorProtocol {
    * @param heartbeatIntervalS {@code heartbeat_interval_s}
    * @param config {@code config}
    * @param userIdSalt {@code user_id_salt} (empty: none)
+   * @param features {@code features} (accepted only; ADR-0011 C-310, C-329 (5))
    */
   record HelloAnswer(
       boolean accepted,
@@ -164,7 +171,8 @@ public interface CollectorProtocol {
       long serverTimeMs,
       int heartbeatIntervalS,
       Map<String, String> config,
-      ByteString userIdSalt) {}
+      ByteString userIdSalt,
+      List<String> features) {}
 
   /**
    * The server side of one open {@code Session} stream; implemented by the protocol, driven by the

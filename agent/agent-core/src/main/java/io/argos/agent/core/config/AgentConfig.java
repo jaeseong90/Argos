@@ -364,6 +364,11 @@ public final class AgentConfig {
     return getDouble(ConfigKeys.NORMAL_RATE);
   }
 
+  /** {@code sampling.profile.normal-max-per-second} (ADR-0011 C-330 (2)); 0 = no cap. */
+  public int normalMaxPerSecond() {
+    return getInt(ConfigKeys.NORMAL_MAX_PER_SECOND);
+  }
+
   public int maxSteps() {
     return getInt(ConfigKeys.MAX_STEPS);
   }
@@ -677,6 +682,11 @@ public final class AgentConfig {
   /** {@code active.detail-min-ms} (C-319, 10 §20.4). */
   public int activeDetailMinMs() {
     return getInt(ConfigKeys.ACTIVE_DETAIL_MIN_MS);
+  }
+
+  /** {@code active.summary-interval-ms} (ADR-0011 C-329 (5)): 0 (off) or 1000..5000. */
+  public int activeSummaryIntervalMs() {
+    return getInt(ConfigKeys.ACTIVE_SUMMARY_INTERVAL_MS);
   }
 
   // --- sql.* ----------------------------------------------------------------------------------

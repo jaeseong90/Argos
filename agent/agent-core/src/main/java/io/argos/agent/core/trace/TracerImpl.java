@@ -663,12 +663,24 @@ public final class TracerImpl implements Tracer {
       ctx.addFlags(TraceContext.FLAG_SUMMARIZED);
     }
     long now = clock.nanoTime();
-    tx.finish(errorType, message, endNanos, clock.currentTimeMillis(), cpu, allocated, now);
+    long endMs = clock.currentTimeMillis();
+    tx.finish(errorType, message, endNanos, endMs, cpu, allocated, now);
+    // ADR-0011 C-330: the per-second cap of normal profiles counts in the wall-clock second of the
+    // end; errors, slow transactions and the JDBC_ISSUE reason below are never held back by it.
     int reason =
-        sampler.decide(ctx.error, Math.max(0L, endNanos - ctx.startNanos), ctx.serviceName);
+        sampler.decideAtEnd(
+            ctx.error, Math.max(0L, endNanos - ctx.startNanos), ctx.serviceName, endMs);
+    boolean capped = reason == Sampler.NONE_CAPPED;
+    if (capped) {
+      reason = Sampler.NONE;
+    }
     if (reason == Sampler.NONE && tx.jdbcIssueFlags() != 0 && jdbcProfileAllowed()) {
       // C-310: a transaction with a JDBC resource issue sends its profile like an error one.
       reason = Sampler.JDBC_ISSUE;
+    }
+    if (capped && reason == Sampler.NONE) {
+      // ADR-0011 C-330 (6): a normal transaction left without a profile by the per-second cap.
+      counters.incProfileCapped();
     }
     tx.sampled(reason);
     ProfileRecord profile =

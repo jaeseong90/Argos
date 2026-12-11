@@ -118,6 +118,8 @@ describe('shortcuts: key table (docs/15 §13)', () => {
       'zoomOut',
       'now',
       'toggleLive',
+      // ADR-0011 C-331 (4): the XLog drag mode (select or zoom).
+      'xlogDragMode',
       'escape',
       'help',
     ]);

@@ -142,6 +142,7 @@ const AUDIT_ACTION_KEYS = {
   SLO_CREATED: 'admin:audit.action.sloCreated',
   SLO_CHANGED: 'admin:audit.action.sloChanged',
   SLO_DELETED: 'admin:audit.action.sloDeleted',
+  UI_MENU_CHANGED: 'admin:audit.action.uiMenuChanged',
   CHANNEL_CREATED: 'admin:audit.action.channelCreated',
   CHANNEL_UPDATED: 'admin:audit.action.channelUpdated',
   CHANNEL_DELETED: 'admin:audit.action.channelDeleted',

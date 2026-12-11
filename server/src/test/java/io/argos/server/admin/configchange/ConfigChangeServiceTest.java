@@ -118,6 +118,31 @@ class ConfigChangeServiceTest {
   }
 
   @Test
+  @Tag("req:C-329")
+  @Tag("req:C-330")
+  @DisplayName(
+      "T-SV-547 the live-console keys: active.summary-interval-ms takes 0 (off) or 1000..5000,"
+          + " sampling.profile.normal-max-per-second takes 0..10000, both remotable")
+  void liveConsoleKeys() {
+    assertThat(AgentKeySchema.check("active.summary-interval-ms", "0").value()).isEqualTo("0");
+    assertThat(AgentKeySchema.check("active.summary-interval-ms", "1000").value())
+        .isEqualTo("1000");
+    assertThat(AgentKeySchema.check("active.summary-interval-ms", " 5000 ").value())
+        .isEqualTo("5000");
+    for (String bad : List.of("999", "5001", "1", "-1", "1500.5", "off")) {
+      assertThat(AgentKeySchema.check("active.summary-interval-ms", bad).refusal())
+          .as(bad)
+          .isEqualTo(AgentKeySchema.Refusal.INVALID_VALUE);
+    }
+    assertThat(AgentKeySchema.check("sampling.profile.normal-max-per-second", "0").value())
+        .isEqualTo("0");
+    assertThat(AgentKeySchema.check("sampling.profile.normal-max-per-second", "10000").value())
+        .isEqualTo("10000");
+    assertThat(AgentKeySchema.check("sampling.profile.normal-max-per-second", "10001").refusal())
+        .isEqualTo(AgentKeySchema.Refusal.INVALID_VALUE);
+  }
+
+  @Test
   @DisplayName(
       "T-SV-042a the server-side schema of docs/agent-config.md: types, ranges, enums, lists and"
           + " bytes normalized to the agent's form; server.*, remote-config.*, app.*, log.dir,"

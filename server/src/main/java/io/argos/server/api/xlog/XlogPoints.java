@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.xlog;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import io.argos.server.api.openapi.ArgosUntrusted;
@@ -8,6 +9,7 @@ import io.argos.server.api.query.ResponseEnvelope;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
@@ -15,6 +17,11 @@ import java.util.Map;
  * The XLog points in columns (14 §4.5, DSN-14-08; the same columns as the WebSocket {@code xlog}
  * topic, 14 §5.2, 12 §3.7): element {@code i} of every array describes point {@code i}, in {@code
  * ts}, {@code tx_id} order. Primitive arrays keep 100,000 points small in memory.
+ *
+ * <p>The Y-axis columns of ADR-0011 C-331 (2) ({@code sql_time_ms}, {@code ext_time_ms}, {@code
+ * cpu_time_ms}, {@code dbc_wait_ms}, {@code sql_count}, {@code ext_count}) are present only when
+ * the request named them in {@code fields} ({@link XlogFields}); a column that was not asked for is
+ * left out of the JSON.
  */
 @Schema(name = "XlogPoints")
 @JsonPropertyOrder({
@@ -25,6 +32,12 @@ import java.util.Map;
   "instance_id",
   "service_id",
   "kind",
+  "sql_time_ms",
+  "ext_time_ms",
+  "cpu_time_ms",
+  "dbc_wait_ms",
+  "sql_count",
+  "ext_count",
   "dictionary"
 })
 public final class XlogPoints {
@@ -36,6 +49,7 @@ public final class XlogPoints {
   private final long[] instanceId;
   private final List<String> serviceId;
   private final int[] kind;
+  private final Map<XlogFields, int[]> extra;
   private final Dictionary dictionary;
 
   XlogPoints(
@@ -47,6 +61,20 @@ public final class XlogPoints {
       List<String> serviceId,
       int[] kind,
       Dictionary dictionary) {
+    this(txId, ts, elapsedMs, status, instanceId, serviceId, kind, Map.of(), dictionary);
+  }
+
+  XlogPoints(
+      List<String> txId,
+      long[] ts,
+      long[] elapsedMs,
+      int[] status,
+      long[] instanceId,
+      List<String> serviceId,
+      int[] kind,
+      Map<XlogFields, int[]> extra,
+      Dictionary dictionary) {
+    this.extra = extra.isEmpty() ? Map.of() : new EnumMap<>(extra);
     this.txId = List.copyOf(txId);
     this.ts = ts;
     this.elapsedMs = elapsedMs;
@@ -124,6 +152,57 @@ public final class XlogPoints {
       arraySchema = @Schema(requiredMode = RequiredMode.REQUIRED))
   public int[] getKind() {
     return kind;
+  }
+
+  /** {@code sql_time_ms} per point, only when requested in {@code fields}. */
+  @JsonProperty("sql_time_ms")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @Schema(description = "SQL time in ms per point; only when fields names it (ADR-0011 C-331)")
+  public int[] getSqlTimeMs() {
+    return extra.get(XlogFields.SQL_TIME_MS);
+  }
+
+  /** {@code ext_time_ms} per point, only when requested. */
+  @JsonProperty("ext_time_ms")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @Schema(description = "Outgoing call time in ms per point; only when fields names it")
+  public int[] getExtTimeMs() {
+    return extra.get(XlogFields.EXT_TIME_MS);
+  }
+
+  /** {@code cpu_time_ms} per point (-1: not measured), only when requested. */
+  @JsonProperty("cpu_time_ms")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @Schema(
+      description =
+          "CPU time in ms per point, -1 when not measured (virtual threads); only when fields"
+              + " names it")
+  public int[] getCpuTimeMs() {
+    return extra.get(XlogFields.CPU_TIME_MS);
+  }
+
+  /** {@code dbc_wait_ms} per point, only when requested. */
+  @JsonProperty("dbc_wait_ms")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @Schema(description = "Connection wait in ms per point; only when fields names it")
+  public int[] getDbcWaitMs() {
+    return extra.get(XlogFields.DBC_WAIT_MS);
+  }
+
+  /** {@code sql_count} per point, only when requested. */
+  @JsonProperty("sql_count")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @Schema(description = "SQL statements per point; only when fields names it")
+  public int[] getSqlCount() {
+    return extra.get(XlogFields.SQL_COUNT);
+  }
+
+  /** {@code ext_count} per point, only when requested. */
+  @JsonProperty("ext_count")
+  @JsonInclude(JsonInclude.Include.NON_NULL)
+  @Schema(description = "Outgoing calls per point; only when fields names it")
+  public int[] getExtCount() {
+    return extra.get(XlogFields.EXT_COUNT);
   }
 
   /** The names of the services and instances of the points. */

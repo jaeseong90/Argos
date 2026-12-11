@@ -4,7 +4,10 @@
 // a counting sort into one Uint32Array (`items`) and an offset table (`offsets`, one entry per
 // cell + 1), so no Map or per-cell array is allocated. Hover looks at the cursor cell and its 8
 // neighbours; a drag selection walks the cells the rectangle covers and checks the data-space
-// condition `t1 <= ts <= t2 && e1 <= elapsed <= e2`.
+// condition `t1 <= ts <= t2 && e1 <= elapsed <= e2`. The y value is the perspective's column
+// (ADR-0011 C-331 (1), response time by default); a point without a value (negative) is not
+// indexed, so it can neither be hovered nor selected.
+import type { YField } from './perspective';
 import { pixelRectToData, type DataRect, type PixelRect, type PlotScale, yFraction } from './scale';
 import type { XLogBuffer } from './XLogBuffer';
 
@@ -32,31 +35,33 @@ export class HitIndex {
     version: -1,
     key: '',
   };
+  /** The perspective of the last build; queries read the same column. */
+  private field: YField = 'elapsed';
 
   /** Number of indexed (visible) points. */
   get size(): number {
     return this.count;
   }
 
-  /** True when the index matches this buffer state and scale. */
-  isCurrent(buffer: XLogBuffer, scale: PlotScale): boolean {
+  /** True when the index matches this buffer state, scale and perspective. */
+  isCurrent(buffer: XLogBuffer, scale: PlotScale, field: YField = 'elapsed'): boolean {
     return (
       this.builtFor.buffer === buffer &&
       this.builtFor.version === buffer.version &&
-      this.builtFor.key === scaleKey(scale)
+      this.builtFor.key === scaleKey(scale, field)
     );
   }
 
   /** Rebuilds the index unless it is current; returns whether it was rebuilt. */
-  ensure(buffer: XLogBuffer, scale: PlotScale): boolean {
-    if (this.isCurrent(buffer, scale)) {
+  ensure(buffer: XLogBuffer, scale: PlotScale, field: YField = 'elapsed'): boolean {
+    if (this.isCurrent(buffer, scale, field)) {
       return false;
     }
-    this.build(buffer, scale);
+    this.build(buffer, scale, field);
     return true;
   }
 
-  build(buffer: XLogBuffer, scale: PlotScale): void {
+  build(buffer: XLogBuffer, scale: PlotScale, field: YField = 'elapsed'): void {
     const capacity = buffer.capacity;
     if (this.cellOf.length < capacity) {
       this.cellOf = new Uint32Array(capacity);
@@ -77,7 +82,8 @@ export class HitIndex {
     this.cols = cols;
     this.rows = rows;
     const offsets = this.offsets;
-    const { ts, elapsed } = buffer;
+    const ts = buffer.ts;
+    const elapsed = buffer.column(field);
     const from = scale.from;
     const to = scale.to;
     const pxPerMs = width / (to - from);
@@ -87,12 +93,13 @@ export class HitIndex {
     for (let logical = 0; logical < buffer.size; logical += 1) {
       const p = buffer.physical(logical);
       const t = ts[p] ?? 0;
-      if (t < from || t > to || width <= 0 || height <= 0) {
+      const e = elapsed[p] ?? 0;
+      if (t < from || t > to || e < 0 || width <= 0 || height <= 0) {
         this.cellOf[p] = NO_CELL;
         continue;
       }
       const x = (t - from) * pxPerMs;
-      const y = height - yFraction(scale, elapsed[p] ?? 0) * height;
+      const y = height - yFraction(scale, e) * height;
       this.xs[p] = x;
       this.ys[p] = y;
       const col = Math.min(cols - 1, Math.floor(x / CELL_SIZE));
@@ -119,7 +126,8 @@ export class HitIndex {
       cursor[cell] = at + 1;
     }
     this.count = count;
-    this.builtFor = { buffer, version: buffer.version, key: scaleKey(scale) };
+    this.field = field;
+    this.builtFor = { buffer, version: buffer.version, key: scaleKey(scale, field) };
   }
 
   /** Plot coordinates of an indexed point. */
@@ -226,7 +234,9 @@ export class HitIndex {
     const c2 = Math.min(cols - 1, Math.floor(rect.x2 / CELL_SIZE) + 1);
     const r1 = Math.max(0, Math.floor(rect.y1 / CELL_SIZE) - 1);
     const r2 = Math.min(this.rows - 1, Math.floor(rect.y2 / CELL_SIZE) + 1);
-    const { ts, elapsed } = buffer;
+    const ts = buffer.ts;
+    // The perspective the index was built for (its points are the only candidates).
+    const elapsed = buffer.column(this.field);
     // The condition of inDataRect, written out with the bounds in locals: the first queries of a
     // page run before V8 has optimized this loop (interpreter, baseline and Maglev code while
     // Turbofan compiles it; WO-33 review r1-new-3 traces), where a call and four property loads per
@@ -254,6 +264,8 @@ export class HitIndex {
   }
 }
 
-function scaleKey(scale: PlotScale): string {
-  return [scale.from, scale.to, scale.width, scale.height, scale.yMax, scale.yType].join('|');
+function scaleKey(scale: PlotScale, field: YField): string {
+  return [scale.from, scale.to, scale.width, scale.height, scale.yMax, scale.yType, field].join(
+    '|',
+  );
 }

@@ -4,7 +4,10 @@
 // XLogBuffer TypedArrays, never row objects). The input is the columnar `data` of
 // `GET /apps/{appId}/xlog` (docs/14 §4.5) or of an `xlog` WebSocket push (docs/14 §5.2, same
 // fields). Only the API's columns are used (ADR-0010 C-202): HTTP status and error class are not
-// point columns, so the buffer's httpStatus/errorClass columns stay 0 here.
+// point columns, so the buffer's httpStatus/errorClass columns stay 0 here. The extra measures of
+// the y perspectives (ADR-0011 C-331 (2), `fields`) come as further arrays of the same names when
+// they were asked for; -1 (or null) means not measured.
+import { EXTRA_FIELDS, type ExtraField } from '../../../xlog/perspective';
 import { XLogBuffer, type XLogColumns } from '../../../xlog/XLogBuffer';
 
 import type { LocalDictionary } from './dictionary';
@@ -21,6 +24,13 @@ export interface XLogPointColumns {
   readonly kind: readonly number[];
   /** JDBC resource issue bits per point (ADR-0011 C-310), absent when no point has any. */
   readonly jdbc_issues?: readonly number[];
+  /** Extra measures asked for with `fields` (C-331 (2)); -1 or null = not measured. */
+  readonly sql_time_ms?: readonly (number | null)[];
+  readonly ext_time_ms?: readonly (number | null)[];
+  readonly cpu_time_ms?: readonly (number | null)[];
+  readonly dbc_wait_ms?: readonly (number | null)[];
+  readonly sql_count?: readonly (number | null)[];
+  readonly ext_count?: readonly (number | null)[];
 }
 
 export interface AppendStats {
@@ -47,6 +57,8 @@ export interface AppendOptions {
   readonly accept?: (txId: string, ts: number, row: number) => boolean;
   /** Clock for the timings (performance.now by default). */
   readonly now?: () => number;
+  /** Application index written into every point (merged multi-application buffer, C-329 (2)). */
+  readonly source?: number;
 }
 
 const NONE = new Uint8Array(0);
@@ -98,6 +110,14 @@ export function appendPointColumns(
   const kind = new Uint8Array(rows);
   const txIdHi = new Uint32Array(rows);
   const txIdLo = new Uint32Array(rows);
+  // The extra columns sent (one array per field present, never per point).
+  const extraIn: (readonly [ExtraField, readonly (number | null)[], Float64Array])[] = [];
+  for (const field of EXTRA_FIELDS) {
+    const values = columns[field];
+    if (Array.isArray(values)) {
+      extraIn.push([field, values, new Float64Array(rows)]);
+    }
+  }
   let count = 0;
   let skipped = 0;
   let invalid = 0;
@@ -126,9 +146,18 @@ export function appendPointColumns(
     kind[count] = columns.kind[i] ?? 0;
     txIdHi[count] = hi[i] ?? 0;
     txIdLo[count] = lo[i] ?? 0;
+    for (const [, values, out] of extraIn) {
+      const v = values[i];
+      out[count] = typeof v === 'number' ? v : -1;
+    }
     count += 1;
   }
   if (count > 0) {
+    let extra: Partial<Record<ExtraField, ArrayLike<number>>> | undefined;
+    for (const [field, , out] of extraIn) {
+      extra ??= {};
+      extra[field] = out.subarray(0, count);
+    }
     const out: XLogColumns = {
       ts: ts.subarray(0, count),
       elapsed: elapsed.subarray(0, count),
@@ -140,6 +169,10 @@ export function appendPointColumns(
       kind: kind.subarray(0, count),
       httpStatus: NONE,
       errorClass: NONE,
+      ...(extra === undefined ? {} : { extra }),
+      ...(options.source === undefined || options.source === 0
+        ? {}
+        : { source: new Uint8Array(count).fill(options.source) }),
     };
     buffer.appendColumns(out);
   }

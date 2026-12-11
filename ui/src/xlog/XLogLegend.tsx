@@ -17,7 +17,12 @@ export interface XLogLegendProps {
 export function XLogLegend({ mapping, dictionary }: XLogLegendProps) {
   const { t } = useTranslation(['common', 'xlog']);
   const format = useXLogFormat();
-  const names = mapping.colorBy === 'instance' ? dictionary.instances : dictionary.services;
+  const names =
+    mapping.colorBy === 'instance'
+      ? dictionary.instances
+      : mapping.colorBy === 'source'
+        ? (dictionary.sources ?? [])
+        : dictionary.services;
   return (
     <ul className="xlog-legend" data-testid="xlog-legend" aria-label={t('xlog:legend.label')}>
       {mapping.legend.map((entry) => {

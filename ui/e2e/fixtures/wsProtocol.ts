@@ -9,8 +9,8 @@
 // it forwards to the real /ws of WO-22. This stub never ships (ui/e2e only).
 import { z } from 'zod';
 
-/** Topics of docs/14 §5.3. */
-export const TOPICS = ['xlog', 'counter', 'active', 'alert', 'overview', 'admin'] as const;
+/** Topics of docs/14 §5.3 (`pulse`: the live console, ADR-0011 C-329 (4)). */
+export const TOPICS = ['xlog', 'counter', 'active', 'alert', 'overview', 'admin', 'pulse'] as const;
 export type Topic = (typeof TOPICS)[number];
 
 /** Close codes of docs/14 §5.3. */
@@ -140,6 +140,8 @@ export const TOPIC_PARAMS: Readonly<
   overview: { keys: ['env', 'kind'], app: 'none' },
   alert: { keys: ['env', 'app'], app: 'optional' },
   admin: { keys: ['change_id', 'command_id'], app: 'none' },
+  // The live console's one-second windows: `apps`, 1 to 12 application ids (C-329 (4)).
+  pulse: { keys: ['apps'], app: 'none' },
 };
 
 /** Kinds of a subscription (the REST `kind` values, HTTP by default). */
@@ -182,6 +184,17 @@ export function invalidParams(
   for (const key of ['service', 'instance']) {
     if (params[key] !== undefined && !Array.isArray(params[key])) {
       return `${key}: invalid_value`;
+    }
+  }
+  if (topic === 'pulse') {
+    const apps = params.apps;
+    if (
+      !Array.isArray(apps) ||
+      apps.length === 0 ||
+      apps.length > 12 ||
+      !apps.every((id) => typeof id === 'number' && Number.isInteger(id) && id > 0)
+    ) {
+      return 'apps: invalid_value';
     }
   }
   return null;

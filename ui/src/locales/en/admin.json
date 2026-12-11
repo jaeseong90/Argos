@@ -1038,6 +1038,7 @@
       "sloCreated": "SLO created",
       "sloChanged": "SLO changed",
       "sloDeleted": "SLO deleted",
+      "uiMenuChanged": "Menu visibility changed",
       "channelCreated": "Notification channel created",
       "channelUpdated": "Notification channel changed",
       "channelDeleted": "Notification channel deleted",
@@ -1092,5 +1093,24 @@
       "server": "Server"
     },
     "showLabel": "Show the details of this entry"
+  },
+  "menu": {
+    "title": "Menu visibility",
+    "description": "Choose which areas and screens the side menu shows to everyone. Hidden screens still open from links and keep their permissions.",
+    "alwaysShown": "Always shown",
+    "areaHidden": "The whole area is hidden from the menu.",
+    "unread": "The current setting could not be read; saving replaces it.",
+    "save": "Save",
+    "saving": "Saving…",
+    "reset": "Reset",
+    "saved": "Saved. Menus update when users next load the page.",
+    "errors": {
+      "notHideable": "This item cannot be hidden.",
+      "unknown": "The server does not know this name.",
+      "listNotHideable": "The list has an item that cannot be hidden.",
+      "listInvalid": "The list has a name the server does not accept.",
+      "tooMany": "Too many names: at most 100 per list.",
+      "other": "Refused: {{reason}}"
+    }
   }
 }

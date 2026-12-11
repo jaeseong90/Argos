@@ -92,6 +92,62 @@ class OverheadMonitorTest {
   }
 
   @Test
+  @org.junit.jupiter.api.Tag("req:C-330")
+  @DisplayName(
+      "T-AG-136b with the defaults of ADR-0011 C-330 (normal-rate 1.0, 50 a second) a busy minute"
+          + " halves the rate to 0.5 and keeps the per-second cap; 5 calm minutes restore 1.0")
+  void halvesTheDefaultRate() {
+    TraceRuntime defaults =
+        TraceRuntime.create(
+            AgentConfig.of(Collections.<String, String>emptyMap()), new AgentCounters());
+    final SamplingControl own =
+        new SamplingControl(
+            defaults, Sampler.of(AgentConfig.of(Collections.<String, String>emptyMap())));
+    assertThat(own.base().normalRate()).isEqualTo(1.0);
+    OverheadMonitor monitor =
+        new OverheadMonitor(
+            new OverheadMonitor.CpuSource() {
+              @Override
+              public long agentCpuNanos() {
+                return cpu.get();
+              }
+            },
+            new LongSupplier() {
+              @Override
+              public long getAsLong() {
+                return now.get();
+              }
+            },
+            CPUS,
+            new OverheadMonitor.Lowering() {
+              @Override
+              public void lowered(boolean on) {
+                own.overheadLowered(on);
+              }
+            },
+            new OverheadMonitor.Events() {
+              @Override
+              public void selfCpuHigh(String detail) {
+                events.add(detail);
+              }
+            });
+    monitor.run();
+    minute(monitor, 0.5); // the start window, not evaluated
+    minute(monitor, 2.0);
+    assertThat(monitor.lowered()).isTrue();
+    assertThat(own.effectiveNormalRate()).isEqualTo(0.5);
+    Sampler halved = defaults.tracerImpl().sampler();
+    assertThat(halved.normalRate()).isEqualTo(0.5);
+    assertThat(halved.normalMaxPerSecond()).as("the cap stays").isEqualTo(50);
+    for (int i = 0; i < 5; i++) {
+      minute(monitor, 0.2);
+    }
+    assertThat(monitor.lowered()).isFalse();
+    assertThat(defaults.tracerImpl().sampler().normalRate()).isEqualTo(1.0);
+    assertThat(defaults.tracerImpl().sampler().normalMaxPerSecond()).isEqualTo(50);
+  }
+
+  @Test
   @DisplayName(
       "T-AG-064f a minute over 1% of the host CPU halves normal-rate with one SELF_CPU_HIGH and"
           + " one WARN; it stays while busy and comes back after 5 calm minutes; the start window"

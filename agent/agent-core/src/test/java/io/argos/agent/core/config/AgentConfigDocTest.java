@@ -224,7 +224,8 @@ class AgentConfigDocTest {
       case BOOL:
         return "bool";
       case INT:
-        return "int [" + spec.min() + ", " + spec.max() + "]";
+        // A key whose 0 turns a feature off (active.summary-interval-ms): "int 0 or [1000, 5000]".
+        return "int " + (spec.orZero() ? "0 or " : "") + "[" + spec.min() + ", " + spec.max() + "]";
       case LONG:
         return "long [" + spec.min() + ", " + spec.max() + "]";
       case DOUBLE:

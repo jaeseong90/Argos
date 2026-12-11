@@ -168,6 +168,9 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/login': { scope: 'once' },
   '/setup': { scope: 'once' },
   '/account': { scope: 'once' },
+  // The live console (C-329): the default choice is the busiest visible applications, so the swept
+  // applications' names show in the status strip, the equalizer and the instance names.
+  '/live': { scope: 'once' },
   '/overview': { scope: 'once' },
   '/alerts': { scope: 'once' },
   '/alerts/rules': { scope: 'once' },

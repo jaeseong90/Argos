@@ -84,7 +84,9 @@
     "currentArea": "(지금 영역)",
     "appRequired": "전체 현황에서 애플리케이션을 고르세요",
     "lastApp": "열리는 앱",
-    "healthBadge_other": "알림 설정 문제 {{count}}건"
+    "healthBadge_other": "알림 설정 문제 {{count}}건",
+    "beta": "베타",
+    "hiddenNote": "관리자가 이 화면을 메뉴에서 숨겼습니다. 링크로는 계속 열립니다."
   },
   "menuLabel": {
     "networkOverview": "현황",
@@ -108,6 +110,7 @@
     "databaseRecommendations": "권장 사항"
   },
   "screen": {
+    "live": "실시간 관제",
     "overview": "$t(common:term.overview)",
     "dashboard": "대시보드",
     "xlog": "$t(common:term.xlog)",
@@ -233,6 +236,7 @@
     "zoomOut": "축소(범위 2배)",
     "now": "지금으로",
     "live": "실시간 켜기·끄기",
+    "xlogDragMode": "XLog 드래그를 영역 선택과 시간 확대 사이에서 전환",
     "escape": "대화 상자 닫기·선택 해제",
     "list": "목록에서 이동하고 포커스한 행 열기",
     "help": "이 도움말 보기"

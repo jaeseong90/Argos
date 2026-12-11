@@ -2427,3 +2427,109 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-E2E-overview-1~12 | (WO-31·WO-25·WO-28) 필수 요소 `required/overview.yaml` 12항목(05 §2.10-1~2.10-6): 항목마다 경로 + 검사 1개 | E2E | F-U17 |
 | T-E2E-dashboard-1~4 | (WO-32·WO-22) 필수 요소 `required/dashboard.yaml` 1~4번째 항목(05 §2.3-1, 2.3-2 두 항목, 2.3-3): 항목마다 경로 + 검사 1개(5번째는 위 T-E2E-dashboard-5) | E2E | F-U01 |
 | T-E2E-dashboard-6~11 | (WO-32·WO-25·WO-22) 필수 요소 `required/dashboard.yaml` 6~11번째 항목(05 §2.3-4, 2.3-5 두 항목(알림 패널 포함), 2.3-6, 2.3-7 두 항목) | E2E | F-U01 |
+
+### A.40 1초 액티브 요약·정상 프로파일 전수, 에이전트 몫 (ADR-0011 C-329 (5)·C-330)
+
+설계는 10 §9.2 3단계·§11·§13·§15, 11 §4.2 `ServerHello.features`·§4.4 `ActiveTransactionSnapshot` 6·7. 서버·화면 몫은 각 갈래의 블록에 있다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-AG-130a~c | (C-329 (5)·C-330) 설정 키(`LiveConsoleConfigKeysTest`, `ConfigPushApplierTest`): a `active.summary-interval-ms` public int 0 또는 [1000, 5000], 기본 1000, 원격 Y·기본 `remote-config.allow`, 0·1000·5000 수용, 999·5001·음수·문자는 WARN + 기본값 / b `sampling.profile.normal-max-per-second` [0, 10000] 기본 50(`sampling.**`), `sampling.profile.normal-rate` 기본 1.0, 키 스냅숏(T-API-009)·`docs/agent-config.md` 행 / c 원격 push로 두 키가 실행 중 적용, 999는 거부 | 단위·계약 | C-329, C-330, T-API-009 |
+| T-AG-131a~b | (C-329 (5)) `argos-metrics` 요약 주기(`MetricsThreadTest`): a 매초 1개, 전체 스냅샷이 나가는 틱은 건너뜀, 같은 초 추가 틱은 없음 / b 0 = 끔, 2000 = 2초 격자, 원격 변경은 다음 틱부터 | 단위 | C-329 |
+| T-AG-132a~b | (C-329 (5)) 기능 협상: a 게이트를 매 틱 다시 읽음(켜짐·꺼짐 전환), 세션이 없으면 요약 없음(`MetricsThreadTest`) / b `active_summary`는 수립된 세션이 자기 `ServerHello`로 알린 동안만: 첫 hello 전·세션 손실 뒤·새 세션의 기능 기록 전·기능 없는 서버 재접속 뒤 false(`SessionClientTest`) | 단위 | C-329 |
+| T-AG-133a~c | (C-329 (5)) 요약 내용: a `summary_only`, 항목·문자열 없음, `total_active` = 전부, `elapsed_ms` 내림차순(nanoTime 차), 끝난 트랜잭션 제외 / b 637개 진행 중 → 가장 오래된 500개·`truncated`·`total_active` 637, 이어 만든 전체 스냅샷은 그대로(`ActiveSummaryTest`) / c 세션 `Limits.max_active_items`가 `elapsed_ms`도 자르고 사전 선전송 없음(`PreparedBatchDictionaryTest`) | 단위 | C-329 |
+| T-AG-134a~b | (C-329 (5)) 전송: a 단일 슬롯 `active` 큐에서 요약은 안 보낸 전체 스냅샷을 밀어내지 않고 전체 스냅샷은 요약을 밀어냄(`ActiveSummaryTest`) / b 보낼 때 현재 세션의 기능을 다시 확인(이전 세션에서 만든 요약이 기능 없는 서버로 가지 않음), 실패한 요약은 재전송 없이 슬롯만 해제·드롭 미계수, 전체 스냅샷은 재시도 유지(`SenderTest`) | 단위 | C-329 |
+| T-AG-135a~e | (C-330) 초당 상한(`SamplerTest`, `NormalProfileCapTracerTest`): a 상한에 닿은 뒤 그 초의 정상은 NONE, 다음 초에 다시 셈, 에러·느림은 우회하고 세지 않음, 벽시계가 뒤로 가면 새 초 / b 0 = 상한 없음, `withMaxNormalRate` 파생 샘플러와 카운터 공유 / c 8스레드 4,000건 동시 종료에도 정확히 50 / d 실제 tracer: 상한에 닿은 초에도 에러·느림·`JDBC_ISSUE` 강제 프로파일은 전송 / e (C-330 (6)) `argos_agent_profiles_capped_total`은 상한이 프로파일 없이 남긴 정상만 셈(에러·느림·비율로 빠진 것·상한에 걸렸어도 `JDBC_ISSUE`로 보낸 것 제외), 자가 진단 `counters`·JSON에 같은 값, 메트릭 이름 스냅숏(`metric-names.txt`) | 단위 | C-330, DSN-10-08 |
+| T-AG-136a~b | (C-330) 기본값: a `Sampler.defaults()`·설정 기본 = 1.0·50, 한 초 200건 중 50건 전송(`SamplerTest`) / b 오버헤드 모니터가 기본 1.0을 0.5로 낮추고 상한 50은 유지, 조용한 5분 뒤 1.0(`OverheadMonitorTest`) | 단위 | C-330, N-01 |
+| T-AG-137 | (C-330) 하네스: `normal-rate=1.0`을 명시한 스위트는 `normal-max-per-second=0`(직접 정하면 그 값), 기본·릴리스 실행은 에이전트 상한 그대로(`HarnessPartsTest`) | 단위 | C-330 |
+| T-AG-138 | (C-329 (5)) 종단(하네스, shop-boot3@21, `active.ActiveSummaryE2eTest`, 약 40초): `active_summary`를 알리는 FakeCollector에 10초 창 요약 6~10개(전체 스냅샷 틱 제외, 약 1초 간격, 항목 0, 14초 요청의 경과 증가), 기능을 뺀 뒤 재접속하면 새 세션의 요약 0·전체 스냅샷은 계속. 결과 줄 `[c329-summary]` | 통합 | C-329, F-U04 |
+| T-AG-139 | (C-329 (5)·C-330) 요약 1회 비용 참고값(진행 중 500·5,000건, `[c329-summary-cost]`, 공유 머신 INVALID, 자릿수 회귀만 단언, `ActiveSummaryTest`). 정상 프로파일 전수의 N-01·N-03 오버헤드는 전용 벤치 장비에서(사람 확인) | 단위 | C-329, C-330 |
+
+### A.41 실시간 콘솔·XLog 깊이·메뉴 표시, 서버 몫 (ADR-0011 C-329 (4)·(5)·C-330·C-331 (2)(3)(6)·C-332 (1), SEC-137~139)
+
+설계는 12 §3.2·§3.7, 13 §14, 14 §2.5·§4.5·§4.6·§4.29·§4.30·§5.3, 16 §7.10·§11.1. 에이전트 몫은 A.40, 화면 몫은 각 UI 갈래의 블록에 있다. 통합 시험은 `realtime.LiveConsoleIT`(실제 PostgreSQL·ClickHouse·TLS gRPC FakeAgent·실제 `/ws`, 약 1.5분), 보안 시험은 `security.live.LiveConsoleSecurityTest`(약 40초).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-530 | (C-329 (4)) 1초 창은 끝 + 1,500ms에 건수·경과 합·에러와 함께 닫힘, 한 번에 10초까지 따라잡음, 5초 `counter` 창은 그대로(끝 + 2,000ms)(`PulseTest`) | 단위 | C-329 |
+| T-SV-531 | (C-329 (4)) 펄스가 닫힌 초에 늦게 온 행은 펄스에서 빠지고 따로 세며 5초 창에는 들어감(`PulseTest`) | 단위 | C-329, D-15 |
+| T-SV-532 | (C-329 (4)) 앱별 600초 링, 경과 시간 목록은 최신 10초 창만, 여러 앱 창의 병합 순서와 `from` 경계(`PulseTest`) | 단위 | C-329 |
+| T-SV-533 | (C-329 (4)) 닫힌 초마다 푸시 1개, 구독의 앱 순서, 인스턴스 순서·평균·액티브 합, 경과 시간 내림차순 ≤ 200·`active_truncated`, 15초 지난 요약은 null, 푸시 시점 가시성 필터(`PulseTest`) | 단위 | C-329, SEC-137 |
+| T-SV-534 | (C-329 (5)) 요약은 액티브 화면의 전체 스냅샷을 바꾸지 않고 펄스 액티브에만 쓰임(`PulseTest`) | 단위 | C-329 |
+| T-SV-535 | (C-329 (4)) 대기 펄스는 구독당 30개(오래된 것부터 버림), 연결 예산 초과 시 `xlog` 다음으로 버림, 구독 해제 시 정리(`PulseTest`) | 단위 | C-329 |
+| T-SV-536 | (C-331 (2)) WS `xlog` `fields`(배열 또는 쉼표 문자열, ≤ 6), 모르는 이름·7개 이상 `invalid_params`(`XlogDepthTest`) | 단위 | C-331 |
+| T-SV-537 | (C-331 (2)) 푸시는 요청한 깊이 열만 `tx_id`와 같은 순서로, 측정 안 된 `cpu_time_ms` −1(`XlogDepthTest`) | 단위 | C-331 |
+| T-SV-538 | (C-329 (4)) `pulse` 구독 파라미터: 서로 다른 양의 앱 id 1~12개, 0개·13개·0 이하 `invalid_params`(`XlogDepthTest`) | 단위 | C-329 |
+| T-SV-539 | (C-329 (5)) 요약의 `elapsed_ms` 500개 통과·501개 거부(`max-active-items`), 초당 1건 요약은 쿼터 없이 받음(`LimitsCheckerTest`) | 단위 | C-329, SEC-12 |
+| T-SV-540 | (C-329 (4)(5)) `ServerHello.features`에 `active_summary`, 실제 `/ws` `pulse`가 연속된 `window_end`로 약 1초 간격 푸시, 건수 합 = 보낸 트랜잭션, 인스턴스 액티브 = 요약(`LiveConsoleIT`) | 통합 | C-329 |
+| T-SV-541 | (C-329 (5)) 요약은 저장되지 않음: `series.active` 게이지 행은 전체 스냅샷만, REST `/active` 항목 없음, 요약 뒤 게이지 행 증가 없음(`LiveConsoleIT`) | 통합 | C-329 |
+| T-SV-542 | (C-329 (4)) `GET /live/pulse` = 푸시와 같은 건수, 오래된 순, `meta.since`, `seconds`, 13개 앱·`seconds` 0/601 400, 모르는 앱 404(`LiveConsoleIT`) | 통합 | C-329 |
+| T-SV-543 | (C-331 (2)) 실제 `/ws` `xlog` 구독의 `fields` 푸시 열(`LiveConsoleIT`) | 통합 | C-331 |
+| T-SV-547 | (C-329 (5)·C-330) 서버 설정 변경 스키마의 에이전트 키 두 개: `active.summary-interval-ms` 0 또는 1000~5000, `sampling.profile.normal-max-per-second` 0~10000, 그 밖 거부(`ConfigChangeServiceTest`, 문서 순서는 `AgentKeySchemaDocTest`) | 단위 | C-329, C-330, SEC-23 |
+| T-API-370 | (C-331 (2)) `fields` 파싱: 쉼표·반복·대소문자 무시, 모르는 이름 400 `fields` `unsupported_value`(`XlogDepthTest`) | 단위 | C-331 |
+| T-API-371 | (C-331 (2)) `GET /xlog?fields=` 요청 열만 `tx_id` 순서로(SQL·외부·CPU·DBC 대기·건수, 가상 스레드 CPU −1)(`LiveConsoleIT`) | 통합 | C-331 |
+| T-API-372 | (C-331 (3)) `GET /xlog/groups` service·instance·status·error·trace 묶음, 건수 내림차순, `y`·`y_min`·`y_max` 사각형, `limit`·`truncated`, 음수 `y_min` 400(`LiveConsoleIT`) | 통합 | C-331 |
+| T-API-373 | (C-331 (3)) user·ip 묶음은 수집하는 인스턴스가 있을 때만(없으면 400 `group_by` `not_collected`), plain 사용자·full 주소 키(`LiveConsoleIT`) | 통합 | C-331, SEC-138 |
+| T-API-374 | (C-332 (1)) `GET /ui/menu`(기본 빈 목록·고정 베타 목록), `PUT /admin/ui/menu` 저장·감사 `UI_MENU_CHANGED`·OPERATOR 403, 숨길 수 없는 id·형식·101개·필드 없음 400과 거부 뒤 값 불변(`LiveConsoleIT`) | 통합 | C-332, SEC-139 |
+| T-API-375 | (C-331 (6)) `YRange` 검증: 기본 `elapsed_ms` 0~2^32−1, 6열 대소문자 무시, 모르는 `y` 400 `unsupported_value`, 음수·너무 큰 경계 400 `out_of_range`, `y_max < y_min` 400 `below_y_min`(`YRangeFilterTest`) | 단위 | C-331 |
+| T-API-376 | (C-331 (6)) `POST /xlog/summary`의 `y`·`y_min`·`y_max`: 건수·서비스·상태·에러 묶음·p50/p95가 사각형 안 트랜잭션만, CPU 기본 하한 0이 가상 스레드 행 제외, 400 3종(`LiveConsoleIT`) | 통합 | C-331 |
+| T-API-377 | (C-331 (6)) `POST /transactions/search` 필터 `y`·`y_min`·`y_max`: 목록·`meta.total`이 사각형 안만, 경과 정렬 유지, CPU −1 제외, 400 2종(`LiveConsoleIT`) | 통합 | C-331 |
+| T-SV-548 | (C-331 (6)) 검색 계획: `y` 매개변수 기본값(무제한), 준 때만 적용 필터 이름 `y`, 사각형이 다르면 커서 범위가 다름(대소문자만 다르면 같음)(`YRangeFilterTest`) | 단위 | C-331 |
+| T-SEC-137a~b | (SEC-137) 앱 A로 제한된 VIEWER: B만·A와 B·없는 id의 `pulse` 구독 `forbidden`, A 구독 푸시에 B 없음 / `GET /live/pulse`·`GET /xlog/groups`의 B 404, A 200(`LiveConsoleSecurityTest`) | 보안 | SEC-137 |
+| T-SEC-138a~b | (SEC-138) 한 앱의 full·masked·off 인스턴스: user 키 = plain 값과 저장된 해시만, ip 키 = full 주소만(마스킹 주소·빈 user_id 없음) / 수집 인스턴스 없는 앱 400 `not_collected`(`LiveConsoleSecurityTest`) | 보안 | SEC-138 |
+| T-SEC-139a~b | (SEC-139) VIEWER·OPERATOR·CSRF 없는 ADMIN의 `PUT /admin/ui/menu` 403·감사 행 없음, ADMIN 변경은 행위자·after가 있는 감사 행 / 숨긴 `xlog`·`active` 화면의 API가 VIEWER에게 200(`LiveConsoleSecurityTest`) | 보안 | SEC-139 |
+
+### A.42 XLog y값 관점·드래그 모드·그룹 탭·라이브 다중 앱 패널, 화면 몫 (ADR-0011 C-331, C-329 (2))
+
+설계는 15 §9.3 "y값 관점·드래그 모드·그룹 탭·라이브 다중 앱"과 §7, 14 §4.5 `fields`·`/xlog/groups`. 서버 몫은 A.41. 단위는 Vitest(`ui/src/xlog`, `ui/src/features/xlog`), E2E는 `e2e/specs/xlog-analysis.spec.ts`(스택).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-570 | (C-331 (1)(2)) 관점 7개와 API 이름(`elapsed`→`elapsed_ms`)·개수 관점 판별, 버퍼 추가 열: 처음 쓸 때만 `Int32Array`(−1로 채움), 보낸 열 복사·없는 값·`null`은 −1, 링 슬롯 재사용 때 이전 값·앱 번호가 남지 않음, 선택 사본(`extract`)이 추가 열과 `source`를 복사(`perspective.test.ts`) | 단위 | F-U02, C-331 |
+| T-UI-571 | (C-331 (1)) 개수 관점의 축: 선형·로그 모두 정수 눈금만, 자동 상한은 그 열 기준(최소 10), 컨테이너 `data-y-unit=count`·개수 라벨(`perspective.test.ts`, `engine.test.ts`) | 단위 | F-U02, C-331 |
+| T-UI-572 | (C-331 (1)) −1 점: 그리지 않음(사각형 수), `onNotMeasured` 개수(응답시간은 0), 범위 안 측정 안 된 점 수, 0부터의 사각형 질의·선택 요약·히트 인덱스에서 빠짐(`perspective.test.ts`, `engine.test.ts`) | 단위 | F-U02, C-331 |
+| T-UI-573 | (C-331 (1)) 히트 테스트·사각형 질의·선택 요약이 고른 관점의 값을 씀(SQL 시간 위치에서 점을 찾고 응답시간 위치에서는 못 찾음, 평균은 관점 값)(`perspective.test.ts`) | 단위 | F-U02, C-331 |
+| T-UI-574 | (C-331 (4)) 시간 확대: 확대 모드 드래그는 `onZoom`(선택 아님), 키보드 띠도 확대, 클릭은 상세. 스택: 폭 1초 이상 정수 ms, 뒤로·처음으로가 역순 복원, 프리셋은 프리셋(+실시간)으로·절대는 경계로 복원, 최대 20(오래된 것 버림), 범위가 다른 방법으로 바뀌면 더 쓰지 않음, 드래그 모드 기본 select·토글(`engine.test.ts`, `zoomStack.test.ts`) | 단위 | F-U02, C-331 |
+| T-UI-575 | (C-331 (3)(5)) 그룹 탭: 요청 = 선택의 시간 띠·XLog 필터·응답시간 `min_ms`/`max_ms`(다른 관점은 `y`·`y_min`·`y_max`, 열린 상한은 안 보냄, 선택 없으면 요청 없음), 표 = 서버 순서·건수·에러·평균·최대·합, 개수 관점은 개수 단위, 행 클릭 = 같은 필드 `eq` 교체(IP `remote_ip`, 에러 `error_class`), 잘림 문구, 400 `group_by`/`not_collected` = 정보 안내(오류 아님, 재요청 없음), 그 밖 오류 = 재시도 있는 오류, 빈 결과, 키·이름 XSS 페이로드가 텍스트, 탭 화살표·Home 키(`XLogGroupsPanel.test.tsx`) | 단위 | F-U02, C-331, SEC-138, SEC-60 |
+| T-UI-576 | (C-331) URL: `y` 관점 7개(기본은 안 씀), 모르는 `y`·`scale`·`group`은 기본 + 경고, 옛 `y=log\|lin`은 응답시간 + `scale`(정규형 `scale=log`, `scale`이 우선), `group` 탭 7개(`xlogUrl.test.ts`, `urlState.test.ts` 왕복). 바뀐 기대(설계 변경): `urlState.test.ts` 정규형 왕복이 `y=sql_time_ms&scale=log&group=service`를, `listContext.test.ts`의 `y=log`가 `scale` 로그를 기대 | 단위 | F-U02, C-331 |
+| T-UI-577 | (C-329 (2)) 라이브 다중 앱: 앱 중복 제거·최대 12, 컨트롤러 둘이 버퍼 하나를 서로 지우지 않고 채우며 점마다 앱 번호(`source`), 공유 사전, push도 앱 번호, 선택의 앱별 점 수(관점 −1 제외), `liveAnalysisHref`(절대 범위·실시간 끔·`sel`·`y`), 패널이 앱마다 `xlog` 구독 1개와 점 요청 1개(같은 `fields`), 합친 점 수, 앱 색 범례 = 앱 이름 텍스트(`LiveXLogPanel.test.tsx`) | 단위 | F-U02, C-329, SEC-60 |
+| T-UI-578 | (C-331 (1)(4)) 도구 줄: 관점 선택·드래그 모드 세그먼트, 확대 뒤 `뒤로`·`처음으로(N단계)`(영·한), 단축키 `m`은 XLog 화면에서만 모드 전환(다른 화면은 무시), 단축키 도움말 표에 `xlogDragMode`(`dragModeShortcut.test.tsx`, `shortcuts.test.ts`. 바뀐 기대: 도움말 표에 행 추가) | 단위 | F-U02, F-U14, C-331 |
+| T-UI-579 | (C-331 (2)(6)) 요청: 점 API·`xlog` 토픽에 관점 열만 `fields`(응답시간은 없음, 요청 키가 다름), 점 응답·push의 추가 배열 읽기(−1·`null` = 없음, 길이가 다른 push는 전체 거부), 응답시간 아닌 관점의 선택은 검색 필터·서버 요약 본문에 `y`·`y_min`·`y_max`(시간 띠는 `from`/`to`, `f=` 응답시간 필터는 `min_ms`/`max_ms` 유지, 뒤집힌 사각형은 요청 없음)(`xlogUrl.test.ts`) | 단위 | F-U02, C-331 |
+| T-E2E-xlog-30 | (C-331 (1)(2)(6), 스택) SQL 시간 관점: URL `y=sql_time_ms`, 점 요청 `fields=sql_time_ms`, 캔버스 `data-y-field`, "측정 안 됨" 수 = 같은 창 점 API의 −1·`null` 수, 점 수 불변, 드래그 → 검색 요청 필터 `y`·`y_min`·`y_max` = `sel`(`min_ms` 없음)·목록 행 수 = 같은 본문의 검색 API, 응답시간으로 돌리면 `y` 없음 | E2E | F-U02, C-331 |
+| T-E2E-xlog-31 | (C-331 (3)(5), 스택) 드래그 → 서비스 탭: URL `group=service`, 행(키·건수) = 같은 질문의 `GET /xlog/groups`, 첫 행 클릭 → `f.service` = 그 키, 트랜잭션 탭, `sel` 유지 | E2E | F-U02, C-331, SEC-138 |
+| T-E2E-xlog-32 | (C-331 (4), 스택) `m` → 확대 모드, 가운데 절반 드래그 → 좁은 절대 범위·`sel` 없음, `뒤로` → 원래 범위·확대 버튼 사라짐, 영역 선택으로 돌리면 드래그가 다시 `sel` | E2E | F-U02, C-331 |
+
+### A.43 실시간 관제 화면·메뉴 표시, 화면 몫 (ADR-0011 C-329 (1)(2)(3)·C-332 UI, SEC-139 UI 몫)
+
+설계는 15 §9.24(실시간 관제), §3.1(`/` → `/live`), §3.3(메뉴 표시 설정·Beta 배지·관리 카드), §3.4(상황판 목록). 서버 몫은 A.41, 실시간 XLog 패널은 A.42(T-UI-577). 단위는 Vitest(`ui/src/features/live`, `ui/src/routes`, `ui/src/state/liveUrlState.test.ts`, `ui/src/features/admin/config/MenuVisibilityCard.test.tsx`), E2E는 `e2e/specs/live.spec.ts`(스택). 바뀐 기대(설계 변경 C-329 (1)): `router.test.tsx`·`shell.test.tsx` T-SEC-64·`auth.test.tsx` T-SEC-41의 시작 화면 `/overview` → `/live`, `shell.test.tsx`·`areas.test.tsx` T-UI-150·155·520의 "전체 현황 영역은 항목 하나라 머리 없음"(이제 머리 있는 묶음, 첫 포커스는 그 머리), 상황판 지원 목록에 `live`, `routes.ts`·XSS 순회 계획에 `/live`, `roles.spec.ts` 메뉴 표에 `live`, `auth.spec.ts` T-E2E-043·040a와 `required/overview.yaml` 2.10-1의 시작 화면, `timerange.spec.ts`는 APM 화면에서 전체 현황 영역 머리를 먼저 펼침.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-550 | (C-329 (4)) 펄스 링: 초마다 창 하나·시간순, 같은 초는 새 사본, 최신 600초, REST 채움과 그 뒤 푸시 합치기(중복 초 없음), 푸시·REST 창 검사(배열 상한, 깨진 창은 통째로 버림, `active` null 수용)(`pulseModel.test.ts`) | 단위 | C-329 |
+| T-UI-551 | (C-329 (4)) 빠진 초·앱 행 없는 초는 틈(null), 푸시가 멈추면 오른쪽 끝이 브라우저 시계로 진행(1초 여유)(`pulseModel.test.ts`) | 단위 | C-329 |
+| T-UI-552 | (C-329 (2)) 선 4개: 앱별(고른 순서) 또는 합계 하나, 합계는 고른 앱만·평균은 건수 가중·건수 0이면 틈, `active` null은 틈이고 합에서 빠짐(`pulseModel.test.ts`) | 단위 | C-329 |
+| T-UI-553 | (C-329 (2)) 이퀄라이저: 경과 시간마다 뷰어 임계 구간, 목록 밖 실행 중은 첫 구간, `active_truncated` + 최단 ≥ 첫 임계면 추정(`~`), `active`보다 긴 목록은 `active`만, `active` null은 모름(구간 없음), 최신 창에서 앱 순서·인스턴스 순서 막대(`pulseModel.test.ts`) | 단위 | C-329 |
+| T-UI-554 | (C-329 (2)(4)) 30초 평균(그 인스턴스가 있는 창만, null 제외), 눈금 5 단위(최소 5), 상태 순서(나쁜 것 먼저), 새 창 없이 10초 넘으면 지연 배지(`pulseModel.test.ts`) | 단위 | C-329 |
+| T-UI-555 | (C-329 (1)) URL `apps`: 순서 유지·중복 제거·양의 정수, 형식 오류·13개 이상·키 반복은 유효 id만 남기고 복원 안내, 쓰기 왕복(`liveUrlState.test.ts`) | 단위 | C-329, F-U14 |
+| T-UI-556 | (C-329 (1)) 기본 선택: 볼 수 있는 앱을 최근 TPS(같으면 이름) 순 앞 12개와 잘림 표시, 고른 순서 유지·볼 수 없는 id 제외와 보고(`liveUrlState.test.ts`) | 단위 | C-329, SEC-137 |
+| T-UI-557 | (C-329 (1)(2)(4)) 화면 전체(라우터·URL·전송, HTTP 스텁·가짜 소켓): `GET /live/pulse?app=3&app=1&seconds=600` 채움, `pulse` 구독 `{apps:[3,1]}`, 인스턴스마다 막대·구간·30초 평균선, 실시간 XLog `data-apps` = 고른 앱 전부, 푸시가 막대를 바꾸고 틀린 푸시는 무시, 앱별·합계 선과 점 색이 URL(`lines`·`color`), `apps` 키의 볼 수 없는 앱 안내(`LivePage.test.tsx`) | 단위 | C-329 |
+| T-UI-558 | (C-329 (3)) 테마 선호 "시스템"이면 열려 있는 동안 `data-theme=dark`, 다른 화면에서 밝음으로, 고른 밝음은 그대로(`LivePage.test.tsx`) | 단위 | C-329, C-324 |
+| T-UI-559 | (C-329 (3)) `?kiosk=1`이면 셸(메뉴) 없이 같은 격자(`LivePage.test.tsx`) | 단위 | C-329, F-U21 |
+| T-UI-560 | (C-329 (2)) 빈 상태 카드와 다음 행동: 앱 없음(관리자 "등록" → `/admin/apps`, 조회자는 요청 안내·단추 없음), 에이전트 없음(설치 안내)(`LivePage.test.tsx`) | 단위 | C-329 |
+| T-UI-561 | (C-329 (2)) 막대 → 그 인스턴스 실행 중 드로어(`role=dialog`, `GET /apps/:id/active` 결과를 인스턴스로 거른 행, 경과 내림차순), Esc로 닫고 막대로 포커스 복귀(`LivePage.test.tsx`) | 단위 | C-329 |
+| T-UI-562 | (C-332 (1)(2)) 메뉴 규칙: 전체 현황·관리 영역과 실시간 관제·전체 현황·관리 화면은 숨기지 않음, 숨긴 화면·숨긴 영역의 화면 전부 제외, 설정을 읽기 전에는 아무것도 숨기지 않음, Beta = 레지스트리(네트워크·SLO) ∪ 서버 목록, 관리 카드용 영역·화면 목록(고정 표시), 저장 본문은 숨길 수 있는 이름만 정렬·중복 제거(`menuVisibility.test.ts`) | 단위 | C-332, SEC-139 |
+| T-UI-563 | (C-332 (1)(2)) 앱 전체: 숨긴 영역·화면이 좌측 메뉴에서 빠지고 고정 항목은 남음, `GET /ui/menu`는 세션에 한 번, 읽기 실패면 전체 메뉴, Beta 배지(레지스트리·서버 목록)(`menuHiding.test.tsx`) | 단위 | C-332, SEC-139 |
+| T-UI-564 | (C-329, SEC-60) 앱·인스턴스 이름의 XSS 페이로드가 상태 띠·막대에 텍스트로만, 주입 요소 0·실행 0(`LivePage.test.tsx`) | 단위 | C-329, SEC-60 |
+| T-UI-565 | (C-332 (1)) 관리 카드: 현재 설정으로 체크, 숨긴 영역의 화면은 비활성 + 안내, 고정 영역·화면은 체크된 채 비활성 + "Always shown", 바꾼 것 없으면 저장 비활성, 저장 = `PUT /admin/ui/menu` 본문(정렬, 숨길 수 있는 것만) 뒤 메뉴 다시 읽기(`MenuVisibilityCard.test.tsx`) | 단위 | C-332, SEC-139 |
+| T-UI-566 | (C-332 (1), SEC-139) 메뉴에서 숨긴 화면도 주소로 열리고(금지 아님) 제목 위 안내 한 줄, 보이는 화면에는 없음(`menuHiding.test.tsx`) | 단위 | C-332, SEC-139 |
+| T-UI-567 | (C-329 (1)) 전체 현황 영역의 첫 항목이 실시간 관제(전체 현황 앞), 상황판 지원(`menuVisibility.test.ts`, `menuHiding.test.tsx`) | 단위 | C-329 |
+| T-UI-568 | (C-329 (1)) `/` → `/live`(전역 쿼리 키 유지), 로그아웃 상태는 `/login?next=%2Flive`(`router.test.tsx`) | 단위 | C-329, F-U14 |
+| T-UI-569 | (C-332 (1)) 관리 카드 거부: 이름별 상세는 그 상자 옆, 서버의 목록 단위 400(`hidden_screens` `not_hideable` 등)은 버튼 아래 문장(코드 원문 없음), 상세 대응 규칙(인덱스·이름·나머지), 그 밖 실패는 오류 상자이고 고친 내용 유지(`MenuVisibilityCard.test.tsx`) | 단위 | C-332 |
+| T-E2E-live-1 | (C-329 (1)(2), 스택) `/` → `/live`, 1366×768 페이지 스크롤 없음, 채움 요청의 앱 = 전체 현황 응답의 TPS 순 앞 12 = `pulse` 구독 = 상태 띠 = 실시간 XLog 앱, 선 4개 | E2E | F-U17, C-329 |
+| T-E2E-live-2 | (C-329 (2)(4), 스택·WS 스텁) 푸시한 창의 막대 구간(9.5·4·2·0.2초 → 1,1,1,1)과 건수, 10초 넘게 푸시가 없으면 지연 배지 | E2E | C-329 |
+| T-E2E-live-3 | (C-329 (4), 스택·실서버 WS) 실제 `pulse` 푸시가 UI 파서를 통과하고 `window_end`가 1초 이상씩 나아감, 고른 앱만 | E2E | C-329, SEC-137 |
+| T-E2E-live-4 | (C-329 (2), 스택) 막대 → 드로어(`role=dialog`, 인스턴스, 액티브 화면 링크), Esc → 닫힘·막대 포커스 | E2E | C-329 |
+| T-E2E-live-5 | (C-329 (3), 스택) 1920×1080 `?kiosk=1`: 벽 배치, 상단 바·메뉴 없음, 페이지 스크롤 없음 | E2E | C-329, F-U21 |
+| T-E2E-live-6 | (C-329 (3), 스택) 컨텍스트 밝음 + 선호 "시스템": `/live`는 `data-theme=dark`, `/overview`는 밝음 | E2E | C-329 |
+| T-E2E-live-7 | (C-332, 스택) 관리자 API로 `logs` 영역·`alerts` 화면 숨김(숨길 수 없는 `live`는 400) → 메뉴에서 빠짐, `/alerts`는 안내와 함께 열림, 네트워크 Beta 배지, 끝나면 원래 설정 | E2E | C-332, SEC-139 |
+| T-E2E-live-8 | (C-329 (1), 스택) `apps` 키의 앱 = 채움 요청 = 구독(순서 유지), `lines=total`이 다시 읽어도 유지 | E2E | C-329, F-U14 |

@@ -230,6 +230,13 @@ final class Sender {
 
   private volatile boolean disabled;
   private volatile long requestedPauseMillis;
+
+  /**
+   * Whether the current session's server takes active summaries (ADR-0011 C-329 (5)); null: no
+   * summary is sent.
+   */
+  private volatile SummaryGate summaryGate;
+
   private int inFlight;
   private int maxObservedInFlight;
   private int nextKind;
@@ -629,11 +636,49 @@ final class Sender {
     return fewer.build();
   }
 
+  /** Whether the server of the current session announced {@code active_summary}. */
+  interface SummaryGate {
+    /** Any thread, no blocking. */
+    boolean accepted();
+  }
+
+  /**
+   * The gate of active summaries: the current session's {@code ServerHello.features} (set once by
+   * the exporter before the sender starts).
+   */
+  void summaryGate(SummaryGate gate) {
+    this.summaryGate = gate;
+  }
+
+  /**
+   * True for an active summary that the current session's server did not ask for (ADR-0011 C-329
+   * (5)): one built for an earlier session must not reach an older server after a reconnect, which
+   * would read it as a full snapshot without items.
+   */
+  private boolean unwantedSummary(BatchKind kind, Message body) {
+    if (kind != BatchKind.ACTIVE || !isSummary(body)) {
+      return false;
+    }
+    SummaryGate gate = summaryGate;
+    return gate == null || !gate.accepted();
+  }
+
+  private static boolean isSummary(Message body) {
+    return body instanceof ActiveTransactionSnapshot
+        && ((ActiveTransactionSnapshot) body).getSummaryOnly();
+  }
+
   private Batch buildPrepared(BatchKind kind) {
     while (true) {
       QueueItem item = pollOne(queue(kind));
       if (item == null) {
         return null;
+      }
+      if (item instanceof PreparedBatch
+          && ((PreparedBatch) item).kind() == kind
+          && unwantedSummary(kind, ((PreparedBatch) item).body())) {
+        // Not a loss: the server of this session does not take summaries; nothing is counted.
+        continue;
       }
       if (item instanceof PreparedBatch && ((PreparedBatch) item).kind() == kind) {
         // WO-16: dictionary pre-send and the active item cap of the session's Limits (11 §7).
@@ -870,6 +915,13 @@ final class Sender {
    * retries. The batch keeps its in-flight slot.
    */
   private void retry(Batch batch, long delayMillis) {
+    if (batch.kind == BatchKind.ACTIVE && isSummary(batch.body)) {
+      // ADR-0011 C-329 (5): a summary is stale a second later and may meet another server after a
+      // new session; it is never resent. Its slot is freed; not counted as a drop (the next one
+      // follows within the interval).
+      inFlight--;
+      return;
+    }
     if (batch.attempts >= MAX_RETRIES) {
       drop(batch);
       return;

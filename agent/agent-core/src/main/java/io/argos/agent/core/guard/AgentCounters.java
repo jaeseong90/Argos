@@ -38,6 +38,8 @@ import java.util.concurrent.atomic.LongAdder;
  *   <li>{@code argos_agent_service_dictionary_overflow_total} (F-A29 {@code _other_} services)
  *   <li>{@code argos_agent_sql_unparsed_total} (10 §9.4)
  *   <li>{@code argos_agent_profile_dropped_total} (10 §9.2 step 3)
+ *   <li>{@code argos_agent_profiles_capped_total}: normal transactions left without a profile by
+ *       {@code sampling.profile.normal-max-per-second} (10 §9.2 step 3, ADR-0011 C-330 (6))
  *   <li>{@code argos_agent_scope_chain_cut_total}: activations that found 64 unclosed bindings on
  *       their thread and started a new chain (10 §14 "상한", {@code TracerImpl.activate})
  *   <li>{@code argos_agent_user_id_skipped_total{reason}}: {@link #USER_ID_SKIPPED_REASONS},
@@ -88,6 +90,7 @@ public final class AgentCounters {
   static final String SERVICE_DICTIONARY_OVERFLOW = "argos_agent_service_dictionary_overflow_total";
   static final String SQL_UNPARSED = "argos_agent_sql_unparsed_total";
   static final String PROFILE_DROPPED = "argos_agent_profile_dropped_total";
+  static final String PROFILES_CAPPED = "argos_agent_profiles_capped_total";
   static final String SCOPE_CHAIN_CUT = "argos_agent_scope_chain_cut_total";
   static final String USER_ID_SKIPPED = "argos_agent_user_id_skipped_total";
 
@@ -109,6 +112,7 @@ public final class AgentCounters {
   private final LongAdder serviceDictionaryOverflow = new LongAdder();
   private final LongAdder sqlUnparsed = new LongAdder();
   private final LongAdder profileDropped = new LongAdder();
+  private final LongAdder profilesCapped = new LongAdder();
   private final LongAdder scopeChainCut = new LongAdder();
   private final LongAdder[] userIdSkipped = adders(USER_ID_SKIPPED_REASONS.size() + 1);
   private final LongAdder stackCaptureNanos = new LongAdder();
@@ -219,6 +223,15 @@ public final class AgentCounters {
     profileDropped.increment();
   }
 
+  /**
+   * One normal transaction left without a profile by {@code sampling.profile.normal-max-per-second}
+   * (ADR-0011 C-330 (6)). Application thread at the end of a transaction: one {@link LongAdder}
+   * increment, no allocation.
+   */
+  public void incProfileCapped() {
+    profilesCapped.increment();
+  }
+
   /** One binding chain cut at its bound ({@code TracerImpl.activate}, 10 §14). */
   public void incScopeChainCut() {
     scopeChainCut.increment();
@@ -324,6 +337,10 @@ public final class AgentCounters {
     return profileDropped.sum();
   }
 
+  public long profilesCapped() {
+    return profilesCapped.sum();
+  }
+
   public long scopeChainCut() {
     return scopeChainCut.sum();
   }
@@ -332,7 +349,7 @@ public final class AgentCounters {
    * Every counter with its OpenMetrics name and labels, in a fixed order, zeros included: {@code
    * argos_agent_dropped_total{queue="transaction"}} ... The {@code _other_} label appears only when
    * it counted something; module labels for named modules, errors of unnamed or invalid module ids
-   * under {@code _other_}. Bounded: at most 113 entries.
+   * under {@code _other_}. Bounded: at most 114 entries.
    */
   public Map<String, Long> snapshot() {
     Map<String, Long> out = new LinkedHashMap<String, Long>();
@@ -368,6 +385,7 @@ public final class AgentCounters {
     out.put(SERVICE_DICTIONARY_OVERFLOW, serviceDictionaryOverflow.sum());
     out.put(SQL_UNPARSED, sqlUnparsed.sum());
     out.put(PROFILE_DROPPED, profileDropped.sum());
+    out.put(PROFILES_CAPPED, profilesCapped.sum());
     out.put(SCOPE_CHAIN_CUT, scopeChainCut.sum());
     labelled(out, USER_ID_SKIPPED, "reason", USER_ID_SKIPPED_REASONS, userIdSkipped);
     return Collections.unmodifiableMap(out);

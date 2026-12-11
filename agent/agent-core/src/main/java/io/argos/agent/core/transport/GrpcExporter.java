@@ -144,6 +144,15 @@ final class GrpcExporter
               }
             });
     this.agentSession = new AgentSession(identity, session);
+    // ADR-0011 C-329 (5): an active summary goes only to a server that announced it.
+    final AgentSession features = this.agentSession;
+    this.sender.summaryGate(
+        new Sender.SummaryGate() {
+          @Override
+          public boolean accepted() {
+            return features.serverAccepts(AgentSession.ACTIVE_SUMMARY);
+          }
+        });
     this.description =
         "grpc "
             + settings.target
@@ -312,6 +321,8 @@ final class GrpcExporter
 
   @Override
   public void lost() {
+    // ADR-0011 C-329 (5): no additive message on the next session before its ServerHello says so.
+    agentSession.sessionLost();
     sender.wake();
   }
 

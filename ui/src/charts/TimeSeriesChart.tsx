@@ -116,6 +116,12 @@ export interface TimeSeriesChartProps {
    * repeated the same "Deploy · Restart · Alert" line under each).
    */
   readonly markerLegend?: 'chart' | 'none';
+  /**
+   * The legend under the chart: 'chart' (default) lists the series (click toggles one); 'none'
+   * leaves it out because the screen names the series once for a group of charts (the live
+   * console's application colours, ADR-0011 C-329 (2)). The hidden data table stays.
+   */
+  readonly legend?: 'chart' | 'none';
   readonly outages?: readonly ChartOutage[];
   /** Envelope `meta.source`: '1h' and '1m' are noted under the axis. */
   readonly source?: 'raw' | '1m' | '1h' | 'mixed' | null;
@@ -433,6 +439,7 @@ export function TimeSeriesChart({
   markerStyle = 'quiet',
   emphasizedMarkerId,
   markerLegend: markerLegendPlace = 'chart',
+  legend = 'chart',
   outages = NO_OUTAGES,
   source,
   syncKey,
@@ -1300,7 +1307,11 @@ export function TimeSeriesChart({
           {source === '1h' ? t('component.chart.source1h') : t('component.chart.source1m')}
         </p>
       ) : null}
-      <ul className="chart-legend" aria-label={t('component.chart.legend')}>
+      <ul
+        className="chart-legend"
+        aria-label={t('component.chart.legend')}
+        hidden={legend === 'none'}
+      >
         {primarySeries.map(({ item, index }) => (
           <li key={item.key}>
             <button

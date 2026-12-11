@@ -5,6 +5,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.server.api.apps.InstanceStates;
+import io.argos.server.api.dashboard.Values;
 import io.argos.server.api.query.QueryLimits.TxKind;
 import io.argos.server.api.query.UntrustedStrings;
 import io.argos.server.api.query.UntrustedStringsModule;
@@ -25,6 +26,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -36,6 +38,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -97,6 +100,17 @@ import tools.jackson.databind.json.JsonMapper;
  * applications; only when PostgreSQL cannot answer does the push fall back to the sessions and
  * remembered state changes.
  *
+ * <p><b>Pulse</b> (ADR-0011 C-329 (4)). The periodic thread also closes the 1-second windows of the
+ * counters ({@link CounterAggregator#closePulse}, {@value CounterAggregator#PULSE_GRACE_MS} ms
+ * after their end) and builds, for every tracked or {@code pulse}-subscribed application, its
+ * transactions of the second, its instances (live sessions, then those that lost theirs, then any
+ * other instance that had transactions) with their state and active transactions from the newest
+ * 1-second summary or full snapshot (not older than {@value #SNAPSHOT_MAX_AGE_MS} ms; elapsed list
+ * descending, at most {@value #PULSE_MAX_ELAPSED}). Every window goes into the memory ring of
+ * {@code GET /live/pulse} ({@link PulseHistory}) and, while anyone subscribes, to the {@code pulse}
+ * subscriptions (one sink; each subscription keeps its own applications, those visible to its
+ * session at each push).
+ *
  * <p><b>Subscriptions.</b> The WebSocket handler validates the frame and the role, queues the
  * {@code ack} in the outbox and then calls {@link #subscribe}; the returned handle is cancelled on
  * {@code unsubscribe} and when the connection closes. {@code alert} pushes the alert engine's
@@ -138,6 +152,9 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
   /** The slow threshold of an application whose settings cannot be read ({@code apps} default). */
   static final int DEFAULT_SLOW_THRESHOLD_MS = 1_000;
 
+  /** Elapsed values of one instance in a {@code pulse} window at most (ADR-0011 C-329 (4)). */
+  static final int PULSE_MAX_ELAPSED = 200;
+
   private static final Logger LOG = LoggerFactory.getLogger(RealtimeBus.class);
 
   private static final TxKind[] KINDS = TxKind.values();
@@ -176,6 +193,20 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
 
   /** What an {@code active} sink emits: build your payload now. */
   record ActiveTick(long tMs) {}
+
+  /** The one sink of the {@code pulse} topic: subscriptions pick their applications. */
+  static final TopicKey PULSE_KEY = new TopicKey(Topic.PULSE, 0, "");
+
+  /**
+   * What the {@code pulse} sink emits: the window and the JSON of each subscribed application's
+   * {@link PulsePayloads.App}.
+   */
+  record PulseTick(long tMs, long windowEndMs, Map<Integer, String> apps) {}
+
+  /** The active transactions of an instance in a {@code pulse} window. */
+  private record PulseActive(Long active, List<Integer> elapsed, boolean truncated, String at) {
+    static final PulseActive NONE = new PulseActive(null, List.of(), false, null);
+  }
 
   private record KnownInstance(int appId, String env, InstanceState state, long atMs) {}
 
@@ -221,6 +252,8 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
   private final Counter droppedBackpressure;
   private final Counter droppedCounterLate;
   private final Counter droppedMetric;
+  private final PulseHistory pulseHistory = new PulseHistory();
+  private final Map<Integer, AtomicInteger> pulseApps = new ConcurrentHashMap<>();
   private final AtomicLong lastFailureLogMs = new AtomicLong(Long.MIN_VALUE);
   private volatile ScheduledExecutorService xlogThread;
 
@@ -457,6 +490,31 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
                       ServerFrames.push(id, Topic.ALERT, p.tMs(), p.dataJson(), null, null));
                 }
               };
+          case TopicRequest.Pulse pr ->
+              v -> {
+                PulseTick t = (PulseTick) v;
+                VisibleApps apps = visible.get();
+                StringBuilder b =
+                    new StringBuilder(128)
+                        .append("{\"window_end\":")
+                        .append(ServerFrames.str(ServerFrames.time(t.windowEndMs())))
+                        .append(",\"apps\":[");
+                boolean first = true;
+                for (int app : pr.apps()) {
+                  String row = t.apps().get(app);
+                  if (row == null || !apps.contains(app)) {
+                    continue;
+                  }
+                  if (!first) {
+                    b.append(',');
+                  }
+                  b.append(row);
+                  first = false;
+                }
+                String data = b.append("]}").toString();
+                outbox.offerPulse(
+                    id, ServerFrames.push(id, Topic.PULSE, t.tMs(), data, null, null));
+              };
           case TopicRequest.Admin ad ->
               v -> {
                 AdminPush p = (AdminPush) v;
@@ -471,7 +529,19 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
         };
     Disposable d = consumer == null ? null : attach(key, consumer);
     subscribers.get(request.topic()).incrementAndGet();
-    return new Handle(id, request.topic(), key, d, outbox);
+    Runnable onCancel = () -> {};
+    if (request instanceof TopicRequest.Pulse pr) {
+      for (int app : pr.apps()) {
+        pulseApps.computeIfAbsent(app, a -> new AtomicInteger()).incrementAndGet();
+      }
+      onCancel =
+          () -> {
+            for (int app : pr.apps()) {
+              pulseApps.computeIfPresent(app, (a, n) -> n.decrementAndGet() <= 0 ? null : n);
+            }
+          };
+    }
+    return new Handle(id, request.topic(), key, d, outbox, onCancel);
   }
 
   private final class Handle implements BusSubscription {
@@ -480,14 +550,22 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
     private final TopicKey key;
     private final Disposable disposable;
     private final SubscriberOutbox outbox;
+    private final Runnable onCancel;
     private final AtomicBoolean cancelled = new AtomicBoolean();
 
-    Handle(String id, Topic topic, TopicKey key, Disposable disposable, SubscriberOutbox outbox) {
+    Handle(
+        String id,
+        Topic topic,
+        TopicKey key,
+        Disposable disposable,
+        SubscriberOutbox outbox,
+        Runnable onCancel) {
       this.id = id;
       this.topic = topic;
       this.key = key;
       this.disposable = disposable;
       this.outbox = outbox;
+      this.onCancel = onCancel;
     }
 
     @Override
@@ -510,6 +588,7 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
         sinks.computeIfPresent(key, (k, s) -> s.currentSubscriberCount() == 0 ? null : s);
       }
       outbox.forget(id);
+      onCancel.run();
       subscribers.get(topic).decrementAndGet();
     }
   }
@@ -534,6 +613,12 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
       case TopicRequest.Xlog x -> appKey(Topic.XLOG, x.app(), x.env());
       case TopicRequest.Counter c -> appKey(Topic.COUNTER, c.app(), c.env());
       case TopicRequest.Active a -> appKey(Topic.ACTIVE, a.app(), a.env());
+      case TopicRequest.Pulse p -> {
+        for (int app : p.apps()) {
+          appKey(Topic.PULSE, app, null);
+        }
+        yield PULSE_KEY;
+      }
     };
   }
 
@@ -630,9 +715,16 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
     }
   }
 
-  /** One periodic round: close the counter window, emit the 5-second topics. */
+  /**
+   * One periodic round: close the 1-second pulse windows (before the 5-second window, which would
+   * discard their seconds) and emit them, then close the counter window and emit the 5-second
+   * topics.
+   */
   void periodicTick(long nowMs) {
     housekeeping(nowMs);
+    for (CounterAggregator.PulseSecond second : counters.closePulse(nowMs)) {
+      pulseTick(second, nowMs);
+    }
     CounterAggregator.Window w = counters.close(nowMs);
     if (w == null) {
       return;
@@ -718,6 +810,157 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
       byKind.put(k, List.copyOf(rows));
     }
     return new OverviewTick(nowMs, data, byKind);
+  }
+
+  /**
+   * Builds the {@code pulse} window of one closed second for every tracked or subscribed
+   * application (ADR-0011 C-329 (4)), keeps it in the ring and emits it to the subscriptions.
+   */
+  private void pulseTick(CounterAggregator.PulseSecond second, long nowMs) {
+    Set<Integer> appIds = new TreeSet<>(tracked.keySet());
+    appIds.addAll(second.apps().keySet());
+    appIds.addAll(pulseApps.keySet());
+    Map<Integer, PulsePayloads.App> apps = new LinkedHashMap<>();
+    for (int app : appIds) {
+      apps.put(app, pulseApp(app, second.apps().get(app), nowMs));
+    }
+    pulseHistory.add(second.endMs(), apps);
+    if (!subscribed(PULSE_KEY)) {
+      return;
+    }
+    Map<Integer, String> json = new HashMap<>();
+    for (Integer app : pulseApps.keySet()) {
+      PulsePayloads.App row = apps.get(app);
+      if (row != null) {
+        json.put(app, this.json.writeValueAsString(row));
+      }
+    }
+    emit(PULSE_KEY, new PulseTick(nowMs, second.endMs(), json));
+  }
+
+  /** One application of a {@code pulse} window. */
+  private PulsePayloads.App pulseApp(int appId, CounterAggregator.PulseApp data, long nowMs) {
+    Map<Integer, CounterAggregator.PulseCount> counts = data == null ? Map.of() : data.instances();
+    List<PulsePayloads.Instance> rows = new ArrayList<>();
+    Set<Integer> seen = new HashSet<>();
+    List<AgentSession> sorted = new ArrayList<>(sources.sessions(appId));
+    sorted.sort(Comparator.comparingInt(AgentSession::instanceId));
+    Long activeSum = null;
+    for (AgentSession s : sorted) {
+      seen.add(s.instanceId());
+      PulseActive a = pulseActive(s, nowMs);
+      if (a.active() != null) {
+        activeSum = (activeSum == null ? 0 : activeSum) + a.active();
+      }
+      rows.add(
+          pulseInstance(
+              s.instanceId(), counts.get(s.instanceId()), a, sources.state(s.instanceId())));
+    }
+    List<Integer> lost = new ArrayList<>();
+    known.forEach(
+        (instance, k) -> {
+          if (k.appId() == appId && !seen.contains(instance)) {
+            lost.add(instance);
+          }
+        });
+    lost.sort(Comparator.naturalOrder());
+    for (int instance : lost) {
+      KnownInstance k = known.get(instance);
+      if (k != null) {
+        seen.add(instance);
+        rows.add(pulseInstance(instance, counts.get(instance), PulseActive.NONE, k.state().name()));
+      }
+    }
+    List<Integer> others = new ArrayList<>();
+    for (Integer instance : counts.keySet()) {
+      if (!seen.contains(instance)) {
+        others.add(instance);
+      }
+    }
+    others.sort(Comparator.naturalOrder());
+    for (int instance : others) {
+      rows.add(
+          pulseInstance(instance, counts.get(instance), PulseActive.NONE, sources.state(instance)));
+    }
+    long count = data == null ? 0 : data.count();
+    return new PulsePayloads.App(
+        appId,
+        count,
+        count,
+        count > 0 ? Values.ms((double) data.sumMs() / count) : null,
+        data == null ? 0 : data.errors(),
+        activeSum,
+        rows);
+  }
+
+  private static PulsePayloads.Instance pulseInstance(
+      int instanceId, CounterAggregator.PulseCount c, PulseActive a, String state) {
+    long count = c == null ? 0 : c.count();
+    return new PulsePayloads.Instance(
+        instanceId,
+        count,
+        count > 0 ? Values.ms((double) c.sumMs() / count) : null,
+        c == null ? 0 : c.errors(),
+        a.active(),
+        a.elapsed(),
+        a.truncated(),
+        a.at(),
+        state == null ? InstanceState.DOWN.name() : state);
+  }
+
+  /**
+   * The active transactions of a session for {@code pulse}: the newer of its latest 1-second
+   * summary and its latest full snapshot, if not older than {@value #SNAPSHOT_MAX_AGE_MS} ms.
+   */
+  private static PulseActive pulseActive(AgentSession s, long nowMs) {
+    AgentSession.ActiveSnapshot full = fresh(s.latestSnapshot(), nowMs);
+    AgentSession.ActiveSnapshot summary = fresh(s.latestSummary(), nowMs);
+    AgentSession.ActiveSnapshot use =
+        full == null
+            ? summary
+            : (summary == null || full.receivedAtMs() >= summary.receivedAtMs() ? full : summary);
+    if (use == null) {
+      return PulseActive.NONE;
+    }
+    ActiveTransactionSnapshot snap = use.snapshot();
+    int n = snap.getSummaryOnly() ? snap.getElapsedMsCount() : snap.getItemsCount();
+    int[] values = new int[n];
+    for (int i = 0; i < n; i++) {
+      long v =
+          Integer.toUnsignedLong(
+              snap.getSummaryOnly() ? snap.getElapsedMs(i) : snap.getItems(i).getElapsedMs());
+      values[i] = (int) Math.min(v, Integer.MAX_VALUE);
+    }
+    Arrays.sort(values);
+    int keep = Math.min(values.length, PULSE_MAX_ELAPSED);
+    List<Integer> elapsed = new ArrayList<>(keep);
+    for (int i = values.length - 1; i >= values.length - keep; i--) {
+      elapsed.add(values[i]);
+    }
+    long total = Integer.toUnsignedLong(snap.getTotalActive());
+    return new PulseActive(
+        total, elapsed, total > elapsed.size(), ServerFrames.time(use.receivedAtMs()));
+  }
+
+  private static AgentSession.ActiveSnapshot fresh(AgentSession.ActiveSnapshot s, long nowMs) {
+    return s == null || nowMs - s.receivedAtMs() > SNAPSHOT_MAX_AGE_MS ? null : s;
+  }
+
+  /**
+   * The {@code pulse} windows of {@code apps} held in memory whose end is after {@code fromMs},
+   * oldest first ({@code GET /live/pulse}, ADR-0011 C-329 (4)).
+   */
+  public List<PulsePayloads.Pulse> pulseWindows(List<Integer> apps, long fromMs) {
+    return pulseHistory.windows(apps, fromMs);
+  }
+
+  /**
+   * The start of the first {@code pulse} window this server closed (it holds nothing older), null
+   * before the first.
+   */
+  public Long pulseSinceMs() {
+    long since = pulseHistory.sinceMs();
+    return since == Long.MIN_VALUE ? null : since;
   }
 
   /** The active transactions of the recent snapshots, null without any (D-23). */
@@ -844,6 +1087,9 @@ public class RealtimeBus implements RealtimePublisher, SmartLifecycle {
                 nowMs - e.getValue().atMs()
                     > (e.getValue().state() == InstanceState.DOWN ? downKeep : TRACK_MS * 6));
     tracked.entrySet().removeIf(e -> nowMs - e.getValue().seenMs() > TRACK_MS);
+    Set<Integer> keep = new HashSet<>(tracked.keySet());
+    keep.addAll(pulseApps.keySet());
+    pulseHistory.retain(keep);
   }
 
   /** The application's slow threshold (cached; the default when it cannot be read). */

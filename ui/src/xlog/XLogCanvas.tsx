@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// XLog scatter plot (docs/15 §7, docs/05 §2.1): x = time, y = response time (linear or log), point
-// colour by status / instance / top services, latency threshold line, drag selection, hover
-// tooltip, sampling indicator. Drawing and interaction live in XLogEngine; this component wires
+// XLog scatter plot (docs/15 §7, docs/05 §2.1): x = time, y = response time or another perspective
+// (ADR-0011 C-331 (1): SQL, call, CPU time, connection wait, SQL or call count; linear or log),
+// point colour by status / instance / top services / application, latency threshold line (response
+// time only), drag selection or time zoom (C-331 (4)), hover tooltip, sampling indicator, and the
+// count of points without a value in the perspective. Drawing and interaction live in XLogEngine; this component wires
 // props into it and renders the DOM parts (tooltip, legend, sampling indicator) as text nodes.
 import {
   useCallback,
@@ -22,7 +24,7 @@ import { useTranslation } from 'react-i18next';
 
 import { watchTheme } from '../charts/themeWatch';
 
-import { XLogEngine, type EngineProps, type EngineSelection } from './engine';
+import { XLogEngine, type DragMode, type EngineProps, type EngineSelection } from './engine';
 import { keyboardBandAction, nextKeyboardBand } from './keyboardBand';
 import {
   markerGroups,
@@ -32,6 +34,7 @@ import {
   type XLogOutage,
 } from './overlayMarks';
 import type { BenchmarkOptions, FrameSample } from './perf';
+import { isCountField, type YField } from './perspective';
 import {
   PLOT_MARGIN,
   POINT_LAYER_MAX_DPR,
@@ -77,6 +80,11 @@ export interface XLogCanvasProps {
   readonly to: number;
   readonly colorBy?: ColorBy;
   readonly yScale?: YScaleType;
+  /**
+   * The y perspective (ADR-0011 C-331 (1)); default the response time. The point colour stays the
+   * response time status; the threshold line is drawn for the response time only.
+   */
+  readonly yField?: YField;
   /** Fixed y maximum (ms); null or undefined = automatic (p99.9 × 1.2). */
   readonly yMax?: number | null;
   /** Latency threshold line (ms, app default 1,000); null hides it. */
@@ -128,6 +136,10 @@ export interface XLogCanvasProps {
    * softwareCanvas: remount to change it.
    */
   readonly keyboardSelection?: boolean;
+  /** A drag selects a region (default) or zooms the time range (C-331 (4), onZoom). */
+  readonly dragMode?: DragMode;
+  /** The dragged (or keyboard band's) time range in zoom mode. */
+  readonly onZoom?: (band: TimeBand) => void;
   readonly onSelect?: (selection: EngineSelection) => void;
   readonly onPointClick?: (index: number) => void;
   readonly onFrame?: (sample: FrameSample) => void;
@@ -139,6 +151,10 @@ const NO_MARKERS: readonly XLogMarker[] = [];
 
 interface HoverState {
   readonly point: XLogPoint;
+  /** The point's value in the perspective (the response time for `elapsed`). */
+  readonly yValue: number;
+  /** Application index of the point (merged buffer). */
+  readonly source: number;
   readonly x: number;
   readonly y: number;
   /** Container padding box at hover time; the tooltip is placed inside it. */
@@ -163,6 +179,7 @@ export function XLogCanvas({
   to,
   colorBy = 'status',
   yScale = 'linear',
+  yField = 'elapsed',
   yMax = null,
   threshold = 1000,
   sampling = null,
@@ -179,6 +196,8 @@ export function XLogCanvas({
   markers = NO_MARKERS,
   emphasizedMarkerId = null,
   keyboardSelection = false,
+  dragMode = 'select',
+  onZoom,
   onSelect,
   onPointClick,
   onFrame,
@@ -194,6 +213,8 @@ export function XLogCanvas({
   const [hover, setHover] = useState<HoverState | null>(null);
   const [plot, setPlot] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const [band, setBand] = useState<TimeBand | null>(null);
+  // Points of the range without a value in the perspective (not drawn, C-331 (1)).
+  const [notMeasured, setNotMeasured] = useState(0);
   const instructionsId = useId();
   const onLayout = useCallback((layout: { plotWidth: number; plotHeight: number }) => {
     setPlot((current) =>
@@ -236,8 +257,10 @@ export function XLogCanvas({
       from,
       to,
       yType: yScale,
+      yField,
       yMax,
-      threshold,
+      // The latency threshold is a response time: other perspectives have no such line.
+      threshold: yField === 'elapsed' ? threshold : null,
       selection,
       drawMode,
       incremental,
@@ -247,6 +270,10 @@ export function XLogCanvas({
       formatTime: format.axisTime,
       formatDuration: format.duration,
       formatThreshold: (ms) => format.duration(ms),
+      formatCount: format.count,
+      dragMode,
+      onZoom,
+      onNotMeasured: setNotMeasured,
       outages,
       markers,
       emphasizedMarkerId,
@@ -262,6 +289,8 @@ export function XLogCanvas({
         }
         setHover({
           point: buffer.point(next.index),
+          yValue: buffer.column(yField)[next.index] ?? 0,
+          source: buffer.source[next.index] ?? 0,
           x: next.x,
           y: next.y,
           containerWidth: containerRef.current?.clientWidth ?? 0,
@@ -275,6 +304,7 @@ export function XLogCanvas({
       from,
       to,
       yScale,
+      yField,
       yMax,
       threshold,
       selection,
@@ -289,6 +319,8 @@ export function XLogCanvas({
       emphasizedMarkerId,
       keyboardSelection,
       band,
+      dragMode,
+      onZoom,
       onSelect,
       onPointClick,
       onFrame,
@@ -370,7 +402,11 @@ export function XLogCanvas({
     setBand((current) => nextKeyboardBand(current, action, from, to));
   };
 
-  const plotLabel = t('xlog:canvas.label', { count: buffer.size });
+  const measure = t(`xlog:perspective.${yField}`);
+  const plotLabel =
+    yField === 'elapsed'
+      ? t('xlog:canvas.label', { count: buffer.size })
+      : t('xlog:canvas.labelBy', { count: buffer.size, measure });
 
   const fill = height === 'fill';
   const frameClass = fill ? 'xlog-canvas-frame xlog-canvas-frame--fill' : 'xlog-canvas-frame';
@@ -385,6 +421,8 @@ export function XLogCanvas({
         ref={containerRef}
         className={canvasClass}
         data-testid="xlog-canvas"
+        data-drag-mode={dragMode}
+        data-y-field={yField}
         style={fill ? undefined : { height }}
       >
         {keyboardSelection ? (
@@ -460,9 +498,28 @@ export function XLogCanvas({
             {t('xlog:canvas.sampling', { shown: indicator.shown, total: indicator.total })}
           </div>
         )}
+        {notMeasured > 0 && yField !== 'elapsed' ? (
+          <div
+            className="xlog-canvas__not-measured"
+            role="note"
+            data-testid="xlog-not-measured"
+            data-count={notMeasured}
+            style={{ right: PLOT_MARGIN.right + 8, top: PLOT_MARGIN.top + 4 }}
+          >
+            {t('xlog:canvas.notMeasured', { count: notMeasured, measure })}
+          </div>
+        ) : null}
         {hover !== null && (
           <XLogTooltip
             point={hover.point}
+            perspective={
+              yField === 'elapsed'
+                ? null
+                : { label: measure, count: isCountField(yField), value: hover.yValue }
+            }
+            source={
+              dictionary.sources === undefined ? null : (dictionary.sources[hover.source] ?? null)
+            }
             dictionary={dictionary}
             x={hover.x}
             y={hover.y}

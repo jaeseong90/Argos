@@ -3,7 +3,8 @@
 // Configuration changes `/admin/config` (docs/15 §9.10, 05 §2.11-5 and §2.11-6, F-S29, T-ACPT-18,
 // WO-39): choose an application (URL `app=`), see its current configuration and drift, change
 // the keys every instance allows remotely with a reason, preview the diff, apply, follow the
-// per-instance results (URL `change=`), the history and the revert; and the kill switch. For
+// per-instance results (URL `change=`), the history and the revert; and the kill switch. Below,
+// whatever application is chosen, the menu visibility of every user (ADR-0011 C-332 (1)). For
 // administrators (`config.push`); the server enforces the role on every call (docs/16 §7.10).
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
@@ -25,6 +26,7 @@ import { ChangeHistory } from './ChangeHistory';
 import { ChangeResults } from './ChangeResults';
 import { ConfigEditor } from './ConfigEditor';
 import { KillSwitchSection } from './KillSwitchSection';
+import { MenuVisibilityCard } from './MenuVisibilityCard';
 import { instanceNames } from './model';
 
 import '../common/admin.css';
@@ -161,6 +163,7 @@ export function AdminConfigPage() {
           <ChangeHistory appId={appId} selected={state.change} onOpen={openChange} />
         </>
       )}
+      <MenuVisibilityCard />
     </section>
   );
 }

@@ -2,9 +2,14 @@
 package io.argos.server.realtime;
 
 import io.argos.server.api.query.QueryLimits;
+import io.argos.server.api.xlog.XlogFields;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -21,7 +26,11 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@code xlog}: {@code app} (required), {@code env}, {@code kind} ({@code HTTP} by default,
  *       {@code BATCH}, {@code MESSAGE}, {@code ALL}), {@code service[]} (unsigned 64-bit keys as
- *       decimal strings or numbers), {@code instance[]};
+ *       decimal strings or numbers), {@code instance[]}, {@code fields} (ADR-0011 C-331 (2): an
+ *       array of the Y-axis column names of {@link XlogFields}, or one comma-separated string; an
+ *       unknown name is {@code invalid_params} {@code fields/unsupported_value});
+ *   <li>{@code pulse} (ADR-0011 C-329 (4)): {@code apps} (required, 1 to {@value #MAX_PULSE_APPS}
+ *       application ids);
  *   <li>{@code counter}: {@code app} (required), {@code env}, {@code kind};
  *   <li>{@code active}: {@code app} (required), {@code env}, {@code kind}, {@code instance[]};
  *   <li>{@code overview}: {@code env}, {@code kind};
@@ -40,18 +49,36 @@ public sealed interface TopicRequest {
   /** Longest opaque id of the {@code admin} topic. */
   int MAX_ID_LENGTH = 64;
 
+  /** Most applications of one {@code pulse} subscription (ADR-0011 C-329 (4)). */
+  int MAX_PULSE_APPS = 12;
+
   /** The topic. */
   Topic topic();
 
-  /** {@code xlog}. */
+  /** {@code xlog}; {@code fields} are the extra Y-axis columns of the pushes, in column order. */
   record Xlog(
-      int app, String env, QueryLimits.TxKind kind, Set<Long> services, Set<Integer> instances)
+      int app,
+      String env,
+      QueryLimits.TxKind kind,
+      Set<Long> services,
+      Set<Integer> instances,
+      Set<XlogFields> fields)
       implements TopicRequest {
     /** Copies. */
     public Xlog {
       Objects.requireNonNull(kind, "kind");
       services = Set.copyOf(services);
       instances = Set.copyOf(instances);
+      fields =
+          fields.isEmpty()
+              ? Collections.unmodifiableSet(EnumSet.noneOf(XlogFields.class))
+              : Collections.unmodifiableSet(EnumSet.copyOf(fields));
+    }
+
+    /** A subscription without extra columns. */
+    public Xlog(
+        int app, String env, QueryLimits.TxKind kind, Set<Long> services, Set<Integer> instances) {
+      this(app, env, kind, services, instances, Set.of());
     }
 
     @Override
@@ -105,6 +132,19 @@ public sealed interface TopicRequest {
     }
   }
 
+  /** {@code pulse}: the applications, in the order given (ADR-0011 C-329 (4)). */
+  record Pulse(List<Integer> apps) implements TopicRequest {
+    /** Copies. */
+    public Pulse {
+      apps = List.copyOf(apps);
+    }
+
+    @Override
+    public Topic topic() {
+      return Topic.PULSE;
+    }
+  }
+
   /** {@code admin} (no data before WO-26). */
   record Admin(String changeId, String commandId) implements TopicRequest {
     @Override
@@ -122,6 +162,7 @@ public sealed interface TopicRequest {
       case Alert a -> a.app() == null ? 0 : a.app();
       case Overview o -> 0;
       case Admin a -> 0;
+      case Pulse p -> 0;
     };
   }
 
@@ -148,12 +189,18 @@ public sealed interface TopicRequest {
         switch (topic) {
           case XLOG ->
               new Xlog(
-                  p.app(), p.env(), p.kind(), p.unsignedKeys("service"), p.instances("instance"));
+                  p.app(),
+                  p.env(),
+                  p.kind(),
+                  p.unsignedKeys("service"),
+                  p.instances("instance"),
+                  p.fields("fields"));
           case COUNTER -> new Counter(p.app(), p.env(), p.kind());
           case ACTIVE -> new Active(p.app(), p.env(), p.kind(), p.instances("instance"));
           case OVERVIEW -> new Overview(p.env(), p.kind());
           case ALERT -> new Alert(p.env(), p.optionalApp());
           case ADMIN -> new Admin(p.id("change_id"), p.id("command_id"));
+          case PULSE -> new Pulse(p.pulseApps("apps"));
         };
     p.rejectUnknown();
     return request;
@@ -266,6 +313,65 @@ public sealed interface TopicRequest {
         out.add(n.intValue());
       }
       return out;
+    }
+
+    /** The Y-axis columns of {@code key}: an array of names or one comma-separated string. */
+    Set<XlogFields> fields(String key) {
+      Object v = get(key);
+      Set<XlogFields> out = EnumSet.noneOf(XlogFields.class);
+      if (v == null) {
+        return out;
+      }
+      List<String> names = new ArrayList<>();
+      if (v instanceof String s) {
+        names.addAll(Arrays.asList(s.split(",", -1)));
+      } else if (v instanceof Collection<?> c) {
+        if (c.size() > XlogFields.values().length) {
+          throw new InvalidTopicParams(key, "too_many_values");
+        }
+        for (Object o : c) {
+          if (!(o instanceof String s)) {
+            throw new InvalidTopicParams(key, "invalid_value");
+          }
+          names.add(s);
+        }
+      } else {
+        throw new InvalidTopicParams(key, "invalid_value");
+      }
+      for (String n : names) {
+        if (n.isBlank()) {
+          continue;
+        }
+        out.add(
+            XlogFields.of(n).orElseThrow(() -> new InvalidTopicParams(key, "unsupported_value")));
+      }
+      return out;
+    }
+
+    /** The applications of a {@code pulse} subscription: 1 to 12 distinct positive ids. */
+    List<Integer> pulseApps(String key) {
+      Object v = get(key);
+      if (v == null) {
+        throw new InvalidTopicParams(key, "required");
+      }
+      if (!(v instanceof Collection<?> c)) {
+        throw new InvalidTopicParams(key, "invalid_value");
+      }
+      if (c.isEmpty()) {
+        throw new InvalidTopicParams(key, "required");
+      }
+      if (c.size() > MAX_PULSE_APPS) {
+        throw new InvalidTopicParams(key, "too_many_values");
+      }
+      Set<Integer> out = new LinkedHashSet<>();
+      for (Object o : c) {
+        Long n = integral(o);
+        if (n == null || n <= 0 || n > Integer.MAX_VALUE) {
+          throw new InvalidTopicParams(key, "invalid_value");
+        }
+        out.add(n.intValue());
+      }
+      return List.copyOf(out);
     }
 
     private Collection<?> array(String key) {

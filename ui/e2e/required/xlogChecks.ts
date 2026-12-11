@@ -94,12 +94,13 @@ const xlogAxesStatusThreshold: XLogCheck = async (ctx) => {
   const ms = meta.slow_threshold_ms ?? 0;
   const number = new Intl.NumberFormat('en').format(ms >= 10_000 ? ms / 1000 : ms);
   await expect(threshold).toContainText(number);
-  // Linear <-> log is URL state (y=log), the default is not written.
+  // Linear <-> log is URL state (scale=log; `y` is the y perspective since ADR-0011 C-331), the
+  // default is not written.
   await page.getByTestId('xlog-yscale-log').click();
-  await expectUrl(page, (s) => s.params.get('y') === 'log', 'y=log after the log button');
+  await expectUrl(page, (s) => s.params.get('scale') === 'log', 'scale=log after the log button');
   await expect(page.getByTestId('xlog-yscale-log')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('xlog-yscale-linear').click();
-  await expectUrl(page, (s) => !s.params.has('y'), 'y removed for the linear default');
+  await expectUrl(page, (s) => !s.params.has('scale'), 'scale removed for the linear default');
   await expect(page.getByTestId('xlog-yscale-linear')).toHaveAttribute('aria-checked', 'true');
   // Every point of the window is drawn (not sampled).
   await expect(page.getByTestId('xlog-page')).toHaveAttribute(

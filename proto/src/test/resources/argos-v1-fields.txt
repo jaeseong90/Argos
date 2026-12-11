@@ -503,6 +503,8 @@ argos.v1.ActiveTransactionSnapshot.snapshot_ts_ms = 2, int64, singular
 argos.v1.ActiveTransactionSnapshot.total_active = 3, uint32, singular
 argos.v1.ActiveTransactionSnapshot.items = 4, message argos.v1.ActiveTransaction, repeated
 argos.v1.ActiveTransactionSnapshot.truncated = 5, bool, singular
+argos.v1.ActiveTransactionSnapshot.summary_only = 6, bool, singular
+argos.v1.ActiveTransactionSnapshot.elapsed_ms = 7, uint32, repeated
 message argos.v1.ActiveTransaction
 argos.v1.ActiveTransaction.tx_id = 1, uint64, singular
 argos.v1.ActiveTransaction.service_id = 2, uint64, singular

@@ -164,6 +164,12 @@ export interface LiveControllerOptions {
   readonly onData?: (size: number) => void;
   /** Error and response time filters applied to the pushed batches (the topic has none). */
   readonly pointFilter?: LivePointFilter;
+  /**
+   * One application of a merged multi-application buffer (the live console's XLog, ADR-0011
+   * C-329 (2)): the buffer and the dictionary are shared by several controllers, so the initial
+   * load neither clears the buffer nor starts a new dictionary, and every point gets `source`.
+   */
+  readonly shared?: { readonly dictionary: LocalDictionary; readonly source: number };
   readonly now?: () => number;
 }
 
@@ -377,13 +383,17 @@ export class XLogLiveController {
   }
 
   private applyInitial(points: XLogPoints, range: LiveWindow): void {
-    const dictionary = new LocalDictionary();
+    const shared = this.options.shared;
+    const dictionary = shared?.dictionary ?? new LocalDictionary();
     dictionary.nameServices(points.data.dictionary.service);
     dictionary.nameInstances(points.data.dictionary.instance);
-    this.options.buffer.clear();
+    if (shared === undefined) {
+      this.options.buffer.clear();
+    }
     this.seen.clear();
     const stats = appendPointColumns(this.options.buffer, dictionary, points.data, {
       accept: (txId) => this.seen.add(txId),
+      source: shared?.source,
     });
     this.stats.appended += stats.appended;
     this.stats.duplicates += stats.skipped;
@@ -421,6 +431,7 @@ export class XLogLiveController {
     let filtered = 0;
     let duplicates = 0;
     const stats = appendPointColumns(this.options.buffer, dictionary, columns, {
+      source: this.options.shared?.source,
       accept: (txId, ts, row) => {
         if (!(ts >= lateBefore)) {
           late += 1;
@@ -537,6 +548,7 @@ export class XLogLiveController {
     dictionary.nameInstances(points.data.dictionary.instance);
     const stats = appendPointColumns(this.options.buffer, dictionary, points.data, {
       accept: (txId) => this.seen.add(txId),
+      source: this.options.shared?.source,
     });
     this.stats.appended += stats.appended;
     this.stats.duplicates += stats.skipped;

@@ -15,6 +15,7 @@ import type { XlogPointFilters } from '../../../api/transactionSearch';
 import type { TopicParams } from '../../../realtime/frames';
 import { usePollingFallback, useTopic } from '../../../realtime/hooks';
 import type { Kind } from '../../../state/urlState';
+import { isYField, type YField } from '../../../xlog/perspective';
 import type { XLogBuffer } from '../../../xlog/XLogBuffer';
 import { LocalDictionary } from '../data/dictionary';
 import { fetchXLogPoints } from '../data/xlogApi';
@@ -63,6 +64,11 @@ export interface UseXLogLiveOptions {
   readonly kind: Kind;
   readonly filters: XlogPointFilters;
   readonly buffer: XLogBuffer;
+  /**
+   * The y perspective (ADR-0011 C-331 (1)): its extra column is asked for on the topic and in the
+   * REST loads (`fields`); a change starts a new session.
+   */
+  readonly yField?: YField;
   /** Changing it starts a new session (retry after an error). */
   readonly attempt?: number;
 }
@@ -89,6 +95,7 @@ interface TopicKeyParams {
   readonly kind: Kind;
   readonly service: string[];
   readonly instance: number[];
+  readonly fields?: string[];
 }
 
 /** A session: the topic's parameters and the filters applied to its batches on the client. */
@@ -125,6 +132,7 @@ export function useXLogLive({
   kind,
   filters,
   buffer,
+  yField = 'elapsed',
   attempt = 0,
 }: UseXLogLiveOptions): XLogLiveState {
   const [session, setSession] = useState<SessionState | null>(null);
@@ -132,7 +140,9 @@ export function useXLogLive({
   const active = enabled && !filters.empty;
   // The subscription follows the topic's parameters only; a session (REST loads, client filters)
   // also follows the error and response time filters.
-  const topicKey = active ? JSON.stringify(xlogTopicParams(appId, env, kind, filters)) : null;
+  const topicKey = active
+    ? JSON.stringify(xlogTopicParams(appId, env, kind, filters, yField))
+    : null;
   const sessionKey =
     topicKey === null
       ? null
@@ -150,6 +160,8 @@ export function useXLogLive({
       return undefined;
     }
     const params = JSON.parse(sessionKey) as SessionParams;
+    const field = params.topic.fields?.[0];
+    const sessionField: YField = isYField(field) ? field : 'elapsed';
     const update = (patch: Partial<Omit<SessionState, 'key'>>): void => {
       setSession((current) => {
         const base: SessionState =
@@ -176,7 +188,7 @@ export function useXLogLive({
       fetchPoints: (range, signal) =>
         fetchXLogPoints(
           params.topic.app,
-          xlogRequest(range, params.topic.kind, filtersOf(params)),
+          xlogRequest(range, params.topic.kind, filtersOf(params), sessionField),
           signal,
         ),
       onWindow: (window) => {

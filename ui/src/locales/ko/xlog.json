@@ -32,7 +32,20 @@
     "resumeWindow": "재개",
     "selectVisible": "보이는 범위 선택",
     "thresholdUnknown": "지연 기준 —",
-    "itemLabel": "{{group}}: {{item}}"
+    "itemLabel": "{{group}}: {{item}}",
+    "perspective": {
+      "label": "Y값"
+    },
+    "drag": {
+      "label": "드래그",
+      "aria": "드래그 동작",
+      "select": "선택",
+      "zoom": "확대"
+    },
+    "zoom": {
+      "back": "뒤로",
+      "reset_other": "처음으로({{count}}단계)"
+    }
   },
   "page": {
     "title": "$t(common:term.xlog)",
@@ -59,7 +72,10 @@
     "paused": "일시정지: 데이터는 계속 받습니다",
     "window": "5분 창",
     "fillError": "공백 구간의 데이터를 불러오지 못했습니다. 다시 재개하면 다시 시도합니다.",
-    "polling": "실시간 갱신이 없어 {{seconds, number}}초마다 서버에서 점을 불러옵니다."
+    "polling": "실시간 갱신이 없어 {{seconds, number}}초마다 서버에서 점을 불러옵니다.",
+    "appFallback": "애플리케이션 {{id}}",
+    "noApps": "트랜잭션을 볼 애플리케이션을 고르세요.",
+    "someFailed_other": "애플리케이션 {{total}}개 중 {{count}}개를 불러오지 못했습니다."
   },
   "a11y": {
     "selected_other": "{{count, number}}개 점 선택됨",
@@ -99,7 +115,9 @@
   },
   "canvas": {
     "label_other": "$t(common:term.xlog): 트랜잭션 {{count, number}}건의 시간별 응답시간",
-    "sampling": "표시 {{shown, number}} / 전체 {{total, number}}"
+    "sampling": "표시 {{shown, number}} / 전체 {{total, number}}",
+    "labelBy_other": "$t(common:term.xlog): 트랜잭션 {{count, number}}건의 시간별 {{measure}}",
+    "notMeasured_other": "{{measure}} 값이 없는 점 {{count, number}}개는 그리지 않음"
   },
   "status": {
     "normal": "정상",
@@ -116,7 +134,9 @@
     "status": "상태",
     "instance": "인스턴스",
     "http": "HTTP 상태",
-    "errorClass": "에러 클래스"
+    "errorClass": "에러 클래스",
+    "app": "애플리케이션",
+    "notMeasured": "측정 안 됨"
   },
   "unit": {
     "ms": "{{value, number(maximumFractionDigits: 1)}}ms",
@@ -240,5 +260,57 @@
   "value": {
     "unknown": "알 수 없음(#{{id}})",
     "none": "—"
+  },
+  "perspective": {
+    "elapsed": "응답시간",
+    "sql_time_ms": "SQL 시간",
+    "ext_time_ms": "외부 호출 시간",
+    "cpu_time_ms": "CPU 시간",
+    "dbc_wait_ms": "커넥션 대기",
+    "sql_count": "SQL 수",
+    "ext_count": "외부 호출 수"
+  },
+  "groups": {
+    "tabsLabel": "선택 분석",
+    "tab": {
+      "transactions": "트랜잭션",
+      "service": "서비스",
+      "instance": "인스턴스",
+      "user": "사용자",
+      "ip": "IP",
+      "trace": "트레이스",
+      "error": "에러"
+    },
+    "title": "{{group}}별로 묶은 선택",
+    "caption": "선택한 트랜잭션을 {{group}}별로 묶음, 많은 순",
+    "idle": "차트를 드래그하면 선택한 트랜잭션을 묶어 봅니다.",
+    "notCollected": {
+      "title": "수집 안 함",
+      "user": "이 앱의 인스턴스는 사용자 ID를 저장하지 않습니다(개인정보 모드 마스킹 또는 끔). 그래서 사용자로 묶을 수 없습니다.",
+      "ip": "이 앱의 인스턴스는 클라이언트 IP 전체를 저장하지 않습니다(개인정보 모드 마스킹 또는 끔). 그래서 IP로 묶을 수 없습니다."
+    },
+    "empty": {
+      "title": "선택에 트랜잭션이 없음",
+      "description": "선택을 넓히거나 필터를 지우세요."
+    },
+    "truncated": "묶음 {{total, number}}개 중 큰 {{shown, number}}개 표시",
+    "column": {
+      "key": {
+        "service": "서비스",
+        "instance": "인스턴스",
+        "user": "사용자",
+        "ip": "IP 주소",
+        "trace": "트레이스",
+        "error": "에러 클래스"
+      },
+      "count": "건수",
+      "errors": "에러",
+      "avg": "평균",
+      "max": "최대",
+      "sum": "합계"
+    },
+    "filterBy": "이 트랜잭션을 목록에서 보기",
+    "valueOf": "평균·최대·합계: {{measure}}",
+    "unapplied": "묶음에 적용되지 않은 필터:"
   }
 }

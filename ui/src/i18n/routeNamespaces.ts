@@ -14,6 +14,9 @@ import type { LazyNamespace } from './resources';
  * its module graph uses. Routes not listed use bundled namespaces only.
  */
 export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>> = {
+  // The live console (ADR-0011 C-329): its own texts, the overview's firing panel and recent
+  // events, the active bands, list and row actions (stack and dump commands), and the XLog panel.
+  live: ['live', 'overview', 'active', 'commands', 'xlog'],
   overview: ['overview'],
   // User-defined dashboards (ADR-0010 C-266): the list, and a dashboard whose XLog and active
   // widgets draw with the XLog canvas and the active bars (their texts are in xlog and active).

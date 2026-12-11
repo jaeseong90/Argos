@@ -313,7 +313,14 @@ public final class RecordDecoder {
               error,
               httpStatus,
               errorGroupId,
-              jdbcIssues));
+              jdbcIssues,
+              new XlogPoint.Depth(
+                  u16(Integer.toUnsignedLong(r.getSqlCount())),
+                  r.getSqlTimeMs(),
+                  u16(Integer.toUnsignedLong(r.getExtCount())),
+                  r.getExtTimeMs(),
+                  cpuTimeMs(r),
+                  r.getDbcWaitMs())));
     }
   }
 

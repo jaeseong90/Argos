@@ -121,7 +121,8 @@ final class ActiveGauge implements AutoCloseable {
 
   /** Queues the gauge sample of {@code snapshot}; never blocks. */
   void record(SessionContext session, ActiveTransactionSnapshot snapshot) {
-    if (closed) {
+    if (closed || snapshot.getSummaryOnly()) {
+      // A 1-second summary (ADR-0011 C-329 (5)) is never stored.
       return;
     }
     MetricBatch batch;

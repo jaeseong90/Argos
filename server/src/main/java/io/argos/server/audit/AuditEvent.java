@@ -422,6 +422,11 @@ public enum AuditEvent {
   SERVER_STARTED,
   /** A PostgreSQL or ClickHouse schema version was applied (store, version). */
   MIGRATION_APPLIED,
+  /**
+   * The menu display setting changed ({@code PUT /admin/ui/menu}, ADR-0011 C-332 (1), SEC-139):
+   * hidden areas and screens before and after. Hiding is display only, never a permission.
+   */
+  UI_MENU_CHANGED,
 
   // Operations (argos-admin and the nightly jobs; ADR-0010 C-220 (3))
   /** Rollup partitions were rebuilt ({@code argos-admin rollup rebuild}): date, tables, digests. */

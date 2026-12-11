@@ -114,6 +114,14 @@ public final class FakeCollector implements AutoCloseable {
   /** |offset| at or above which {@code HeartbeatAck.state} is {@code WARN} (12 §4.2, F-S28). */
   static final long CLOCK_WARN_MS = 1_000;
 
+  /**
+   * {@code ServerHello.features} of an accepted hello unless a test chooses others ({@link
+   * Builder#features}, {@link #features(List)}): {@code jdbc_issue_step} (ADR-0011 C-310). Without
+   * {@code active_summary} (C-329 (5)) the agent sends no 1-second active summaries, so the suites
+   * written before it see the active snapshots they always saw.
+   */
+  public static final List<String> DEFAULT_FEATURES = List.of("jdbc_issue_step");
+
   private final CollectorProtocol protocol;
   private final Path tlsDirectory;
   private final FaultInjector faults = new FaultInjector(this);
@@ -121,6 +129,7 @@ public final class FakeCollector implements AutoCloseable {
   private final int flowControlWindow;
   private final int heartbeatIntervalS;
   private volatile Map<String, String> helloConfig;
+  private volatile List<String> features;
   private final ByteString userIdSalt;
   private final boolean retainBatches;
   private final boolean ignoreCheckOnly;
@@ -195,6 +204,7 @@ public final class FakeCollector implements AutoCloseable {
     this.port = builder.port;
     this.heartbeatIntervalS = builder.heartbeatIntervalS;
     this.helloConfig = Map.copyOf(builder.config);
+    this.features = List.copyOf(builder.features);
     this.userIdSalt = ByteString.copyFrom(builder.userIdSalt);
     this.retainBatches = builder.retainBatches;
     this.ignoreCheckOnly = builder.ignoreCheckOnly;
@@ -227,6 +237,7 @@ public final class FakeCollector implements AutoCloseable {
     private int flowControlWindow;
     private int heartbeatIntervalS = DEFAULT_HEARTBEAT_INTERVAL_S;
     private Map<String, String> config = Map.of();
+    private List<String> features = DEFAULT_FEATURES;
     private byte[] userIdSalt = new byte[0];
     private boolean retainBatches = true;
     private boolean ignoreCheckOnly;
@@ -309,6 +320,15 @@ public final class FakeCollector implements AutoCloseable {
     /** {@code ServerHello.config} of every accepted hello. */
     public Builder config(Map<String, String> values) {
       this.config = Map.copyOf(values);
+      return this;
+    }
+
+    /**
+     * {@code ServerHello.features} of every accepted hello (default {@link #DEFAULT_FEATURES}; add
+     * {@code active_summary} for the 1-second active summaries of ADR-0011 C-329 (5)).
+     */
+    public Builder features(List<String> names) {
+      this.features = List.copyOf(names);
       return this;
     }
 
@@ -925,6 +945,21 @@ public final class FakeCollector implements AutoCloseable {
   }
 
   /**
+   * Replaces {@code ServerHello.features} for every later accepted hello (initially {@link
+   * Builder#features}); the open session keeps what its hello carried, so end it as for {@link
+   * #helloConfig(Map)} to make a running agent read the new names (ADR-0011 C-310, C-329 (5)).
+   */
+  public FakeCollector features(List<String> names) {
+    this.features = List.copyOf(names);
+    return this;
+  }
+
+  /** The {@code ServerHello.features} the next accepted hello carries. */
+  public List<String> features() {
+    return features;
+  }
+
+  /**
    * Sends {@code DictionaryRequest} for these hashes of {@code kind} ({@code SQL_TEXT}, ...) to the
    * only open session (11 §7 step 3); the agent's answer lands in {@link #dictionary()}.
    */
@@ -1302,7 +1337,8 @@ public final class FakeCollector implements AutoCloseable {
                             now(),
                             heartbeatIntervalS,
                             Map.of(),
-                            ByteString.EMPTY));
+                            ByteString.EMPTY,
+                            List.of()));
                     Status.Code code = rejected.rejection().code();
                     c.close(
                         code == Status.Code.OK
@@ -1332,7 +1368,8 @@ public final class FakeCollector implements AutoCloseable {
                             now(),
                             heartbeatIntervalS,
                             Map.of(),
-                            ByteString.EMPTY));
+                            ByteString.EMPTY,
+                            List.of()));
                     c.close(Status.OK, Map.of());
                   }));
       return;
@@ -1398,7 +1435,8 @@ public final class FakeCollector implements AutoCloseable {
                           serverTime,
                           heartbeatIntervalS,
                           helloConfig,
-                          salt)));
+                          salt,
+                          features)));
         });
   }
 

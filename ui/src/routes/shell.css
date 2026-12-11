@@ -558,6 +558,35 @@
   display: none;
 }
 
+/* "Beta" after a screen's name (ADR-0011 C-332 (2)): a quiet outlined tag, not a status colour.
+   The icon rail hides it like the label (still read; the item's tooltip says it too). */
+.side-menu__beta {
+  flex: none;
+  margin-left: auto;
+  padding: 0 5px;
+  border: 1px solid var(--color-ink-border);
+  border-radius: 9px;
+  color: var(--color-ink-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.side-menu__beta + .side-menu__badge {
+  margin-left: var(--space-1);
+}
+
+.side-menu[data-collapsed='true'] .side-menu__beta {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
 /* The administration heading folds its group. */
 .side-menu__fold {
   display: flex;
@@ -955,4 +984,17 @@
 .not-found__actions a.control-button--primary,
 .not-found__actions a.control-button--primary:hover {
   color: var(--color-on-primary);
+}
+
+/* A screen hidden from the menu by an administrator (ADR-0011 C-332 (1)): one muted line above it;
+   not on a kiosk or wall display. */
+.route-hidden-note {
+  margin: 0 0 var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+}
+
+.argos-kiosk .route-hidden-note,
+.argos-tv .route-hidden-note {
+  display: none;
 }

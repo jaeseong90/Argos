@@ -38,6 +38,7 @@ import {
   type Selection,
   type TimeRange,
 } from '../state/urlState';
+import { apiYName, isYField } from '../xlog/perspective';
 
 import { api, unwrap, type Enveloped, type EnvelopeOf } from './client';
 import type { SaveFileEnvironment } from './exportCsv';
@@ -64,6 +65,18 @@ export interface XLogSearchQuery {
   readonly filters: readonly Filter[];
   readonly sort?: string | undefined;
   readonly sel?: Selection | undefined;
+  /**
+   * The XLog y perspective of the selection (ADR-0011 C-331 (1), URL `y`): the `sel` y bounds are
+   * in its unit. The response time (`elapsed`, the default) maps to min_ms/max_ms; another
+   * perspective's bounds go as `y`, `y_min` and `y_max` (C-331 (6)), and the f= response time
+   * filters stay min_ms/max_ms.
+   */
+  readonly y?: string | undefined;
+}
+
+/** True when the `sel` y bounds are response time bounds (no perspective or `elapsed`). */
+export function selectionBoundsAreElapsed(query: Pick<XLogSearchQuery, 'y'>): boolean {
+  return query.y === undefined || query.y === 'elapsed';
 }
 
 /** Why a URL filter is not part of a request. */
@@ -354,13 +367,29 @@ function intersectMax(a: number | undefined, b: number | undefined): number | un
 }
 
 /** The time bounds of a query: the selection if there is one, otherwise the resolved range. */
+/** The y range of a selection in a perspective other than the response time (C-331 (6)). */
+export interface YRange {
+  /** The API name of the column (`sql_time_ms`, `sql_count`, ...). */
+  readonly y: string;
+  readonly yMin: number;
+  readonly yMax: number;
+}
+
 export function queryBounds(
-  query: Pick<XLogSearchQuery, 'time' | 'sel'>,
+  query: Pick<XLogSearchQuery, 'time' | 'sel' | 'y'>,
   options: ConversionOptions = {},
-): { from: number; to: number; minMs?: number; maxMs?: number } {
+): { from: number; to: number; minMs?: number; maxMs?: number; yRange?: YRange } {
   if (query.sel !== undefined) {
     // The selection is inclusive on both ends (docs/15 §7.3 t1 ≤ ts ≤ t2), the API's `to` is
     // exclusive: one millisecond more keeps points at the right edge (ts are whole ms).
+    if (!selectionBoundsAreElapsed(query) && isYField(query.y)) {
+      // Another y perspective (C-331 (6)): its bounds travel as y, y_min and y_max.
+      return {
+        from: query.sel.tsFrom,
+        to: query.sel.tsTo + 1,
+        yRange: { y: apiYName(query.y), yMin: query.sel.msMin, yMax: query.sel.msMax },
+      };
+    }
     return {
       from: query.sel.tsFrom,
       to: query.sel.tsTo + 1,
@@ -413,6 +442,11 @@ export function toTransactionSearchRequest(
   if (maxMs !== undefined) {
     filters.max_ms = maxMs;
   }
+  if (bounds.yRange !== undefined) {
+    filters.y = bounds.yRange.y;
+    filters.y_min = bounds.yRange.yMin;
+    filters.y_max = bounds.yRange.yMax;
+  }
   const body: TransactionSearchRequest = {
     from: formatInstant(bounds.from),
     to: formatInstant(bounds.to),
@@ -424,7 +458,10 @@ export function toTransactionSearchRequest(
   if (cursor !== undefined && cursor !== null && cursor !== '') {
     body.cursor = cursor;
   }
-  const empty = converted.empty || (minMs !== undefined && maxMs !== undefined && minMs > maxMs);
+  const empty =
+    converted.empty ||
+    (minMs !== undefined && maxMs !== undefined && minMs > maxMs) ||
+    (bounds.yRange !== undefined && bounds.yRange.yMin > bounds.yRange.yMax);
   return { appId, body, unapplied: converted.unapplied, empty };
 }
 
@@ -481,7 +518,15 @@ export function toXlogSummaryRequest(
   if (points.instance.length > 0) body.instance = points.instance;
   if (points.error !== undefined) body.error = points.error;
   if (points.jdbcIssue !== undefined) body.jdbc_issue = points.jdbcIssue;
-  const empty = points.empty || (minMs !== undefined && maxMs !== undefined && minMs > maxMs);
+  if (bounds.yRange !== undefined) {
+    body.y = bounds.yRange.y;
+    body.y_min = bounds.yRange.yMin;
+    body.y_max = bounds.yRange.yMax;
+  }
+  const empty =
+    points.empty ||
+    (minMs !== undefined && maxMs !== undefined && minMs > maxMs) ||
+    (bounds.yRange !== undefined && bounds.yRange.yMin > bounds.yRange.yMax);
   return { appId, body, unapplied: points.unapplied, empty };
 }
 

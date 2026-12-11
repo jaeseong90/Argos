@@ -42,6 +42,7 @@
 import { untrusted, type Untrusted } from '../api/untrusted';
 import { z } from '../app/zod';
 import { utf8ByteLength } from '../utils/utf8';
+import { Y_FIELDS } from '../xlog/perspective';
 
 /** Longest URL (path + query) the UI writes (docs/14 §6, §7.2). */
 export const URL_WRITE_LIMIT = 2048;
@@ -775,11 +776,42 @@ export const CommonQ = {
   alertSound: stringField('alert_sound', z.enum(['on', 'off'])),
 } as const satisfies UrlSchema;
 
+/** Group tabs of the XLog drag analysis (ADR-0011 C-331 (5)); `transactions` is the list. */
+export const XLOG_GROUP_TABS = [
+  'transactions',
+  'service',
+  'instance',
+  'user',
+  'ip',
+  'trace',
+  'error',
+] as const;
+export type XLogGroupTab = (typeof XLOG_GROUP_TABS)[number];
+
+/** The scale of an old XLog link's `y=lin|log` (before ADR-0011 C-331 gave `y` the perspective). */
+function legacyXLogScale(params: URLSearchParams): 'lin' | 'log' | undefined {
+  const values = params.getAll('y');
+  const value = values.length === 1 ? values[0] : undefined;
+  return value === 'lin' || value === 'log' ? value : undefined;
+}
+
 export const XLogQ = {
   ...CommonQ,
   sel: selectionField(),
   color: enumField('color', ['status', 'instance', 'service'], 'status'),
-  y: enumField('y', ['lin', 'log'], 'lin'),
+  /**
+   * The y perspective (ADR-0011 C-331 (1)): response time (default) or a stored measure. The `sel`
+   * y bounds are in its unit. An old link's `y=lin|log` reads as the response time and its scale.
+   */
+  y: withLegacy(enumField('y', Y_FIELDS, 'elapsed'), (p) =>
+    legacyXLogScale(p) === undefined ? undefined : 'elapsed',
+  ),
+  /** Linear or log y axis (was `y=lin|log` before C-331). */
+  scale: withLegacy(enumField('scale', ['lin', 'log'], 'lin'), (p) =>
+    p.has('scale') ? undefined : legacyXLogScale(p),
+  ),
+  /** The tab of the drag analysis (C-331 (5)): the transaction list or one grouping. */
+  group: enumField('group', XLOG_GROUP_TABS, 'transactions'),
 } as const satisfies UrlSchema;
 
 export const TxDetailQ = {

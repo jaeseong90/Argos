@@ -24,7 +24,12 @@ public enum Topic {
   /** Overview rows every 5 s (latest only). */
   OVERVIEW("overview", true),
   /** Administrative results (WO-26, ADMIN role). */
-  ADMIN("admin", false);
+  ADMIN("admin", false),
+  /**
+   * The live console's 1-second values of up to 12 applications (ADR-0011 C-329 (4)): every push is
+   * kept (not latest only); under backpressure the oldest pending ones are dropped.
+   */
+  PULSE("pulse", false);
 
   private final String wire;
   private final boolean latestOnly;

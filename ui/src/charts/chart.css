@@ -40,6 +40,11 @@
   font-size: var(--fs-sm);
 }
 
+/* A chart whose screen names the series once for the group (legend="none"). */
+.chart-legend[hidden] {
+  display: none;
+}
+
 /* The marker types of a group of charts, once (ChartMarkerLegend, audit X-02): muted, no top
    margin, so it sits in a card header or on the line above the charts. */
 .chart-legend--markers {

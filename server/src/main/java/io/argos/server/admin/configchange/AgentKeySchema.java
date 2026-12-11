@@ -128,6 +128,7 @@ public final class AgentKeySchema {
 
   private static final Pattern RANGE =
       Pattern.compile("(int|number|bytes) \\[(-?[0-9.]+), (-?[0-9.]+)]");
+  private static final Pattern ZERO_OR_RANGE = Pattern.compile("int 0 or \\[([0-9]+), ([0-9]+)]");
   private static final Pattern LIST = Pattern.compile("list \\(<= ([0-9]+) items\\)");
   private static final Pattern KEY_CHARS = Pattern.compile("[A-Za-z0-9._*-]{1,128}");
 
@@ -158,6 +159,8 @@ public final class AgentKeySchema {
     key("sampling.profile.slow-threshold-ms", "int [0, 86400000]", "Y");
     key("sampling.profile.slow-threshold-ms.services.*", "int [0, 86400000]", "Y");
     key("sampling.profile.normal-rate", "number [0.0, 1.0]", "Y");
+    // Normal-profile cap per instance (ADR-0011 C-330)
+    key("sampling.profile.normal-max-per-second", "int [0, 10000]", "Y");
     key("sampling.profile.max-steps", "int [1, 10000]", "Y");
     // Data capture
     key("capture.query-string", "enum: off, whitelist, full", "N");
@@ -218,6 +221,8 @@ public final class AgentKeySchema {
     key("stats.window-seconds", "int [1, 3600]", "N");
     key("stats.max-keys", "int [1, 5000]", "N");
     key("active.snapshot-interval-seconds", "int [1, 3600]", "Y");
+    // 1-second active summaries for the live console (ADR-0011 C-329 (5))
+    key("active.summary-interval-ms", "int 0 or [1000, 5000]", "Y");
     // Active detail (ADR-0011 C-319)
     key("active.detail-min-ms", "int [0, 60000]", "Y");
     // SQL
@@ -405,6 +410,12 @@ public final class AgentKeySchema {
     Matcher range = RANGE.matcher(typeText);
     if (range.matches()) {
       return number(range.group(1), range.group(2), range.group(3), v);
+    }
+    Matcher zeroOrRange = ZERO_OR_RANGE.matcher(typeText);
+    if (zeroOrRange.matches()) {
+      // 0 switches the feature off; any other value is in the range (the agent's KeySpec).
+      String zero = number("int", "0", "0", v);
+      return zero != null ? zero : number("int", zeroOrRange.group(1), zeroOrRange.group(2), v);
     }
     Matcher list = LIST.matcher(typeText);
     if (list.matches()) {

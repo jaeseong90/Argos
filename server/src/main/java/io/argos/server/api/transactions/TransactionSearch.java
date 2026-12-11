@@ -70,6 +70,9 @@ public final class TransactionSearch {
    * @param hasProfile whether profile steps were captured
    * @param traceId a trace (32 hex digits)
    * @param jdbcIssue JDBC resource issues: {@code true} or a kind name (ADR-0011 C-310)
+   * @param y the Y-axis column of an XLog drag (ADR-0011 C-331 (6), as {@code GET .../xlog/groups})
+   * @param yMin the column at least (default 0)
+   * @param yMax the column at most (default unbounded)
    */
   @Schema(name = "TransactionSearchFilters")
   public record Filters(
@@ -94,13 +97,28 @@ public final class TransactionSearch {
                   "JDBC resource issues (ADR-0011 C-310): true (any kind) or one of"
                       + " connection_not_closed, statement_not_closed, resultset_not_closed,"
                       + " commit_missing, fetch_excess, connection_held_long")
-          String jdbcIssue) {
+          String jdbcIssue,
+      @JsonProperty("y")
+          @Schema(
+              description =
+                  "The Y-axis column of an XLog drag (ADR-0011 C-331 (6)): elapsed_ms (default),"
+                      + " sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count or"
+                      + " ext_count; other values 400 y/unsupported_value")
+          String y,
+      @JsonProperty("y_min")
+          @Schema(
+              description =
+                  "The y column at least (default 0, so an unmeasured CPU time of -1 is left"
+                      + " out; negative 400 y_min/out_of_range)")
+          Long yMin,
+      @JsonProperty("y_max") @Schema(description = "The y column at most (default unbounded)")
+          Long yMax) {
 
     /** No filter. */
     public static Filters none() {
       return new Filters(
           null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-          null);
+          null, null, null, null);
     }
   }
 

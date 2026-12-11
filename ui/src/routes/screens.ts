@@ -8,6 +8,7 @@
 // Within an area the menu keeps the order of this table.
 import type { ComponentType } from 'react';
 
+import { LiveQ } from '../state/liveUrlState';
 import {
   AdminNetworkQ,
   networkDevicesRedirect,
@@ -77,6 +78,7 @@ import type { Area } from './areas';
 
 /** Keys of shell:screen.* (the screen's title). */
 export type ScreenLabel =
+  | 'live'
   | 'overview'
   | 'dashboard'
   | 'xlog'
@@ -205,10 +207,31 @@ export interface ScreenDef {
    * target path with its query for a URL that should go on, or null to open this screen.
    */
   readonly redirect?: (url: URL) => string | null;
+  /**
+   * The menu marks the screen "Beta" (ADR-0011 C-332 (2)): the infrastructure (network) screens and
+   * the SLO list and detail. The server may list more (`beta_screens` of GET /ui/menu); this flag
+   * shows the badge before that setting is read.
+   */
+  readonly beta?: boolean;
 }
 
 export const SCREENS: readonly ScreenDef[] = [
   // Global screens (GlobalLayout).
+  // The live console (docs/15 §9.24, ADR-0011 C-329): the first screen (`/` opens it) and the first
+  // item of the overview area. Always live (the `pulse` topic every second); no time range or kind.
+  {
+    id: 'live',
+    path: 'live',
+    scope: 'global',
+    label: 'live',
+    schema: LiveQ,
+    area: 'overview',
+    menu: true,
+    permission: 'view',
+    owner: 'C-329',
+    unusedControls: ['app', 'time', 'kind'],
+    load: () => import('../features/live').then((m) => m.LivePage),
+  },
   {
     id: 'overview',
     path: 'overview',
@@ -351,6 +374,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'slos',
     schema: SlosQ,
     area: 'alerts',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-285 (9)',
@@ -366,6 +390,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'slo',
     schema: CommonQ,
     area: 'alerts',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-285 (9)',
@@ -822,6 +847,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkOverview',
     schema: NetworkOverviewQ,
     area: 'infrastructure',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-327',
@@ -837,6 +863,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkDevices',
     schema: NetworkListQ,
     area: 'infrastructure',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-327',
@@ -850,6 +877,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkInterfaces',
     schema: NetworkInterfacesQ,
     area: 'infrastructure',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-327',
@@ -863,6 +891,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkDevice',
     schema: NetworkDeviceQ,
     area: 'infrastructure',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-307',
@@ -878,6 +907,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkInterface',
     schema: NetworkInterfaceQ,
     area: 'infrastructure',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-307',
@@ -892,6 +922,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkTraps',
     schema: NetworkTrapsQ,
     area: 'infrastructure',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-307',
@@ -908,6 +939,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkProfiles',
     schema: CommonQ,
     area: 'infrastructure',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-307',
@@ -924,6 +956,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkTopology',
     schema: TopologyQ,
     area: 'infrastructure',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-322',
@@ -937,6 +970,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkTopologyMap',
     schema: TopologyQ,
     area: 'infrastructure',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-322',
@@ -952,6 +986,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkEvents',
     schema: NetworkEventsQ,
     area: 'infrastructure',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-327',
@@ -966,6 +1001,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkFacility',
     schema: FacilityQ,
     area: 'infrastructure',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-322',
@@ -979,6 +1015,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkFacilityRoom',
     schema: FacilityRoomQ,
     area: 'infrastructure',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-322',
@@ -992,6 +1029,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkFacilityRack',
     schema: FacilityRackQ,
     area: 'infrastructure',
+    beta: true,
     menu: false,
     permission: 'view',
     owner: 'C-322',
@@ -1006,6 +1044,7 @@ export const SCREENS: readonly ScreenDef[] = [
     label: 'networkPerformance',
     schema: NetworkPerformanceQ,
     area: 'infrastructure',
+    beta: true,
     menu: true,
     permission: 'view',
     owner: 'C-327',
@@ -1277,13 +1316,17 @@ export function screenById(id: string): ScreenDef {
   return screen;
 }
 
-/** Screens with the kiosk layout (docs/15 §3.4: "전체 현황·대시보드·액티브에서 지원"). */
-const KIOSK_SCREEN_IDS: ReadonlySet<string> = new Set(['overview', 'dashboard', 'active']);
+/**
+ * Screens with the kiosk layout (docs/15 §3.4: "전체 현황·대시보드·액티브에서 지원", and the live
+ * console, ADR-0011 C-329 (3)).
+ */
+const KIOSK_SCREEN_IDS: ReadonlySet<string> = new Set(['live', 'overview', 'dashboard', 'active']);
 
 /**
  * True when `?kiosk=1` applies to the screen: the kiosk layout and the kiosk "session expired"
- * notice exist on the overview, the dashboard and active transactions only. Elsewhere the key is
- * ignored (it stays in the URL and is carried back to those screens) and the normal shell shows.
+ * notice exist on the live console, the overview, the dashboard and active transactions only.
+ * Elsewhere the key is ignored (it stays in the URL and is carried back to those screens) and the
+ * normal shell shows.
  */
 export function kioskApplies(kiosk: boolean, screen: ScreenDef | null): boolean {
   return kiosk && screen !== null && KIOSK_SCREEN_IDS.has(screen.id);

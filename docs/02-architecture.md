@@ -79,7 +79,7 @@
 | DSN-02-05 | Executor는 **허용목록**만 계측, 컨텍스트는 Runnable에 필드 주입(약참조 맵 폴백), 래핑 금지 | 인터페이스 전체 매칭 + 래핑 | `remove()`·`ScheduledFuture`·Netty 타입 검사 보존, 변환 대상 최소화 | F-A07, 원칙 1 |
 | DSN-02-06 | JDBC는 `java.sql` 인터페이스 서브타입 매칭 + 클래스 계층별 CallDepth로 최외곽만 기록. `getConnection` 대기·`commit/rollback`도 step | 드라이버별 계측 | 드라이버 무관, 래퍼 중첩 제거 | F-A03, D-24 |
 | DSN-02-07 | 풀·Tomcat 메트릭은 생성자·`start()` Advice로 인스턴스를 약참조 레지스트리에 등록하고 getter 호출. JMX는 보조 | JMX 우선 | Spring Boot는 HikariCP·Tomcat MBean이 기본 off | F-A10 |
-| DSN-02-08 | SQL·외부 호출 통계는 에이전트가 10초 창으로 전수 집계해 `SendStats`로 전송. 서버는 `sql_stat_raw`·`ext_stat_raw`에서 롤업 | 프로파일에서 집계 | 프로파일 샘플링(12%, 편향)으로는 통계가 틀린다 | F-A22, F-S21, D-12 |
+| DSN-02-08 | SQL·외부 호출 통계는 에이전트가 10초 창으로 전수 집계해 `SendStats`로 전송. 서버는 `sql_stat_raw`·`ext_stat_raw`에서 롤업 | 프로파일에서 집계 | 프로파일은 표본이고 편향된다(느림·에러는 전부, 정상은 인스턴스당 초당 상한 안에서만 남고 상한은 트래픽에 따라 실제 비율을 바꾼다. ADR-0011 C-330: 정상 비율 기본 1.0·인스턴스당 초당 50개)라 프로파일로 낸 통계는 틀린다 | F-A22, F-S21, D-12 |
 | DSN-02-09 | `tx_id` = 41비트 ms ‖ 12비트 노드 ‖ 11비트 시퀀스(Snowflake형, 랜덤 금지). `trace_id` Argos 생성분은 상위 4B에 Unix 초 | 32비트 초 + 32비트 랜덤 | 전역 유일, id만으로 파티션 범위 계산(ts 힌트 불필요), 충돌 0 | D-11, A-6 해소 |
 | DSN-02-10 | 사전 키(service·sql·name·error_group·host·frame)는 xxh3_64 내용 해시. 원문은 PostgreSQL `dictionary`에 비동기 upsert | 서버 발급 순번, 32비트 해시 | 적재 경로가 사전 왕복에 묶이지 않음, 충돌 확률 무시 가능 | D-08 |
 | DSN-02-11 | 전송은 **배치 단위 unary RPC**(100ms 또는 500건, deadline 5초, in-flight ≤ 4) + 세션 양방향 스트림. 중복 제거 키는 `(instance_id, agent_epoch, 배치 종류, seq)`이며 `seq`는 종류별 단조 증가, `agent_epoch`는 기동 시 난수(DSN-11-02) | 클라이언트 스트리밍 + 단일 Ack | 배치별 ack·재전송, 재기동 후 seq 리셋 구분, gRPC 내부 버퍼 무제한 증가 방지 | N-02, N-05, D-13 |

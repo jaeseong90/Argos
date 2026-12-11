@@ -52,6 +52,10 @@ public record XlogSummary(
    * @param instance instances, at most 100
    * @param error failed or not
    * @param jdbcIssue JDBC resource issues: {@code true} or a kind name (ADR-0011 C-310)
+   * @param y the Y-axis column of the rectangle (ADR-0011 C-331 (6), as {@code GET
+   *     .../xlog/groups})
+   * @param yMin the column at least (default 0)
+   * @param yMax the column at most (default unbounded)
    */
   @Schema(name = "XlogSummaryRequest")
   public record Request(
@@ -67,7 +71,22 @@ public record XlogSummary(
           @Schema(
               description =
                   "JDBC resource issues (ADR-0011 C-310): true (any kind) or one kind name")
-          String jdbcIssue) {}
+          String jdbcIssue,
+      @JsonProperty("y")
+          @Schema(
+              description =
+                  "The Y-axis column of the rectangle (ADR-0011 C-331 (6)): elapsed_ms (default),"
+                      + " sql_time_ms, ext_time_ms, cpu_time_ms, dbc_wait_ms, sql_count or"
+                      + " ext_count; other values 400 y/unsupported_value")
+          String y,
+      @JsonProperty("y_min")
+          @Schema(
+              description =
+                  "The y column at least (default 0, so an unmeasured CPU time of -1 is left"
+                      + " out; negative 400 y_min/out_of_range)")
+          Long yMin,
+      @JsonProperty("y_max") @Schema(description = "The y column at most (default unbounded)")
+          Long yMax) {}
 
   /**
    * A service group.

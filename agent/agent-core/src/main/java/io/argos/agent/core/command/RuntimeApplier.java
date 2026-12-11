@@ -52,8 +52,8 @@ import java.util.TreeSet;
  *   <li>{@code commands.*}: read by the command handlers and the cooldown at each command ({@code
  *       commands.env-dump.mask-patterns} add-only, enforced by the gate);
  *   <li>{@code metrics.interval-seconds}, {@code active.snapshot-interval-seconds}, {@code
- *       active.detail-min-ms} (C-319): read by {@code argos-metrics} from the configuration in
- *       force at each tick;
+ *       active.detail-min-ms} (C-319), {@code active.summary-interval-ms} (ADR-0011 C-329 (5)):
+ *       read by {@code argos-metrics} from the configuration in force at each tick;
  *   <li>{@code metrics.micrometer.enabled}: read by {@code argos-metrics} from the configuration in
  *       force at each collection (ADR-0010 C-279 A (4));
  *   <li>{@code transaction.max-duration-ms}: the {@code argos-watch} enforcer;
@@ -147,6 +147,7 @@ public final class RuntimeApplier {
         || key.equals(ConfigKeys.METRICS_MICROMETER_ENABLED)
         || key.equals(ConfigKeys.ACTIVE_SNAPSHOT_INTERVAL_SECONDS)
         || key.equals(ConfigKeys.ACTIVE_DETAIL_MIN_MS)
+        || key.equals(ConfigKeys.ACTIVE_SUMMARY_INTERVAL_MS)
         || key.equals(ConfigKeys.TRANSACTION_MAX_DURATION_MS)
         || key.equals(ConfigKeys.INSTRUMENTATION_APP_PACKAGES)
         || key.startsWith("transaction.slow-stack.")

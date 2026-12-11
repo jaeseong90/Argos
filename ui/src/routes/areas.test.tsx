@@ -48,7 +48,8 @@ const ALL: AppAccess = { scope: 'all', apps: [], groups: [] };
 
 /** docs/16 §7.10 and docs/15 §3.3: what each role finds in each area, in menu order. */
 const VIEWER: Readonly<Partial<Record<Area, readonly string[]>>> = {
-  overview: ['overview'],
+  // The live console is the overview area's first item since ADR-0011 C-329 (1).
+  overview: ['live', 'overview'],
   apm: [
     'dashboard',
     'xlog',
@@ -185,13 +186,22 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
       'dashboards',
       'admin',
     ]);
-    // Databases and network have several screens since C-326 and C-327 (docs/26 §1).
-    for (const area of ['overview', 'logs']) {
+    // Databases and network have several screens since C-326 and C-327 (docs/26 §1), and the
+    // overview area since the live console joined it (C-329 (1)): only logs is left with one.
+    for (const area of ['logs']) {
       const group = groups.find((g) => g.dataset.area === area);
       expect(group?.querySelector('.side-menu__heading')).toBeNull();
       expect(group?.querySelectorAll('a.side-menu__link')).toHaveLength(1);
     }
-    for (const area of ['apm', 'databases', 'infrastructure', 'alerts', 'dashboards', 'admin']) {
+    for (const area of [
+      'overview',
+      'apm',
+      'databases',
+      'infrastructure',
+      'alerts',
+      'dashboards',
+      'admin',
+    ]) {
       const section = groups.find((g) => g.dataset.area === area);
       expect(section?.tagName).toBe('SECTION');
       const heading = within(section as HTMLElement).getByRole('heading', { level: 2 });
@@ -444,7 +454,9 @@ describe('T-UI-155 keyboard and screen readers in the area menu', () => {
     signedIn(stub, { roles: ['admin'] });
     renderApp('/apps/1/dashboard');
     await screen.findByTestId('side-menu', {}, FIND);
-    const overview = screen.getByTestId('side-menu-overview');
+    // The overview area has a heading since the live console joined it (C-329 (1)); it is folded
+    // on an APM screen, so the first stop is its heading (it was the overview item).
+    const overview = screen.getByTestId('side-menu-fold-overview');
     overview.focus();
     await user.keyboard('{ArrowDown}');
     expect(screen.getByTestId('side-menu-fold-apm')).toHaveFocus();

@@ -25,6 +25,7 @@ FROM {db}.{p}xlog
 PREWHERE app_id = {app:UInt32}
      AND ts >= {from:DateTime64(3, 'UTC')} AND ts < {to:DateTime64(3, 'UTC')}
      AND elapsed_ms >= {min_ms:UInt32} AND elapsed_ms <= {max_ms:UInt32}
+     AND {y:Identifier} >= {y_min:Int64} AND {y:Identifier} <= {y_max:Int64}
 WHERE kind IN {kinds:Array(String)}
   AND (length({services:Array(UInt64)}) = 0 OR service_id IN {services:Array(UInt64)})
   AND (length({instances:Array(UInt32)}) = 0 OR instance_id IN {instances:Array(UInt32)})

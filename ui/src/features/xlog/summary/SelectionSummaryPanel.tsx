@@ -27,6 +27,7 @@ import { SafeLink } from '../../../components/SafeLink';
 import { SafeText } from '../../../components/SafeText';
 import type { Filter } from '../../../state/urlState';
 import { FILTER_MAX } from '../../../state/urlState';
+import { isCountField, isYField, type YField } from '../../../xlog/perspective';
 import { samplingIndicator, type SamplingInfo } from '../../../xlog/sampling';
 import { useXLogFormat } from '../../../xlog/useXLogFormat';
 import {
@@ -177,14 +178,21 @@ export function SelectionSummaryPanel({
   // The "too many filters" hint belongs to the selection and filters it was shown for.
   const [limitKey, setLimitKey] = useState<string | null>(null);
   const sel = query.sel;
+  // The y perspective of the selection (C-331 (1)): the browser part counts the points of the
+  // perspective's y range and its average and maximum are the perspective's values.
+  const yField: YField = isYField(query.y) ? query.y : 'elapsed';
+  const formatValue = (value: number): string =>
+    isCountField(yField) ? format.count(Math.round(value * 10) / 10) : format.duration(value);
   const selKey = selectionKey(query);
   const sampled = samplingIndicator(sampling) !== null;
 
   const client = useMemo(
     // The buffer is mutated in place: its version (never negative) makes new points recompute.
     () =>
-      sel === undefined || version < 0 ? null : clientSummary(buffer, dictionary, sel, sampled),
-    [buffer, version, dictionary, sel, sampled],
+      sel === undefined || version < 0
+        ? null
+        : clientSummary(buffer, dictionary, sel, sampled, undefined, yField),
+    [buffer, version, dictionary, sel, sampled, yField],
   );
   useEffect(() => {
     if (client !== null) {
@@ -203,8 +211,9 @@ export function SelectionSummaryPanel({
         kind: query.kind,
         filters: query.filters,
         sel: query.sel,
+        y: query.y,
       }),
-    [appId, query.time, query.kind, query.filters, query.sel],
+    [appId, query.time, query.kind, query.filters, query.sel, query.y],
   );
   const server = useQuery({
     queryKey: queryKeys.screen('xlog-summary', {
@@ -216,7 +225,7 @@ export function SelectionSummaryPanel({
           : { from: Date.parse(call.body.from), to: Date.parse(call.body.to) },
       kind: query.kind,
       filters: query.filters,
-      extra: { sel: selKey },
+      extra: { sel: selKey, y: yField },
     }),
     queryFn: ({ signal }) => {
       if (call === null) {
@@ -414,8 +423,8 @@ export function SelectionSummaryPanel({
                     )}
                   </FilterCell>
                   <td>{format.count(row.count)}</td>
-                  <td>{format.duration(row.avgElapsed)}</td>
-                  <td>{format.duration(row.maxElapsed)}</td>
+                  <td>{formatValue(row.avgElapsed)}</td>
+                  <td>{formatValue(row.maxElapsed)}</td>
                   <td>{format.count(row.errorCount)}</td>
                 </tr>
               );

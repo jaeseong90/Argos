@@ -148,7 +148,7 @@ public Ack sendTransactions(TransactionBatch b) {
 ```
 
 - ack는 **WAL fsync 완료 직후** 반환한다. 디코드·적재는 비동기다. 따라서 "ack = 유실 없음"이 WAL 내구성에 의해 보장된다(D-13).
-- `SendActiveSnapshot`은 WAL을 거치지 않는다(휘발 데이터). 세션 메모리의 최신 스냅샷을 교체하고 실시간 버스에 publish한다.
+- `SendActiveSnapshot`은 WAL을 거치지 않는다(휘발 데이터). 세션 메모리의 최신 스냅샷을 교체하고 실시간 버스에 publish한다. `summary_only` 요약(ADR-0011 C-329 (5): 1초마다 `total_active`와 경과 시간 내림차순 ≤ 500개, 항목 없음)은 세션의 **최신 요약**만 바꾸고 전체 스냅샷·`series.active` 게이지(`ActiveGauge`)·REST `/active`·WS `active`에는 닿지 않으며 어디에도 저장하지 않는다. 서버는 이 경로가 있을 때만 `ServerHello.features`에 `active_summary`를 싣고, 에이전트는 그때만 요약을 보낸다(실패한 요약은 다시 보내지 않는다). 쿼터는 없다(인스턴스당 초당 1건, 상한은 3.3의 `max-active-items` 500을 `elapsed_ms`에도 적용).
 - 중복 제거 윈도: `DedupWindow`는 (instance_id, epoch, type)별로 최근 1,000개 seq를 비트셋+링으로 보관하고 `last_seq`를 기억한다. 서버 재시작 시 `WalRecovery`가 WAL에서 (instance, epoch, type, seq)를 복원한다(3.4).
 
 ### 3.3 상한·쿼터 (SEC-11·12·13·14)
@@ -210,12 +210,13 @@ public Ack sendTransactions(TransactionBatch b) {
 
 | 항목 | 설계 |
 |---|---|
-| 구현 | Reactor `Sinks.many().multicast().onBackpressureBuffer(1024)` 토픽별. 토픽 키 `(kind, app_id, env)`: `xlog`, `counter`, `active`, `event`, `instance_state`, `alert` |
+| 구현 | Reactor `Sinks.many().multicast().onBackpressureBuffer(1024)` 토픽별. 토픽 키 `(kind, app_id, env)`: `xlog`, `counter`, `active`, `event`, `instance_state`, `alert`, `pulse`(키 하나 `(pulse, 0, "")`, 앱은 구독이 고른다) |
 | 묶음 | XLog 점은 100ms 윈도로 모아 `XlogPoints{points[]}` 프레임 하나로. 카운터는 5초 격자. 액티브는 스냅샷 교체 |
 | 카운터 JVM 값 | counter 프레임의 `heap_used`·`gc_pause_ms`·`cpu`는 수집 경로의 `MetricBatch` 표본을 `RealtimePublisher` 메트릭 포트로 받아 트랜잭션 카운터와 같은 5초 창(`ts` 기준)으로 닫는다. 정의는 REST 대시보드 `series`(14 §4.4)와 같고(인스턴스별 게이지 평균 → `heap_used` 합, `cpu` 평균, `gc_pause_ms` 증가분 합 × 1000), 창에 표본이 없으면 0이 아니라 null이다(D-23). 큐 가득·배치 상한·창 밖 표본은 버리고 `argos_realtime_dropped_total{reason="metric"}`으로 센다(C-212 (1), C-220 (9)) |
 | 백프레셔 | 구독자별 버퍼 256 프레임. 넘치면 가장 오래된 프레임을 버리고 `dropped` 카운터를 다음 프레임에 실어 UI가 "갱신 중단 N초"를 표시 |
 | 늦은 행 | `late = true`(60초 이상) 행은 발행하지 않는다(D-15) |
 | 실시간 TPS | 도착 시각이 아니라 `ts` 버킷(1초)으로 집계한 카운터를 발행한다 |
+| 1초 펄스(`pulse`, ADR-0011 C-329 (4)) | 같은 1초 버킷을 초마다 닫는다: 초 끝 + 1,500ms에 주기 스레드(250ms)가 닫고, 닫힌 초에 늦게 온 행은 펄스에서 빼 따로 센다(D-15. 5초 `counter` 창은 끝 + 2,000ms라 같은 행을 그대로 센다). 한 번에 최대 10초까지 따라잡는다. 창마다 추적 중이거나 `pulse`로 구독된 앱별로 트랜잭션 수(모든 종류)·평균·에러 수와 인스턴스 행을 만든다. 인스턴스는 살아 있는 세션(id 순) → 세션을 잃은 알려진 인스턴스 → 그 밖에 트랜잭션이 있던 인스턴스(초당 최대 1,000) 순이고, 액티브는 15초 안의 최신 요약과 전체 스냅샷 중 새 것의 `total_active`, 경과 시간은 내림차순 ≤ 200개(`active_truncated`)다. 창은 앱별 600초 링(`PulseHistory`, 앱 ≤ 500, 경과 시간 목록은 최신 10초 창만 보관)에 넣어 `GET /live/pulse`가 쓰고, 구독자가 있으면 싱크 하나로 내보낸다. 구독마다 자기 앱 순서로, 푸시 시점에 보이는 앱만 담는다. latest-only가 아니며 구독당 대기 30개(넘으면 오래된 것부터 버림), 연결 예산을 넘으면 `xlog` 다음으로 버린다 |
 
 WebSocket(`/ws`, `WebSocketHandler`):
 
@@ -225,7 +226,7 @@ WebSocket(`/ws`, `WebSocketHandler`):
 | 프레임 | JSON 텍스트. 프레임·토픽·close 코드의 정본은 14 §5다(C-167 (1)). 클라이언트 → `subscribe`·`unsubscribe`·`ping`, 서버 → `ack`·`push`·`error`·`pong`·`notice`·`reauth` |
 | 상한 | 연결당 구독 20, 수신 메시지 4 KiB, 사용자당 연결 5 |
 | 세션 폐기 | `SessionCookieService`의 폐기 이벤트를 구독해 해당 사용자 연결에 `{"op":"reauth"}` 프레임을 보내고 1초 내 close 4401. 클라이언트는 현재 URL을 보존한 채 `/login`으로 간다(C-167 (2)) |
-| 권한 | 역할 검사(조회자 이상, `admin` 토픽은 관리자) + 앱 범위(ADR-0010 C-276): 구독 때 `xlog`·`counter`·`active`와 앱을 지정한 `alert`는 볼 수 없는 앱이면 모르는 앱과 같은 `error invalid_params`, `overview` push는 볼 수 있는 앱의 행만, `alert` push는 볼 수 있는 앱의 알림만(서버 자기 알림은 `all` 범위만). 세션 점검(1초)이 그룹 변경으로 바뀐 가시 집합을 다시 계산해 보이지 않게 된 앱의 구독을 끝낸다 |
+| 권한 | 역할 검사(조회자 이상, `admin` 토픽은 관리자) + 앱 범위(ADR-0010 C-276): 구독 때 `xlog`·`counter`·`active`와 앱을 지정한 `alert`는 볼 수 없는 앱이면 모르는 앱과 같은 `error invalid_params`, `pulse`는 볼 수 없는 앱이 하나라도 있으면 구독 전체를 `error forbidden`(SEC-137. 범위가 제한된 세션에는 모르는 id도 같은 답, 모든 앱을 보는 세션의 모르는 id는 `invalid_params`), `overview` push는 볼 수 있는 앱의 행만, `alert` push는 볼 수 있는 앱의 알림만(서버 자기 알림은 `all` 범위만). 세션 점검(1초)이 그룹 변경으로 바뀐 가시 집합을 다시 계산해 보이지 않게 된 앱의 구독을 끝낸다 |
 
 ### 3.8 ClickHouse 배치 라이터
 

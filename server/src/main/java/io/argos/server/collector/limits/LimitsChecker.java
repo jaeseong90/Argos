@@ -302,6 +302,10 @@ public final class LimitsChecker {
     if (snapshot.getItemsCount() > limits.maxActiveItems()) {
       return items("items", snapshot.getItemsCount(), limits.maxActiveItems());
     }
+    // ADR-0011 C-329 (5): the elapsed list of a 1-second summary has the items' cap (500).
+    if (snapshot.getElapsedMsCount() > limits.maxActiveItems()) {
+      return items("elapsed_ms", snapshot.getElapsedMsCount(), limits.maxActiveItems());
+    }
     for (ActiveTransaction a : snapshot.getItemsList()) {
       v = string("items.user_id", a.getUserIdBytes(), ProtocolLimits.MAX_USER_ID_BYTES);
       if (v == null) {

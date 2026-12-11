@@ -104,7 +104,9 @@ describe('parseBack (C-206 (2): back to the list, previous/next from the same li
   it('counts XLog items that fell back to defaults', () => {
     const back = parseBack('/apps/9/xlog?color=rainbow&y=log');
     expect(back?.xlog?.issueCount).toBe(1);
-    expect(back?.xlog?.state.y).toBe('log');
+    // ADR-0011 C-331: an old `y=log` is read as the log scale of the response time (no issue).
+    expect(back?.xlog?.state.y).toBe('elapsed');
+    expect(back?.xlog?.state.scale).toBe('log');
     expect(back?.xlog?.state.color).toBe('status');
   });
 });

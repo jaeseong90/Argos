@@ -5,6 +5,7 @@ import io.argos.agent.core.guard.AgentCounters;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * The single-slot queue of 10 §10.1 ({@code ActiveQueue}: "단일 슬롯(최신만)", "덮어쓰기"): an offer replaces
@@ -36,6 +37,29 @@ public final class LatestSlot implements AgentQueue<QueueItem> {
       counters.incDropped(name);
     }
     return true;
+  }
+
+  /**
+   * Like {@link #offer} unless the slot holds an item {@code keep} matches: then {@code item} is
+   * not queued (and not counted as dropped) and the slot is unchanged. Lock-free; a concurrent
+   * drain or offer only makes it look again. False when {@code item} was not queued.
+   */
+  public boolean offerUnless(Predicate<? super QueueItem> keep, QueueItem item) {
+    if (item == null) {
+      return false;
+    }
+    while (true) {
+      QueueItem current = slot.get();
+      if (current != null && keep.test(current)) {
+        return false;
+      }
+      if (slot.compareAndSet(current, item)) {
+        if (current != null && counters != null) {
+          counters.incDropped(name);
+        }
+        return true;
+      }
+    }
   }
 
   @Override

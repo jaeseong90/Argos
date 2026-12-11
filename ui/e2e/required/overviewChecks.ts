@@ -693,12 +693,18 @@ export async function expectRowsEqualAnswer(page: Page, recorder: OverviewRecord
     .toEqual([]);
 }
 
-/** 2.10-1: the overview is the screen of "/" (the route after sign-in), ready with rows. */
+/**
+ * 2.10-1: "/" (the route after sign-in) opens the live console since ADR-0011 C-329 (1) (it was
+ * the overview); the overview is the next item of the same menu area and opens ready with rows.
+ */
 const overviewDefaultScreen: OverviewCheck = async ({ page }) => {
   const recorder = recordOverview(page);
   await page.goto('/');
   await expectShell(page);
-  await expectUrl(page, (s) => s.path === '/overview', '"/" opens /overview');
+  await expectUrl(page, (s) => s.path === '/live', '"/" opens /live');
+  await expect(page.getByTestId('live-page')).toBeVisible();
+  await page.getByTestId('side-menu-overview').click();
+  await expectUrl(page, (s) => s.path === '/overview', 'the menu item opens /overview');
   await expectOverviewState(page);
   await expect(page.getByTestId('route-pending')).toHaveCount(0);
   await expect(page.getByTestId('side-menu-overview')).toBeVisible();

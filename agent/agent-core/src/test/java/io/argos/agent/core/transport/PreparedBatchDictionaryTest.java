@@ -164,6 +164,30 @@ class PreparedBatchDictionaryTest {
   }
 
   @Test
+  @Tag("req:C-329")
+  @DisplayName(
+      "T-AG-133c the session's Limits.max_active_items cuts a summary's elapsed_ms the same way"
+          + " (the longest stay, truncated set, total_active kept); a summary pre-sends no text")
+  void summaryLimit() {
+    ActiveTransactionSnapshot.Builder summary =
+        ActiveTransactionSnapshot.newBuilder().setSummaryOnly(true).setTotalActive(5);
+    for (int i = 0; i < 5; i++) {
+      summary.addElapsedMs(5000 - i);
+    }
+    assembler.limits(Limits.newBuilder().setMaxActiveItems(3).build());
+
+    ActiveTransactionSnapshot sent =
+        (ActiveTransactionSnapshot) assembler.prepared(BatchKind.ACTIVE, summary.build());
+
+    assertThat(sent.getSummaryOnly()).isTrue();
+    assertThat(sent.getElapsedMsList()).containsExactly(5000, 4999, 4998);
+    assertThat(sent.getTruncated()).isTrue();
+    assertThat(sent.getTotalActive()).isEqualTo(5);
+    assertThat(sent.getItemsCount()).isZero();
+    assertThat(pending()).isEmpty();
+  }
+
+  @Test
   @DisplayName(
       "T-AG-061 a statistics batch pre-sends its sql_id, db_id and host_id texts (11 §7); id 0"
           + " (overflow key) sends nothing")

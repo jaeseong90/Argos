@@ -4,6 +4,8 @@
 // the hit index and the pointer interaction (hover, drag selection, click). React passes its props
 // in with `update`; buffer changes arrive through `XLogBuffer.subscribe`, so realtime data never
 // re-renders React. A frame is requested only when something is dirty (docs/15 §7.2 "프레임").
+// The y axis shows one perspective (ADR-0011 C-331 (1), response time by default); a drag either
+// selects a region (default) or zooms the time range (C-331 (4), `dragMode`).
 import { HitIndex } from './hitIndex';
 import {
   bandPixels,
@@ -16,6 +18,7 @@ import {
   type XLogOutage,
 } from './overlayMarks';
 import type { BenchmarkOptions, FrameSample } from './perf';
+import { isCountField, type YField } from './perspective';
 import {
   PLOT_MARGIN,
   POINT_LAYER_MAX_DPR,
@@ -36,6 +39,7 @@ import {
   normalizeRect,
   pixelRectToData,
   timeTicks,
+  tsAt,
   type DataRect,
   type DurationUnit,
   type PixelRect,
@@ -47,6 +51,9 @@ import type { XLogBuffer } from './XLogBuffer';
 
 /** Minimum drag size in CSS px; smaller gestures are clicks. */
 export const MIN_DRAG_PX = 3;
+
+/** What a drag over the plot does (ADR-0011 C-331 (4)): select a region, or zoom the time range. */
+export type DragMode = 'select' | 'zoom';
 /** The automatic y maximum is recomputed at most this often while data streams in. */
 export const Y_MAX_INTERVAL_MS = 1000;
 export const MAX_BENCHMARK_FRAMES = 600;
@@ -90,7 +97,9 @@ export interface EngineProps {
   readonly from: number;
   readonly to: number;
   readonly yType: YScaleType;
-  /** Fixed y maximum in ms; null = automatic. */
+  /** The y perspective (ADR-0011 C-331 (1)); default the response time. */
+  readonly yField?: YField;
+  /** Fixed y maximum in the perspective's unit (ms or count); null = automatic. */
   readonly yMax: number | null;
   /** Latency threshold line in ms; null hides it. */
   readonly threshold: number | null;
@@ -116,6 +125,19 @@ export interface EngineProps {
   readonly formatTime: (ts: number, stepMs?: number) => string;
   readonly formatDuration: (ms: number, unit: DurationUnit) => string;
   readonly formatThreshold: (ms: number) => string;
+  /** Axis label of a count perspective (SQL or call count); the number itself by default. */
+  readonly formatCount?: (value: number) => string;
+  /**
+   * A drag selects a region (`select`, default: onSelect) or zooms the time range (`zoom`: the
+   * dragged time band is reported through onZoom; a full-height band is drawn while dragging).
+   */
+  readonly dragMode?: DragMode;
+  readonly onZoom?: (band: TimeBand) => void;
+  /**
+   * Points of the range without a value in the perspective (not drawn, C-331 (1)), reported when
+   * the number changes (recomputed with the automatic y maximum, at most once a second).
+   */
+  readonly onNotMeasured?: (count: number) => void;
   /**
    * Collection outages (docs/14 `meta.outages`, C-5, D-18): hatched grey bands on the overlay.
    * Overlay only: a change never redraws the point layer. None by default.
@@ -253,7 +275,11 @@ export class XLogEngine {
     version: number;
     at: number;
     range: string;
-  } = { buffer: null, generation: -1, version: -1, at: -Infinity, range: '' };
+    field: YField;
+  } = { buffer: null, generation: -1, version: -1, at: -Infinity, range: '', field: 'elapsed' };
+  /** Points of the range without a value in the perspective (computed with the y maximum). */
+  private notMeasured = 0;
+  private reportedNotMeasured = -1;
   private yScratch = new Float64Array(0);
 
   private hover: { index: number; x: number; y: number } | null = null;
@@ -327,11 +353,17 @@ export class XLogEngine {
       next.from !== prev.from ||
       next.to !== prev.to ||
       next.yType !== prev.yType ||
+      next.yField !== prev.yField ||
       next.yMax !== prev.yMax ||
       next.drawMode !== prev.drawMode ||
       next.incremental !== prev.incremental
     ) {
-      if (next.from !== prev.from || next.to !== prev.to || next.yType !== prev.yType) {
+      if (
+        next.from !== prev.from ||
+        next.to !== prev.to ||
+        next.yType !== prev.yType ||
+        next.yField !== prev.yField
+      ) {
         // The points move under a resting pointer (realtime: once per second): the next frame
         // picks the hovered point again instead of dropping the tooltip.
         this.hoverStale = true;
@@ -345,6 +377,8 @@ export class XLogEngine {
       next.formatTime !== prev.formatTime ||
       next.formatDuration !== prev.formatDuration ||
       next.formatThreshold !== prev.formatThreshold ||
+      next.formatCount !== prev.formatCount ||
+      next.dragMode !== prev.dragMode ||
       // Overlay marks (docs/15 §7.2): the overlay only, never the point layer.
       next.outages !== prev.outages ||
       next.markers !== prev.markers ||
@@ -376,14 +410,21 @@ export class XLogEngine {
   /** The scale of the current props and size. */
   scale(): PlotScale {
     const { plotWidth, plotHeight } = this.plotSize();
+    // Always brought up to date: it also counts the points without a value in the perspective.
+    const auto = this.currentAutoYMax();
     return createScale(
       this.props.from,
       this.props.to,
       plotWidth,
       plotHeight,
-      this.props.yMax ?? this.currentAutoYMax(),
+      this.props.yMax ?? auto,
       this.props.yType,
     );
+  }
+
+  /** Points of the range without a value in the perspective (not drawn; 0 for response time). */
+  get notMeasuredCount(): number {
+    return this.notMeasured;
   }
 
   /** Re-reads the drawing area size (the container's padding box) and devicePixelRatio. */
@@ -442,6 +483,11 @@ export class XLogEngine {
     const started = this.env.now();
     const buildMs = this.ensureIndex(scale);
     const rect: DataRect = { t1, t2, e1: 0, e2: Number.POSITIVE_INFINITY };
+    if (this.props.dragMode === 'zoom') {
+      // Zoom mode: the keyboard band (Enter) zooms like a drag (C-331 (4)).
+      this.props.onZoom?.({ t1, t2 });
+      return null;
+    }
     const found = this.hitIndex.queryDataInPlace(
       this.props.buffer,
       { x1: pixels.x1, x2: pixels.x2, y1: 0, y2: scale.height },
@@ -554,14 +600,19 @@ export class XLogEngine {
     this.measure();
   };
 
-  /** p99.9 × 1.2 of the points in range, recomputed at most once per Y_MAX_INTERVAL_MS. */
+  /**
+   * p99.9 × 1.2 of the perspective's values in range, recomputed at most once per
+   * Y_MAX_INTERVAL_MS; the same pass counts the points without a value (negative, not drawn).
+   */
   private currentAutoYMax(): number {
     const buffer = this.props.buffer;
     const state = this.yMaxState;
+    const field = this.props.yField ?? 'elapsed';
     const range = `${String(this.props.from)}|${String(this.props.to)}`;
     const now = this.env.now();
     const stale =
       state.buffer !== buffer ||
+      state.field !== field ||
       state.generation !== buffer.generation ||
       (state.version !== buffer.version && now - state.at >= Y_MAX_INTERVAL_MS) ||
       (state.range !== range && now - state.at >= Y_MAX_INTERVAL_MS);
@@ -573,22 +624,31 @@ export class XLogEngine {
     }
     const values = this.yScratch;
     const { from, to } = this.props;
+    const column = buffer.column(field);
     let count = 0;
+    let missing = 0;
     for (let logical = 0; logical < buffer.size; logical += 1) {
       const p = buffer.physical(logical);
       const t = buffer.ts[p] ?? 0;
       if (t >= from && t <= to) {
-        values[count] = buffer.elapsed[p] ?? 0;
-        count += 1;
+        const v = column[p] ?? 0;
+        if (v < 0) {
+          missing += 1;
+        } else {
+          values[count] = v;
+          count += 1;
+        }
       }
     }
     this.yMaxValue = autoYMax(values, count);
+    this.notMeasured = missing;
     this.yMaxState = {
       buffer,
       generation: buffer.generation,
       version: buffer.version,
       at: now,
       range,
+      field,
     };
     return this.yMaxValue;
   }
@@ -615,6 +675,7 @@ export class XLogEngine {
         incremental: props.incremental,
         forceFull: bench !== null,
         pointSize: props.autoPointSize === true ? pointSizeFor(props.buffer.size) : undefined,
+        yField: props.yField ?? 'elapsed',
       });
       if (bench?.flush === true) {
         this.points.flush();
@@ -647,6 +708,10 @@ export class XLogEngine {
     if (this.hoverStale) {
       this.hoverStale = false;
       this.reselectHover(scale);
+    }
+    if (this.notMeasured !== this.reportedNotMeasured) {
+      this.reportedNotMeasured = this.notMeasured;
+      props.onNotMeasured?.(this.notMeasured);
     }
     const drawOverlayNow = this.overlayDirty || bench !== null;
     if (drawOverlayNow) {
@@ -692,10 +757,13 @@ export class XLogEngine {
       return;
     }
     const props = this.props;
+    const counts = isCountField(props.yField ?? 'elapsed');
     const unit = durationUnitFor(scale.yMax);
-    if (this.container.dataset['yUnit'] !== unit) {
-      this.container.dataset['yUnit'] = unit;
+    const unitName = counts ? 'count' : unit;
+    if (this.container.dataset['yUnit'] !== unitName) {
+      this.container.dataset['yUnit'] = unitName;
     }
+    const formatCount = props.formatCount ?? ((value: number) => String(value));
     const offset = -new Date(props.from).getTimezoneOffset() * 60_000;
     const drag = this.drag;
     const { plotWidth, plotHeight } = this.plotSize();
@@ -705,16 +773,22 @@ export class XLogEngine {
       scale,
       xTicks: timeTicks(props.from, props.to, Math.max(2, Math.floor(plotWidth / 110)), offset),
       formatTime: props.formatTime,
-      // A linear axis uses one unit; a log axis spans decades, so each label picks its own.
-      formatDuration: (ms) =>
-        props.formatDuration(ms, scale.yType === 'log' ? durationUnitFor(ms) : unit),
+      // A linear axis uses one unit; a log axis spans decades, so each label picks its own. Count
+      // perspectives label plain integers.
+      formatDuration: counts
+        ? formatCount
+        : (ms) => props.formatDuration(ms, scale.yType === 'log' ? durationUnitFor(ms) : unit),
+      integerTicks: counts,
       threshold: props.threshold,
       thresholdLabel: props.threshold === null ? '' : props.formatThreshold(props.threshold),
       selection: props.selection,
       drag:
         drag === null
           ? null
-          : normalizeRect(drag.x0, drag.y0, drag.x1, drag.y1, plotWidth, plotHeight),
+          : props.dragMode === 'zoom'
+            ? // A time band over the full height: only the time is chosen (C-331 (4)).
+              normalizeRect(drag.x0, 0, drag.x1, plotHeight, plotWidth, plotHeight)
+            : normalizeRect(drag.x0, drag.y0, drag.x1, drag.y1, plotWidth, plotHeight),
       hover: this.hover === null ? null : { x: this.hover.x, y: this.hover.y },
       outages: marks.bands,
       markers: marks.groups,
@@ -769,7 +843,7 @@ export class XLogEngine {
   }
 
   private freshIndex(scale: PlotScale): HitIndex {
-    this.hitIndex.ensure(this.props.buffer, scale);
+    this.hitIndex.ensure(this.props.buffer, scale, this.props.yField ?? 'elapsed');
     return this.hitIndex;
   }
 
@@ -780,7 +854,9 @@ export class XLogEngine {
    */
   private ensureIndex(scale: PlotScale): number | null {
     const started = this.env.now();
-    return this.hitIndex.ensure(this.props.buffer, scale) ? this.env.now() - started : null;
+    return this.hitIndex.ensure(this.props.buffer, scale, this.props.yField ?? 'elapsed')
+      ? this.env.now() - started
+      : null;
   }
 
   /**
@@ -798,11 +874,12 @@ export class XLogEngine {
     const index = this.hitIndex;
     const token = index.queryToken;
     const buffer = this.props.buffer;
+    const field = this.props.yField ?? 'elapsed';
     let indices: Uint32Array | null = null;
     return {
       rect,
       get indices(): Uint32Array {
-        indices ??= index.copyMatches(token, found) ?? scanDataRect(buffer, rect);
+        indices ??= index.copyMatches(token, found) ?? scanDataRect(buffer, rect, field);
         return indices;
       },
       queryMs,
@@ -924,6 +1001,24 @@ export class XLogEngine {
     this.overlayDirty = true;
     this.requestFrame();
     const scale = this.scale();
+    if (this.props.dragMode === 'zoom') {
+      // Zoom: only the horizontal extent counts (C-331 (4)); a smaller gesture is a click.
+      if (Math.abs(drag.x1 - drag.x0) >= MIN_DRAG_PX) {
+        const rect = normalizeRect(drag.x0, 0, drag.x1, scale.height, scale.width, scale.height);
+        const t1 = tsAt(scale, rect.x1);
+        const t2 = tsAt(scale, rect.x2);
+        if (t2 > t1) {
+          this.props.onZoom?.({ t1, t2 });
+        }
+        return;
+      }
+      this.ensureIndex(scale);
+      const target = this.hitIndex.nearest(point.x, point.y);
+      if (target >= 0) {
+        this.props.onPointClick?.(target);
+      }
+      return;
+    }
     const started = this.env.now();
     const buildMs = this.ensureIndex(scale);
     if (Math.abs(drag.x1 - drag.x0) >= MIN_DRAG_PX && Math.abs(drag.y1 - drag.y0) >= MIN_DRAG_PX) {

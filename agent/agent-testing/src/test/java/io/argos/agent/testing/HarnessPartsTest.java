@@ -207,6 +207,44 @@ class HarnessPartsTest {
   }
 
   @Test
+  @org.junit.jupiter.api.Tag("req:C-330")
+  @DisplayName(
+      "T-AG-137 a suite that sets normal-rate=1.0 runs without the per-second cap of normal"
+          + " profiles (normal-max-per-second=0) unless it sets the cap itself; the defaults and a"
+          + " release run keep the agent's cap")
+  void normalProfileCapOffOnlyForFullProfileRate() throws Exception {
+    Path jar = Files.createFile(dir.resolve("app.jar"));
+    Jdk jdk = new Jdk(21, Path.of("java"));
+    Path work = dir.resolve("run");
+    String key = "sampling.profile.normal-max-per-second";
+    List<String> full =
+        AppLauncher.of(SampleApp.fromArtifact(jar), jdk)
+            .withAgent(dir.resolve("argos-agent.jar"), Map.of())
+            .agentConfig("sampling.profile.normal-rate", "1.0")
+            .command(work);
+    assertThat(full).contains("-Dargos." + key + "=0");
+    List<String> capped =
+        AppLauncher.of(SampleApp.fromArtifact(jar), jdk)
+            .withAgent(dir.resolve("argos-agent.jar"), Map.of())
+            .agentConfig("sampling.profile.normal-rate", "1.0")
+            .agentConfig(key, "5")
+            .command(work);
+    assertThat(capped).contains("-Dargos." + key + "=5").doesNotContain("-Dargos." + key + "=0");
+    List<String> defaults =
+        AppLauncher.of(SampleApp.fromArtifact(jar), jdk)
+            .withAgent(dir.resolve("argos-agent.jar"), Map.of())
+            .command(work);
+    assertThat(defaults).noneMatch(o -> o.contains(key));
+    List<String> release =
+        AppLauncher.of(SampleApp.fromArtifact(jar), jdk)
+            .withAgent(dir.resolve("argos-agent.jar"), Map.of())
+            .harnessDefaults(false)
+            .agentConfig("sampling.profile.normal-rate", "1.0")
+            .command(work);
+    assertThat(release).noneMatch(o -> o.contains(key));
+  }
+
+  @Test
   @DisplayName(
       "agent settings: -Dargos.<key> in order, argos-agent.yml nested and quoted, no argos."
           + " prefix")

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Global keyboard shortcuts (docs/15 §5, §13): Ctrl/Cmd+K search, g o / g d / g x / g a
-// navigation, t 1..9 presets, [ ] previous/next range, + - zoom, n now, l live, Esc close/clear,
-// ? help, and Up/Down/Enter in lists. Single-key shortcuts are inactive while the user types in a
+// navigation, t 1..9 presets, [ ] previous/next range, + - zoom, n now, l live, m XLog drag mode
+// (select or zoom, ADR-0011 C-331 (4)), Esc close/clear, ? help, and Up/Down/Enter in lists. Single-key shortcuts are inactive while the user types in a
 // field. The handler is pure apart from the "g" and "t" prefix states, so it is tested without a
 // browser (utils/shortcuts.test.ts); app/GlobalShortcuts.tsx attaches it to the window.
 import { PRESETS, type RelativeRange } from '../state/urlState';
@@ -21,6 +21,8 @@ export type ShortcutAction =
   | 'zoomOut'
   | 'now'
   | 'toggleLive'
+  /** `m` on the XLog screen: a drag selects a region or zooms the time range (C-331 (4)). */
+  | 'xlogDragMode'
   | 'escape'
   | 'help';
 
@@ -38,6 +40,7 @@ export const SHORTCUTS: readonly { action: ShortcutAction; keys: readonly string
   { action: 'zoomOut', keys: ['-'] },
   { action: 'now', keys: ['n'] },
   { action: 'toggleLive', keys: ['l'] },
+  { action: 'xlogDragMode', keys: ['m'] },
   { action: 'escape', keys: ['Esc'] },
   { action: 'help', keys: ['?'] },
 ];
@@ -98,6 +101,7 @@ const SINGLE_KEYS: Readonly<Record<string, ShortcutAction>> = {
   '-': 'zoomOut',
   n: 'now',
   l: 'toggleLive',
+  m: 'xlogDragMode',
   '?': 'help',
 };
 

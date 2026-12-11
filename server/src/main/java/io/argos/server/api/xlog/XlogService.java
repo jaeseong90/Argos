@@ -12,6 +12,7 @@ import io.argos.server.api.query.ResponseEnvelope;
 import io.argos.server.api.query.Source;
 import io.argos.server.api.query.UntrustedStrings;
 import io.argos.server.api.transactions.Ids;
+import io.argos.server.api.transactions.RemoteIps;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.storage.query.DictionaryNames;
 import io.argos.server.storage.query.DictionaryNames.Kind;
@@ -23,9 +24,12 @@ import io.argos.server.storage.query.lookup.AppDirectory;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -115,9 +119,20 @@ public class XlogService {
       Boolean error,
       long minMs,
       long maxMs,
-      int jdbcMask) {
+      int jdbcMask,
+      YRange y) {
+
+    /** This filter with the Y-axis rectangle {@code range} (ADR-0011 C-331 (6)). */
+    public Filter withY(YRange range) {
+      return new Filter(
+          app, from, to, kind, services, instances, error, minMs, maxMs, jdbcMask, range);
+    }
 
     QueryParams params() {
+      return y.apply(params0());
+    }
+
+    private QueryParams params0() {
       return QueryParams.create()
           .uint32("app", app.appId())
           .dateTime64("from", from)
@@ -173,7 +188,17 @@ public class XlogService {
     }
     int jdbcMask = JdbcIssueKinds.mask(jdbcIssue);
     return new Filter(
-        app, f, t, QueryLimits.kind(kind), serviceKeys, instanceIds, error, min, max, jdbcMask);
+        app,
+        f,
+        t,
+        QueryLimits.kind(kind),
+        serviceKeys,
+        instanceIds,
+        error,
+        min,
+        max,
+        jdbcMask,
+        YRange.NONE);
   }
 
   /**
@@ -183,6 +208,15 @@ public class XlogService {
    * {@code LIMIT limit} ({@code matched}).
    */
   public ResponseEnvelope<XlogPoints> points(Filter filter, int limit) {
+    return points(filter, limit, Set.of());
+  }
+
+  /**
+   * As {@link #points(Filter, int)}, with the Y-axis columns of {@code fields} added to every point
+   * (ADR-0011 C-331 (2); template {@code xlog/points_fields}, the same statement with the stored
+   * columns, used only when {@code fields} is not empty).
+   */
+  public ResponseEnvelope<XlogPoints> points(Filter filter, int limit, Set<XlogFields> fields) {
     long total =
         executor
             .query("xlog/count", filter.params(), QueryOptions.defaults())
@@ -190,12 +224,12 @@ public class XlogService {
             .getLong("total");
     long n = total <= limit ? 1 : (total + limit - 1) / limit;
     int slow = filter.app().slowThresholdMs();
-    Columns c = new Columns((int) Math.min(total, limit));
+    Columns c = new Columns((int) Math.min(total, limit), fields);
     Set<Long> services = new LinkedHashSet<>();
     Set<Integer> instances = new LinkedHashSet<>();
     long[] matched = {0};
     executor.forEach(
-        executor.queries().get("xlog/points"),
+        executor.queries().get(fields.isEmpty() ? "xlog/points" : "xlog/points_fields"),
         filter.params().uint64("n", n).uint32("limit", limit).uint32("probe", limit + 1),
         // The innermost query reads limit + 1 rows (probe); the result has at most limit.
         QueryOptions.defaults().withMaxResultRows(limit + 1L),
@@ -215,7 +249,8 @@ public class XlogService {
               err ? 2 : (e >= slow ? 1 : 0),
               inst,
               service,
-              (int) row.getLong("kind_n"));
+              (int) row.getLong("kind_n"),
+              row);
           services.add(service);
           instances.add(inst);
         });
@@ -348,6 +383,167 @@ public class XlogService {
         .build();
   }
 
+  /** Default groups of {@code GET .../xlog/groups} (ADR-0011 C-331 (3)). */
+  public static final int GROUPS_DEFAULT_LIMIT = 50;
+
+  /** Most groups of {@code GET .../xlog/groups}. */
+  public static final int GROUPS_MAX_LIMIT = 200;
+
+  /** The dimensions of {@code group_by} (ADR-0011 C-331 (3)). */
+  public enum GroupBy {
+    /** By service. */
+    SERVICE,
+    /** By instance. */
+    INSTANCE,
+    /** By stored user id (plain or hashed applications only). */
+    USER,
+    /** By stored client address (mode {@code full} only). */
+    IP,
+    /** By trace id. */
+    TRACE,
+    /** By exception class (failed transactions). */
+    ERROR,
+    /** By HTTP status. */
+    STATUS;
+
+    /** The parameter value. */
+    public String wire() {
+      return name().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * The dimension of a parameter value.
+     *
+     * @throws ApiException 400 {@code invalid_request} ({@code group_by/missing} or {@code
+     *     group_by/unsupported_value})
+     */
+    public static GroupBy parse(String value) {
+      if (value == null || value.isBlank()) {
+        throw new ApiException(ErrorCode.INVALID_REQUEST).detail("group_by", "missing");
+      }
+      for (GroupBy g : values()) {
+        if (g.wire().equals(value.strip().toLowerCase(Locale.ROOT))) {
+          return g;
+        }
+      }
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("group_by", "unsupported_value");
+    }
+  }
+
+  /**
+   * The groups of the XLog filters and a Y-axis rectangle (14 §4.5 {@code GET .../xlog/groups},
+   * ADR-0011 C-331 (3)), {@code count} descending, at most {@code limit}. {@code user} and {@code
+   * ip} group the stored values only, and only when instances of the application record them
+   * ({@code user_id_mode} plain or hashed; {@code ip_mode} full): otherwise 400 {@code
+   * group_by/not_collected} (SEC-138: nothing is derived from masked or hashed values).
+   *
+   * @param y the bounded column (null: {@code elapsed_ms})
+   * @param yMin the column at least (null: 0, which leaves out an unmeasured CPU time of -1)
+   * @param yMax the column at most (null: no bound)
+   * @throws ApiException 400 for an unknown {@code group_by} or {@code y}, a dimension the
+   *     application does not collect, or bounds out of order
+   */
+  public ResponseEnvelope<XlogGroups> groups(
+      Filter filter, GroupBy groupBy, String y, Long yMin, Long yMax, int limit) {
+    Filter rect = filter.withY(YRange.parse(y, yMin, yMax));
+    int appId = filter.app().appId();
+    if (groupBy == GroupBy.USER || groupBy == GroupBy.IP) {
+      requireCollected(appId, groupBy);
+    }
+    QueryParams params = rect.params().uint32("top", limit);
+    String template =
+        switch (groupBy) {
+          case USER -> "xlog/groups.user";
+          case IP -> "xlog/groups.ip";
+          case TRACE -> "xlog/groups.trace";
+          default -> "xlog/groups";
+        };
+    if (template.equals("xlog/groups")) {
+      params =
+          params
+              .identifier(
+                  "dim",
+                  switch (groupBy) {
+                    case SERVICE -> "service_id";
+                    case INSTANCE -> "instance_id";
+                    case ERROR -> "error_class_id";
+                    default -> "http_status";
+                  })
+              .int64("errors_only", groupBy == GroupBy.ERROR ? 1 : 0);
+    }
+    List<QueryRow> rows =
+        executor.query(template, params, QueryOptions.defaults().withMaxResultRows(limit)).rows();
+    long total = rows.isEmpty() ? 0 : rows.get(0).getLong("groups");
+    Map<String, String> labels = labels(appId, groupBy, rows);
+    List<XlogGroups.Group> groups = new ArrayList<>(rows.size());
+    for (QueryRow r : rows) {
+      String raw = r.getString("k");
+      String key = groupBy == GroupBy.IP ? RemoteIps.display(raw) : raw;
+      groups.add(
+          new XlogGroups.Group(
+              key == null ? raw : key,
+              labels.get(raw),
+              r.getLong("c"),
+              r.getLong("errors"),
+              avg(r),
+              r.getLong("max_ms"),
+              r.getLong("sum_ms")));
+    }
+    boolean truncated = total > limit;
+    return ResponseEnvelope.builder(new XlogGroups(groups, total, truncated))
+        .range(filter.from(), filter.to())
+        .source(Source.RAW)
+        .truncated(truncated)
+        .counts(groups.size(), total)
+        .retentionExceeded(filter.from().isBefore(sources.now().minus(sources.xlogRetention())))
+        .slowThresholdMs(filter.app().slowThresholdMs())
+        .build();
+  }
+
+  /** 400 {@code group_by/not_collected} unless an instance of the application records the value. */
+  private void requireCollected(int appId, GroupBy groupBy) {
+    boolean collected = false;
+    for (AppDirectory.InstanceInfo i : directory.instancesOfApp(appId).values()) {
+      if (groupBy == GroupBy.USER
+          ? "plain".equals(i.userIdMode()) || "hashed".equals(i.userIdMode())
+          : "full".equals(i.ipMode())) {
+        collected = true;
+        break;
+      }
+    }
+    if (!collected) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST).detail("group_by", "not_collected");
+    }
+  }
+
+  /** The names of service, instance and exception class keys, by the key text of the rows. */
+  private Map<String, String> labels(int appId, GroupBy groupBy, List<QueryRow> rows) {
+    Map<String, String> out = new HashMap<>();
+    switch (groupBy) {
+      case SERVICE, ERROR -> {
+        List<Long> keys = new ArrayList<>();
+        for (QueryRow r : rows) {
+          long k = Long.parseUnsignedLong(r.getString("k"));
+          if (k != 0) {
+            keys.add(k);
+          }
+        }
+        names
+            .names(appId, groupBy == GroupBy.SERVICE ? Kind.SERVICE : Kind.CLASS, keys)
+            .forEach((k, v) -> out.put(Long.toUnsignedString(k), name(v)));
+      }
+      case INSTANCE -> {
+        List<Integer> ids = new ArrayList<>();
+        for (QueryRow r : rows) {
+          ids.add(Integer.parseInt(r.getString("k")));
+        }
+        directory.instances(ids).forEach((k, v) -> out.put(Integer.toString(k), name(v.name())));
+      }
+      default -> {}
+    }
+    return out;
+  }
+
   private List<QueryRow> group(Filter filter, String dimension, boolean errorsOnly) {
     return executor
         .query(
@@ -419,10 +615,14 @@ public class XlogService {
     private int[] status;
     private long[] instance;
     private int[] kind;
+    private final XlogFields[] fields;
+    private final int[][] extra;
     private int size;
 
-    Columns(int expected) {
+    Columns(int expected, Set<XlogFields> fields) {
       int capacity = Math.max(16, expected);
+      this.fields = fields.toArray(new XlogFields[0]);
+      this.extra = new int[this.fields.length][capacity];
       txIds = new ArrayList<>(capacity);
       serviceIds = new ArrayList<>(capacity);
       ts = new long[capacity];
@@ -432,7 +632,7 @@ public class XlogService {
       kind = new int[capacity];
     }
 
-    void add(long txId, long t, long e, int s, int i, long service, int k) {
+    void add(long txId, long t, long e, int s, int i, long service, int k, QueryRow row) {
       if (size == ts.length) {
         int grown = size * 2;
         ts = Arrays.copyOf(ts, grown);
@@ -440,6 +640,12 @@ public class XlogService {
         status = Arrays.copyOf(status, grown);
         instance = Arrays.copyOf(instance, grown);
         kind = Arrays.copyOf(kind, grown);
+        for (int f = 0; f < extra.length; f++) {
+          extra[f] = Arrays.copyOf(extra[f], grown);
+        }
+      }
+      for (int f = 0; f < fields.length; f++) {
+        extra[f][size] = (int) row.getLong(fields[f].wire());
       }
       txIds.add(Ids.text(txId));
       serviceIds.add(Ids.text(service));
@@ -452,6 +658,10 @@ public class XlogService {
     }
 
     XlogPoints toPoints(XlogPoints.Dictionary dictionary) {
+      Map<XlogFields, int[]> columns = new EnumMap<>(XlogFields.class);
+      for (int f = 0; f < fields.length; f++) {
+        columns.put(fields[f], Arrays.copyOf(extra[f], size));
+      }
       return new XlogPoints(
           txIds,
           Arrays.copyOf(ts, size),
@@ -460,6 +670,7 @@ public class XlogService {
           Arrays.copyOf(instance, size),
           serviceIds,
           Arrays.copyOf(kind, size),
+          columns,
           dictionary);
     }
   }

@@ -13,13 +13,15 @@ screen: overview
 title: Overview
 source: docs/05 §2.10
 items:
+  # Since ADR-0011 C-329 (1) the root path opens the live console (/live, the first item of the
+  # overview area); the overview is the next item of that area and keeps its address.
   - id: 2.10-1
-    title: the overview is the screen after sign-in (the root path opens it) with the rows of the server
+    title: the root path opens the live console and the overview is the next item of its area, with the rows of the server
     req: [F-U17]
     owner: WO-31
     route: /
     assert:
-      - visible: overview-page
+      - visible: live-page
       - check: overviewDefaultScreen
 
   - id: 2.10-1

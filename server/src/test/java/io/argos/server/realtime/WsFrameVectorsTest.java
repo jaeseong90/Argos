@@ -6,6 +6,7 @@ import static io.argos.server.realtime.BusFixture.point;
 import static io.argos.server.realtime.BusFixture.session;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.argos.proto.v1.ActiveTransactionSnapshot;
 import io.argos.proto.v1.TransactionKind;
 import io.argos.server.admin.command.CommandKind;
 import io.argos.server.admin.command.CommandRouter;
@@ -14,6 +15,7 @@ import io.argos.server.alert.engine.AlertPushEvent;
 import io.argos.server.alert.rule.RuleSpec.TargetType;
 import io.argos.server.alert.template.DeepLinks;
 import io.argos.server.auth.Role;
+import io.argos.server.auth.VisibleApps;
 import io.argos.server.ingest.api.MetricPoint;
 import io.argos.server.ingest.api.MetricPoint.Series;
 import io.argos.server.ingest.api.XlogPoint;
@@ -33,6 +35,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -97,7 +100,8 @@ class WsFrameVectorsTest {
       }
     }
     assertThat(ops).contains("ack", "push", "error", "pong", "notice", "reauth");
-    assertThat(pushTopics).contains("xlog", "counter", "active", "overview", "alert", "admin");
+    assertThat(pushTopics)
+        .contains("xlog", "counter", "active", "overview", "alert", "admin", "pulse");
     assertThat(codes)
         .contains(
             ServerFrames.FORBIDDEN,
@@ -133,7 +137,10 @@ class WsFrameVectorsTest {
             "{\"op\":\"subscribe\",\"id\":\"s5\",\"topic\":\"overview\","
                 + "\"params\":{\"env\":\"prod\"}}"),
         new Vector("unsubscribe", "{\"op\":\"unsubscribe\",\"id\":\"s1\"}"),
-        new Vector("ping", "{\"op\":\"ping\",\"t\":1795305600123}"));
+        new Vector("ping", "{\"op\":\"ping\",\"t\":1795305600123}"),
+        new Vector(
+            "subscribe pulse",
+            "{\"op\":\"subscribe\",\"id\":\"p1\",\"topic\":\"pulse\",\"params\":{\"apps\":[3]}}"));
   }
 
   private static String render(List<Vector> server, List<Vector> client) {
@@ -436,6 +443,54 @@ class WsFrameVectorsTest {
     out.add(new Vector("push xlog after a drop (dropped > 0)", afterDrop));
 
     out.add(new Vector("reauth", ServerFrames.reauth()));
+
+    // pulse (ADR-0011 C-329 (4)): a second connection subscribes the application, one second of
+    // transactions closes 1.5 s after its end; instance 12 has a 1-second summary, 13 a full
+    // snapshot. A scoped session asking for an application outside its scope is refused.
+    RecordingTransport pulseTransport = new RecordingTransport();
+    WsConnection pulseViewer =
+        new WsConnection(
+            "c3",
+            new UUID(5, 5),
+            new UUID(6, 6),
+            Role.VIEWER,
+            pulseTransport,
+            Runnable::run,
+            bus::outbox,
+            WsFixture.unlimited(),
+            clock.millis());
+    manager.onFrame(pulseViewer, clientFrames().get(7).frame());
+    out.add(new Vector("ack pulse", last(pulseTransport)));
+    clock.advance(1_000 - Math.floorMod(clock.millis(), 1_000));
+    long second = clock.millis();
+    up.replaceSummary(
+        new AgentSession.ActiveSnapshot(
+            second,
+            ActiveTransactionSnapshot.newBuilder()
+                .setSnapshotTsMs(second)
+                .setTotalActive(3)
+                .setSummaryOnly(true)
+                .addAllElapsedMs(List.of(2_400, 900, 15))
+                .build()));
+    bus.publishXlog(
+        session(APP, "prod", 12, second),
+        List.of(
+            point(TxIdsForVectors.TX1 + 300, second + 100, 120, false, 17),
+            point(TxIdsForVectors.TX1 + 301, second + 400, 380, true, 17)));
+    bus.publishXlog(
+        session(APP, "prod", 13, second),
+        List.of(point(TxIdsForVectors.TX1 + 302, second + 700, 60, false, 17)));
+    bus.bundleTick(second + 900);
+    clock.advance(2_500);
+    bus.periodicTick(clock.millis());
+    out.add(new Vector("push pulse", find(pulseTransport, "p1")));
+    pulseViewer.visible(new VisibleApps(false, Set.of(APP)));
+    manager.onFrame(
+        pulseViewer,
+        "{\"op\":\"subscribe\",\"id\":\"p2\",\"topic\":\"pulse\",\"params\":{\"apps\":[3,4]}}");
+    out.add(
+        new Vector("error forbidden (pulse, application outside the scope)", last(pulseTransport)));
+
     for (Vector v : out) {
       assertThat(v.frame()).as(v.name()).isNotNull();
     }

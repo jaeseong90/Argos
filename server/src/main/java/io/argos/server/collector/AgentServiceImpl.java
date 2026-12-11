@@ -111,7 +111,9 @@ import org.slf4j.LoggerFactory;
  * quota step).
  *
  * <p>{@code SendActiveSnapshot} is volatile (12 §3.2): limits, then the session's latest snapshot
- * is replaced and handed to {@link IngestPipeline#onActive}; no WAL, no deduplication.
+ * is replaced and handed to {@link IngestPipeline#onActive}; no WAL, no deduplication. A 1-second
+ * summary ({@code summary_only}, ADR-0011 C-329 (5)) replaces the session's latest summary instead
+ * and is never stored (the pipeline does not record its gauge).
  *
  * <p>Runs on the {@code argos-grpc-exec} threads; the only wait is the WAL append (normally at most
  * 10 ms of grouping, never much longer than the 1 s append wait, 12 §11).
@@ -377,7 +379,13 @@ public final class AgentServiceImpl {
       reject(out, v);
       return;
     }
-    session.replaceSnapshot(new AgentSession.ActiveSnapshot(receivedAt, snapshot));
+    if (snapshot.getSummaryOnly()) {
+      // ADR-0011 C-329 (5): a 1-second summary only feeds the live console's pulse; it never
+      // replaces the full snapshot (REST /active, WS active, the active gauge) and is never stored.
+      session.replaceSummary(new AgentSession.ActiveSnapshot(receivedAt, snapshot));
+    } else {
+      session.replaceSnapshot(new AgentSession.ActiveSnapshot(receivedAt, snapshot));
+    }
     try {
       pipeline.onActive(context(session, receivedAt), snapshot);
     } catch (RuntimeException e) {

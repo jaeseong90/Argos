@@ -1,0 +1,95 @@
+{
+  "page": {
+    "title": "$t(shell:screen.live)",
+    "description": "The chosen applications second by second: instances, running transactions, XLog and the last 10 minutes.",
+    "stale_one": "No update for {{count, number}} s",
+    "stale_other": "No update for {{count, number}} s",
+    "capped": "Showing {{count, number}} of {{total, number}} applications (busiest first)",
+    "unknownApps_one": "{{count, number}} chosen application is not visible to you and is left out.",
+    "unknownApps_other": "{{count, number}} chosen applications are not visible to you and are left out.",
+    "topicForbidden": "Live updates were refused for an application you cannot see. Choose the applications again.",
+    "topicError": "Live updates are not available ({{code}}). The lines refresh every 10 s instead."
+  },
+  "picker": {
+    "button_one": "{{count, number}} application",
+    "button_other": "{{count, number}} applications",
+    "label": "Applications on the console",
+    "hint": "Choose up to {{max, number}} applications.",
+    "full": "At most {{max, number}} applications. Clear one first.",
+    "default": "Busiest applications"
+  },
+  "lines": {
+    "title": "Last 10 minutes, per second",
+    "mode": "Lines",
+    "perApp": "Per application",
+    "totalMode": "Total",
+    "total": "Total",
+    "tps": "TPS",
+    "avg": "Average response time",
+    "errors": "Errors",
+    "active": "Running"
+  },
+  "equalizer": {
+    "title": "Running transactions",
+    "label": "Running transactions per instance",
+    "barLabel_one": "{{count, number}} running: {{bands}}; 30 s average {{average}}",
+    "barLabel_other": "{{count, number}} running: {{bands}}; 30 s average {{average}}",
+    "unknown": "no running values in the last 15 seconds",
+    "open": "Show the running transactions of this instance",
+    "empty": "No instance is connected for the chosen applications."
+  },
+  "xlog": {
+    "title": "Live XLog",
+    "description": "Every chosen application. Drag over points to analyse them.",
+    "color": "Point colours",
+    "colorStatus": "By status",
+    "colorApp": "By application"
+  },
+  "resources": {
+    "title": "Resources",
+    "caption": "CPU, heap and GC pause per application (latest 5-second values)",
+    "app": "Application",
+    "cpu": "CPU",
+    "heap": "Heap used",
+    "gc": "GC pause",
+    "more_one": "{{count, number}} more application not shown (resources of the first {{max, number}} only).",
+    "more_other": "{{count, number}} more applications not shown (resources of the first {{max, number}} only)."
+  },
+  "strip": {
+    "label": "Application status",
+    "noInstances": "No instance",
+    "more": "+{{count, number}}",
+    "firing_one": "{{count, number}} alert",
+    "firing_other": "{{count, number}} alerts",
+    "tps": "{{value}} TPS"
+  },
+  "drawer": {
+    "title": "Running on",
+    "asOf": "As of {{time}}",
+    "caption": "Running transactions of the instance",
+    "openActive": "Open active transactions",
+    "close": "Close",
+    "empty": {
+      "title": "Nothing running on this instance now.",
+      "description": "The list updates every 5 seconds."
+    }
+  },
+  "empty": {
+    "noApps": {
+      "title": "No application yet",
+      "admin": "Register an application, then install the agent on its servers. The console fills in as soon as the first agent connects.",
+      "viewer": "No application has been registered yet. Ask an administrator to register one and install the agent.",
+      "register": "Register an application"
+    },
+    "noChoice": {
+      "title": "No application chosen",
+      "description": "Choose applications with the selector, or go back to the busiest ones."
+    },
+    "noAgents": {
+      "title": "No agent connected yet",
+      "admin": "Install the agent on the application's servers (Administration, Applications, install guide). The console fills in within a few seconds of the first connection.",
+      "viewer": "No agent is connected for these applications. Ask an administrator to install the agent.",
+      "install": "Open the install guide"
+    }
+  }
+}

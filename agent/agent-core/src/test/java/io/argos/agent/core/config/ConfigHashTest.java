@@ -85,7 +85,7 @@ class ConfigHashTest {
         .contains(
             "buffer.max-bytes=1024",
             "enabled=true",
-            "sampling.profile.normal-rate=0.1",
+            "sampling.profile.normal-rate=1.0",
             "sampling.profile.slow-threshold-ms.services.GET /a=10",
             "instrumentation.ignore-methods=[\"OPTIONS\"]");
     assertThat(lines).noneMatch(line -> line.startsWith("server.address="));

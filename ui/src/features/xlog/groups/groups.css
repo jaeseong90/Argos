@@ -1,0 +1,119 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* XLog drag analysis: group tabs and grouped table (ADR-0011 C-331 (5), docs/15 §9.3). */
+
+.xlog-analysis {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.xlog-analysis__tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.xlog-analysis__tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-height: 32px;
+  margin-bottom: -1px;
+  padding: 0 var(--space-3);
+  white-space: nowrap;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.xlog-analysis__tab:hover {
+  color: var(--color-text);
+}
+
+.xlog-analysis__tab--active {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.xlog-analysis__tab:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: calc(-1 * var(--focus-ring-w));
+}
+
+.xlog-analysis__panel {
+  min-width: 0;
+}
+
+.xlog-groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.xlog-groups__muted {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+}
+
+.xlog-groups__table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-sm);
+}
+
+.xlog-groups__table th,
+.xlog-groups__table td {
+  padding: 2px var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.xlog-groups__table thead th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.xlog-groups__table .xlog-groups__key-col,
+.xlog-groups__table .xlog-groups__key {
+  width: 40%;
+  text-align: left;
+  font-weight: 400;
+}
+
+.xlog-groups__choose {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-primary-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.xlog-groups__choose > .safe-text {
+  min-width: 0;
+}
+
+.xlog-groups__choose:focus-visible {
+  outline: var(--focus-ring-w) solid var(--color-focus);
+  outline-offset: 1px;
+}
+
+.xlog-groups__errors {
+  color: var(--color-error-text);
+}

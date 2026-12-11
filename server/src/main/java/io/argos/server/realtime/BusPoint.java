@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.realtime;
 
+import io.argos.server.ingest.api.XlogPoint;
+import java.util.Objects;
+
 /**
  * One XLog point on the bus: the stored values of the ingest port's {@link
  * io.argos.server.ingest.api.XlogPoint} plus the instance. The push column {@code status} is
@@ -14,6 +17,8 @@ package io.argos.server.realtime;
  * @param serviceId {@code service_id} (unsigned 64 bits)
  * @param kind the ClickHouse {@code kind} number: 1 HTTP, 2 BATCH, 3 MESSAGE
  * @param jdbcIssues {@code jdbc_issues} (ADR-0011 C-310): JdbcIssueKind bits, 0 when none
+ * @param depth the stored Y-axis columns (ADR-0011 C-331 (2): pushed when a subscription asks for
+ *     them in {@code fields})
  */
 public record BusPoint(
     long txId,
@@ -23,7 +28,35 @@ public record BusPoint(
     int instanceId,
     long serviceId,
     int kind,
-    int jdbcIssues) {
+    int jdbcIssues,
+    XlogPoint.Depth depth) {
+
+  /** Validates the depth. */
+  public BusPoint {
+    Objects.requireNonNull(depth, "depth");
+  }
+
+  /** A point without the Y-axis columns (before ADR-0011 C-331). */
+  public BusPoint(
+      long txId,
+      long tsMs,
+      int elapsedMs,
+      boolean error,
+      int instanceId,
+      long serviceId,
+      int kind,
+      int jdbcIssues) {
+    this(
+        txId,
+        tsMs,
+        elapsedMs,
+        error,
+        instanceId,
+        serviceId,
+        kind,
+        jdbcIssues,
+        XlogPoint.Depth.NONE);
+  }
 
   /** A point without JDBC resource issues (the columns before ADR-0011 C-310). */
   public BusPoint(

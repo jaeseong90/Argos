@@ -528,18 +528,26 @@ public final class AppLauncher {
       settings.putAll(collectorSettings(dir));
     }
     settings.putAll(agentSettings.asMap());
-    if (harnessDefaults
-        && assumesEveryProfile(settings.get(NORMAL_RATE))
-        && settings.get(OVERHEAD_MONITOR) == null) {
-      // ADR-0010 C-240 (3): a suite that assumes normal-rate=1.0 must not see the CPU guard halve
-      // it on a host with few cores (development builds only; a release build drops the key).
-      settings.put(OVERHEAD_MONITOR, "off");
+    if (harnessDefaults && assumesEveryProfile(settings.get(NORMAL_RATE))) {
+      if (settings.get(OVERHEAD_MONITOR) == null) {
+        // ADR-0010 C-240 (3): a suite that assumes normal-rate=1.0 must not see the CPU guard
+        // halve it on a host with few cores (development builds only; a release build drops it).
+        settings.put(OVERHEAD_MONITOR, "off");
+      }
+      if (settings.get(NORMAL_MAX_PER_SECOND) == null) {
+        // ADR-0011 C-330: nor the per-second cap of normal profiles (default 50) hold some back
+        // in a burst; a suite that tests the cap sets the key itself.
+        settings.put(NORMAL_MAX_PER_SECOND, "0");
+      }
     }
     return settings;
   }
 
   /** {@code sampling.profile.normal-rate}. */
   static final String NORMAL_RATE = "sampling.profile.normal-rate";
+
+  /** {@code sampling.profile.normal-max-per-second} (ADR-0011 C-330). */
+  static final String NORMAL_MAX_PER_SECOND = "sampling.profile.normal-max-per-second";
 
   /** {@code test.overhead-monitor} (development builds only, C-240 (3)). */
   static final String OVERHEAD_MONITOR = "test.overhead-monitor";

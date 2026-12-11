@@ -38,7 +38,10 @@ class AgentConfigTest {
     assertThat(config.serverTls()).isTrue();
     assertThat(config.appEnv()).isEqualTo("default");
     assertThat(config.enabled()).isTrue();
-    assertThat(config.normalRate()).isEqualTo(0.1);
+    // ADR-0011 C-330: every normal profile by default, at most 50 a second.
+    assertThat(config.normalRate()).isEqualTo(1.0);
+    assertThat(config.normalMaxPerSecond()).isEqualTo(50);
+    assertThat(config.activeSummaryIntervalMs()).isEqualTo(1000);
     assertThat(config.maxSteps()).isEqualTo(1000);
     assertThat(config.bufferMaxBytes()).isEqualTo(32L * 1024 * 1024);
     assertThat(config.bufferMaxAgeSeconds()).isEqualTo(120);
@@ -59,6 +62,8 @@ class AgentConfigTest {
             "active.snapshot-interval-seconds",
             // The active detail (ADR-0011 C-319).
             "active.detail-min-ms",
+            // The 1-second active summary of the live console (ADR-0011 C-329 (5)).
+            "active.summary-interval-ms",
             "metrics.interval-seconds",
             "transaction.max-duration-ms",
             // Log collection (ADR-0010 C-280 (12)) and app Micrometer meters (C-279 (9)).

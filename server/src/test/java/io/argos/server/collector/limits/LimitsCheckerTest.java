@@ -175,6 +175,28 @@ class LimitsCheckerTest {
     }
 
     @Test
+    @DisplayName(
+        "T-SV-539 active summary (summary_only): 500 elapsed values pass, 501 are refused; a"
+            + " summary every second is accepted (no active quota)")
+    void activeSummary() {
+      ActiveTransactionSnapshot ok =
+          ActiveTransactionSnapshot.newBuilder()
+              .setHeader(header())
+              .setSummaryOnly(true)
+              .setTotalActive(600)
+              .setTruncated(true)
+              .addAllElapsedMs(Collections.nCopies(500, 1_000))
+              .build();
+      for (int second = 0; second < 60; second++) {
+        passes(CHECKER.check(ok, INSTANCE));
+      }
+      refused(
+          CHECKER.check(ok.toBuilder().addElapsedMs(1).build(), INSTANCE),
+          Status.Code.RESOURCE_EXHAUSTED,
+          Violation.BATCH_ITEMS);
+    }
+
+    @Test
     @DisplayName("T-SV-012 dictionary: 1,000 entries per message pass, 1,001 are refused")
     void dictionary() {
       DictionaryEntry e =

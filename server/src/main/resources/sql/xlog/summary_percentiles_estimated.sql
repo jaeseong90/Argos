@@ -14,3 +14,4 @@ WHERE app_id = {app:UInt32}
   AND ({error:Int8} < 0 OR error = {error:Int8})
   AND ({jdbc_mask:UInt8} = 0 OR bitAnd(jdbc_issues, {jdbc_mask:UInt8}) != 0)
   AND elapsed_ms >= {min_ms:UInt32} AND elapsed_ms <= {max_ms:UInt32}
+  AND {y:Identifier} >= {y_min:Int64} AND {y:Identifier} <= {y_max:Int64}

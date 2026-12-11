@@ -8,6 +8,7 @@
 // client (C-202 (1)).
 import type { XlogPointFilters } from '../../../api/transactionSearch';
 import type { Kind } from '../../../state/urlState';
+import { fieldsParam, type YField } from '../../../xlog/perspective';
 
 /** Most points of one XLog response (docs/14 §4.5 `limit ≤ 100000`). */
 export const XLOG_POINT_LIMIT = 100_000;
@@ -25,6 +26,11 @@ export interface XLogRequestQuery {
   max_ms?: number;
   limit?: number;
   color_by?: string;
+  /**
+   * Extra point columns (ADR-0011 C-331 (2)): names among sql_time_ms, ext_time_ms, cpu_time_ms,
+   * dbc_wait_ms, sql_count, ext_count. Only the y perspective's column is asked for.
+   */
+  fields?: string[];
 }
 
 /**
@@ -36,6 +42,7 @@ export function xlogRequest(
   range: { readonly from: number; readonly to: number },
   kind: Kind,
   filters: XlogPointFilters,
+  yField: YField = 'elapsed',
 ): XLogRequestQuery {
   const query: XLogRequestQuery = {
     from: new Date(range.from).toISOString(),
@@ -63,12 +70,16 @@ export function xlogRequest(
   if (filters.maxMs !== undefined) {
     query.max_ms = filters.maxMs;
   }
+  const fields = fieldsParam(yField);
+  if (fields !== undefined) {
+    query.fields = [fields];
+  }
   return query;
 }
 
 /**
  * Subscription parameters of the `xlog` topic: exactly the keys of docs/14 §5.2
- * `{app, env, kind, service[], instance[]}`. The topic has no error or response time parameter, so
+ * `{app, env, kind, service[], instance[]}`, plus `fields` for a y perspective (C-331 (2)). The topic has no error or response time parameter, so
  * those scatter filters are applied to the received batches on the client
  * (live/XLogLiveController.ts `livePointAccepts`, the same meaning as the points API's `error`,
  * `min_ms` and `max_ms`).
@@ -78,6 +89,7 @@ export function xlogTopicParams(
   env: string | undefined,
   kind: Kind,
   filters: XlogPointFilters,
+  yField: YField = 'elapsed',
 ): Record<string, string | number | boolean | readonly (string | number)[]> {
   const params: Record<string, string | number | boolean | readonly (string | number)[]> = {
     app: appId,
@@ -87,6 +99,11 @@ export function xlogTopicParams(
   };
   if (env !== undefined) {
     params.env = env;
+  }
+  // The y perspective's extra column (ADR-0011 C-331 (2)), as a list like the other arrays.
+  const fields = fieldsParam(yField);
+  if (fields !== undefined) {
+    params.fields = [fields];
   }
   return params;
 }
@@ -104,5 +121,6 @@ export function requestKey(appId: number, query: XLogRequestQuery): string {
     query.jdbc_issue ?? null,
     query.min_ms ?? null,
     query.max_ms ?? null,
+    query.fields?.join(',') ?? null,
   ]);
 }

@@ -145,7 +145,8 @@ export function LoginPage({ version }: LoginPageProps) {
   const { t } = useTranslation(['common', 'auth']);
   const navigate = useNavigate();
   const [params] = useSearchParams();
-  const next = safeNextPath(params.get('next')) ?? '/overview';
+  // Without a `next`, the first screen: the live console (ADR-0011 C-329 (1)).
+  const next = safeNextPath(params.get('next')) ?? '/live';
   const sessionEnded = useAuthStore((s) => s.status === 'expired');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

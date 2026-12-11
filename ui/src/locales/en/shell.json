@@ -88,7 +88,9 @@
     "appRequired": "Choose an application on the overview",
     "lastApp": "Opens",
     "healthBadge_one": "{{count}} alert setup problem",
-    "healthBadge_other": "{{count}} alert setup problems"
+    "healthBadge_other": "{{count}} alert setup problems",
+    "beta": "Beta",
+    "hiddenNote": "An administrator hid this screen from the menu. Links to it still open it."
   },
   "menuLabel": {
     "networkOverview": "Overview",
@@ -112,6 +114,7 @@
     "databaseRecommendations": "Recommendations"
   },
   "screen": {
+    "live": "Live console",
     "overview": "$t(common:term.overview)",
     "dashboard": "Dashboard",
     "xlog": "$t(common:term.xlog)",
@@ -242,6 +245,7 @@
     "zoomOut": "Zoom out (double the range)",
     "now": "Back to now",
     "live": "Turn live on or off",
+    "xlogDragMode": "Switch the XLog drag between selecting a region and zooming the time",
     "escape": "Close a dialog or clear the selection",
     "list": "Move through a list and open the focused row",
     "help": "Show this help"

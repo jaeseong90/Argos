@@ -17,9 +17,16 @@ import {
   signedIn,
   signedOut,
 } from '../../test/renderApp';
+import { installDomStubs } from '../components/testing/dom';
 import common from '../locales/en/common.json';
 
-beforeAll(preloadRoutes, PRELOAD_TIMEOUT_MS);
+beforeAll(async () => {
+  // `/` opens the live console (C-329 (1)), a lazy route with many modules: load it once so that a
+  // loaded machine does not spend the first test's find timeout on module transformation (uPlot
+  // reads matchMedia on import).
+  installDomStubs();
+  await Promise.all([preloadRoutes(), import('../features/live/LivePage')]);
+}, PRELOAD_TIMEOUT_MS);
 
 beforeEach(() => {
   resetShellState();
@@ -33,20 +40,22 @@ afterEach(() => {
 });
 
 describe('routes', () => {
-  it('opens the overview at / and keeps the global keys of the query', async () => {
+  // T-UI-568: `/` opened the overview until ADR-0011 C-329 (1) made the live console the first
+  // screen; the redirect still keeps the global keys and drops the screen keys.
+  it('T-UI-568 opens the live console at / and keeps the global keys of the query', async () => {
     signedIn(installApiStub());
     const app = renderApp('/?from=now-1h&kind=batch&tab=sql');
-    // The overview screen (WO-31) renders in place of the placeholder.
-    expect(await screen.findByTestId('overview-page', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('live-page', {}, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByTestId('route-pending')).not.toBeInTheDocument();
-    expect(app.url()).toBe('/overview?from=now-1h&kind=BATCH');
+    expect(app.url()).toBe('/live?from=now-1h&kind=BATCH');
   });
 
   it('sends a visitor without a session from / to the sign-in page', async () => {
     signedOut(installApiStub());
     const app = renderApp('/');
     expect(await screen.findByTestId('login-form')).toBeInTheDocument();
-    expect(app.url()).toBe(`/login?next=${encodeURIComponent('/overview')}`);
+    // The first screen is the live console (C-329 (1)); it was /overview before.
+    expect(app.url()).toBe(`/login?next=${encodeURIComponent('/live')}`);
   });
 
   it('lazy-loads the XLog PoC at /xlog-poc without the shell or a session', async () => {

@@ -24,6 +24,8 @@ export const NAV_ICON_NAMES = [
   'external',
   'errors',
   'logs',
+  // The live console (ADR-0011 C-329), first item of the overview area.
+  'live',
   'overview',
   // Areas of ADR-0011 C-293: the database list, the metrics explorer, database monitoring.
   'databases',

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.realtime;
 
+import io.argos.server.api.xlog.XlogFields;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -85,7 +86,7 @@ final class XlogSubscription implements SubscriberOutbox.XlogOwner {
           }
         }
       }
-      String data = columns(chunk, bundle.slowThresholdMs());
+      String data = columns(chunk, bundle.slowThresholdMs(), request.fields());
       String dict = json.writeValueAsString(Map.of("service", names));
       outbox.offerXlog(this, id, bundle.createdAtMs(), data, dict, chunk.size(), fresh);
     }
@@ -96,7 +97,16 @@ final class XlogSubscription implements SubscriberOutbox.XlogOwner {
    * lengths. Written directly (numbers and unsigned decimal strings need no escaping).
    */
   static String columns(List<BusPoint> points, int slowThresholdMs) {
-    StringBuilder b = new StringBuilder(32 + points.size() * 80);
+    return columns(points, slowThresholdMs, Set.of());
+  }
+
+  /**
+   * As {@link #columns(List, int)}, followed by the Y-axis columns of {@code fields} (ADR-0011
+   * C-331 (2): the subscription's {@code fields}, in {@link XlogFields} order, same names as the
+   * REST points).
+   */
+  static String columns(List<BusPoint> points, int slowThresholdMs, Set<XlogFields> fields) {
+    StringBuilder b = new StringBuilder(32 + points.size() * (80 + 8 * fields.size()));
     b.append("{\"tx_id\":[");
     each(b, points, p -> b.append('"').append(Long.toUnsignedString(p.txId())).append('"'));
     b.append("],\"ts\":[");
@@ -115,6 +125,10 @@ final class XlogSubscription implements SubscriberOutbox.XlogOwner {
       // ADR-0011 C-310: additive column, only in a push that has a point with JDBC issues.
       b.append("],\"jdbc_issues\":[");
       each(b, points, p -> b.append(p.jdbcIssues()));
+    }
+    for (XlogFields f : fields) {
+      b.append("],\"").append(f.wire()).append("\":[");
+      each(b, points, p -> b.append(f.value(p.depth())));
     }
     return b.append("]}").toString();
   }

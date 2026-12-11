@@ -32,7 +32,21 @@
     "resumeWindow": "Resume",
     "selectVisible": "Select visible range",
     "thresholdUnknown": "Latency threshold —",
-    "itemLabel": "{{group}}: {{item}}"
+    "itemLabel": "{{group}}: {{item}}",
+    "perspective": {
+      "label": "Y value"
+    },
+    "drag": {
+      "label": "Drag",
+      "aria": "Drag action",
+      "select": "Select",
+      "zoom": "Zoom"
+    },
+    "zoom": {
+      "back": "Back",
+      "reset_one": "Reset ({{count}} step)",
+      "reset_other": "Reset ({{count}} steps)"
+    }
   },
   "page": {
     "title": "$t(common:term.xlog)",
@@ -59,7 +73,11 @@
     "paused": "Paused: data keeps arriving",
     "window": "5-minute window",
     "fillError": "The data of the gap could not be loaded. Resume again to retry.",
-    "polling": "No realtime updates: loading the points from the server every {{seconds, number}}s."
+    "polling": "No realtime updates: loading the points from the server every {{seconds, number}}s.",
+    "appFallback": "Application {{id}}",
+    "noApps": "Choose applications to see their transactions.",
+    "someFailed_one": "{{count}} of {{total}} applications could not be loaded.",
+    "someFailed_other": "{{count}} of {{total}} applications could not be loaded."
   },
   "a11y": {
     "selected_one": "{{count, number}} point selected",
@@ -103,7 +121,11 @@
   "canvas": {
     "label_one": "$t(common:term.xlog): response time of {{count, number}} transaction over time",
     "label_other": "$t(common:term.xlog): response time of {{count, number}} transactions over time",
-    "sampling": "Showing {{shown, number}} of {{total, number}}"
+    "sampling": "Showing {{shown, number}} of {{total, number}}",
+    "labelBy_one": "$t(common:term.xlog): {{measure}} of {{count, number}} transaction over time",
+    "labelBy_other": "$t(common:term.xlog): {{measure}} of {{count, number}} transactions over time",
+    "notMeasured_one": "{{count, number}} point without {{measure}} not shown",
+    "notMeasured_other": "{{count, number}} points without {{measure}} not shown"
   },
   "status": {
     "normal": "Normal",
@@ -120,7 +142,9 @@
     "status": "Status",
     "instance": "Instance",
     "http": "HTTP status",
-    "errorClass": "Error class"
+    "errorClass": "Error class",
+    "app": "Application",
+    "notMeasured": "Not measured"
   },
   "unit": {
     "ms": "{{value, number(maximumFractionDigits: 1)}}ms",
@@ -247,5 +271,57 @@
   "value": {
     "unknown": "Unknown (#{{id}})",
     "none": "—"
+  },
+  "perspective": {
+    "elapsed": "Response time",
+    "sql_time_ms": "SQL time",
+    "ext_time_ms": "External call time",
+    "cpu_time_ms": "CPU time",
+    "dbc_wait_ms": "Connection wait",
+    "sql_count": "SQL count",
+    "ext_count": "External call count"
+  },
+  "groups": {
+    "tabsLabel": "Analysis of the selection",
+    "tab": {
+      "transactions": "Transactions",
+      "service": "Service",
+      "instance": "Instance",
+      "user": "User",
+      "ip": "IP",
+      "trace": "Trace",
+      "error": "Error"
+    },
+    "title": "Selection grouped by {{group}}",
+    "caption": "Transactions of the selection grouped by {{group}}, most first",
+    "idle": "Drag over the chart to group the selected transactions.",
+    "notCollected": {
+      "title": "Not collected",
+      "user": "This application's instances do not keep user IDs (privacy mode masked or off), so they cannot be grouped.",
+      "ip": "This application's instances do not keep full client IP addresses (privacy mode masked or off), so they cannot be grouped."
+    },
+    "empty": {
+      "title": "No transactions in the selection",
+      "description": "Widen the selection or clear filters."
+    },
+    "truncated": "Showing the {{shown, number}} largest of {{total, number}} groups",
+    "column": {
+      "key": {
+        "service": "Service",
+        "instance": "Instance",
+        "user": "User",
+        "ip": "IP address",
+        "trace": "Trace",
+        "error": "Error class"
+      },
+      "count": "Count",
+      "errors": "Errors",
+      "avg": "Avg",
+      "max": "Max",
+      "sum": "Sum"
+    },
+    "filterBy": "Show these transactions in the list",
+    "valueOf": "Avg, Max and Sum: {{measure}}",
+    "unapplied": "Not applied to the groups:"
   }
 }

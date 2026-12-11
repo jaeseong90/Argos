@@ -16,6 +16,7 @@ import io.argos.agent.core.trace.StepBuffer;
 import io.argos.agent.core.trace.TraceRuntime;
 import io.argos.agent.core.trace.Transaction;
 import io.argos.agent.core.transport.AgentQueue;
+import io.argos.agent.core.transport.LatestSlot;
 import io.argos.agent.core.transport.PreparedBatch;
 import io.argos.agent.core.transport.QueueItem;
 import io.argos.proto.ProtocolLimits;
@@ -24,6 +25,7 @@ import io.argos.proto.v1.ActiveTransactionSnapshot;
 import java.nio.charset.StandardCharsets;
 import java.util.function.Consumer;
 import java.util.function.IntSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -64,6 +66,14 @@ import java.util.function.Supplier;
  * unsent one; the sender gives it the 3 s deadline). Only {@code argos-metrics} calls {@link
  * #snapshot}; the heap arrays are reused and cleared after each snapshot so that no context stays
  * referenced.
+ *
+ * <p>The 1-second summary of the live console ({@link #summary}, ADR-0011 C-329 (5), 10 §11): the
+ * same walk and the same fixed-size heap, but only the start times are kept, no context: {@code
+ * summary_only}, {@code total_active} = every running transaction seen, {@code elapsed_ms} = the
+ * elapsed milliseconds of the {@value #MAX_ITEMS} that run longest, descending ({@code truncated}
+ * when transactions were left out), no items and no string built. It never replaces a full snapshot
+ * the sender has not taken yet ({@link LatestSlot#offerUnless}); a full snapshot replaces an unsent
+ * summary as before.
  */
 public final class ActiveSnapshotter {
   /** Items per snapshot (11 §4.4, {@code Limits.max_active_items} default). */
@@ -80,6 +90,15 @@ public final class ActiveSnapshotter {
 
   private static final int METHOD_MAX_CHARS = 16;
 
+  /** An unsent full snapshot, which a summary must not replace (C-329 (5)). */
+  private static final Predicate<QueueItem> UNSENT_FULL =
+      new Predicate<QueueItem>() {
+        @Override
+        public boolean test(QueueItem item) {
+          return isFullSnapshot(item);
+        }
+      };
+
   private final ActiveRegistry registry;
   private final Dictionary dictionary;
   private final AgentQueue<QueueItem> queue;
@@ -91,6 +110,8 @@ public final class ActiveSnapshotter {
   private final long[] heapStart = new long[MAX_ITEMS];
   private int heapSize;
   private int seen;
+  // True while a summary walks the registry: the heap keeps start times only, never a context.
+  private boolean startsOnly;
   private final Consumer<TraceContext> visitor =
       new Consumer<TraceContext>() {
         @Override
@@ -170,6 +191,62 @@ public final class ActiveSnapshotter {
   }
 
   /**
+   * Takes one summary at wall-clock {@code nowMs} (C-329 (5)) and offers it to the {@code active}
+   * queue unless that holds a full snapshot not sent yet. True when the summary was queued.
+   */
+  public boolean summary(long nowMs) {
+    PreparedBatch batch = PreparedBatch.active(buildSummary(nowMs, System.nanoTime()));
+    if (queue instanceof LatestSlot) {
+      return ((LatestSlot) queue).offerUnless(UNSENT_FULL, batch);
+    }
+    return queue.offer(batch);
+  }
+
+  /** True for a queued full active snapshot (not a summary). */
+  static boolean isFullSnapshot(QueueItem item) {
+    if (!(item instanceof PreparedBatch)) {
+      return false;
+    }
+    Object body = ((PreparedBatch) item).body();
+    return body instanceof ActiveTransactionSnapshot
+        && !((ActiveTransactionSnapshot) body).getSummaryOnly();
+  }
+
+  /**
+   * The summary at wall-clock {@code nowMs} and monotonic {@code nowNanos}: {@code summary_only},
+   * {@code total_active}, {@code elapsed_ms} descending (at most {@value #MAX_ITEMS}), {@code
+   * truncated} when shorter ones were left out; no items.
+   */
+  ActiveTransactionSnapshot buildSummary(long nowMs, long nowNanos) {
+    heapSize = 0;
+    seen = 0;
+    startsOnly = true;
+    try {
+      if (registry != null) {
+        registry.forEach(visitor);
+      }
+      // Heap sort in place: the latest start goes to the end, leaving the starts ascending, which
+      // is elapsed time descending.
+      int count = heapSize;
+      for (int last = count - 1; last > 0; last--) {
+        swap(0, last);
+        heapSize = last;
+        siftDown(0);
+      }
+      ActiveTransactionSnapshot.Builder out =
+          ActiveTransactionSnapshot.newBuilder().setSnapshotTsMs(nowMs).setSummaryOnly(true);
+      for (int i = 0; i < count; i++) {
+        long elapsedMs = Math.max(0L, nowNanos - heapStart[i]) / 1_000_000L;
+        out.addElapsedMs((int) Math.min(elapsedMs, 0xFFFF_FFFFL));
+      }
+      return out.setTotalActive(seen).setTruncated(seen > count).build();
+    } finally {
+      startsOnly = false;
+      heapSize = 0;
+    }
+  }
+
+  /**
    * The snapshot at wall-clock {@code nowMs} and monotonic {@code nowNanos} ({@code
    * System.nanoTime()}, the clock of {@link TraceContext#startNanos}).
    */
@@ -215,14 +292,15 @@ public final class ActiveSnapshotter {
     }
     seen++;
     long start = context.startNanos;
+    TraceContext kept = startsOnly ? null : context;
     if (heapSize < MAX_ITEMS) {
-      heap[heapSize] = context;
+      heap[heapSize] = kept;
       heapStart[heapSize] = start;
       siftUp(heapSize);
       heapSize++;
     } else if (start - heapStart[0] < 0) {
       // Started before the latest kept one: replaces it (nanoTime order by difference, D-01).
-      heap[0] = context;
+      heap[0] = kept;
       heapStart[0] = start;
       siftDown(0);
     }

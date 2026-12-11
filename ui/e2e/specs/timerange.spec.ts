@@ -167,7 +167,9 @@ test(
     expect(s.live).toBe(before.live);
     expect(s.params.get('sel')).toBeNull();
     expect(s.params.get('color')).toBeNull();
-    // A global screen keeps the shared keys too.
+    // A global screen keeps the shared keys too. The overview area folds on an APM screen since
+    // the live console joined it (C-329 (1)): its heading opens it first.
+    await page.getByTestId('side-menu-fold-overview').click();
     await page.getByTestId('side-menu-overview').click();
     s = await expectUrl(page, (x) => x.path === '/overview', 'overview');
     expect(sameTime(s.time, before.time)).toBe(true);

@@ -66,7 +66,9 @@ describe('T-UI-003 URL state: canonical writer (DSN-14-17, C-166)', () => {
       `from=${ISO_FROM}&to=${ISO_TO}&env=prod&kind=BATCH` +
       `&f.service=GET%20/api/orders/%7Bid%7D&f.status=!200&f.elapsed_ms.gte=1000` +
       `&kiosk=1&sort=p95_ms:desc&sel=ms:100-2000,ts:${String(FROM_MS)}-${String(TO_MS)}` +
-      `&color=instance&y=log`;
+      // ADR-0011 C-331: `y` is the y perspective and the scale moved to `scale` (old `y=log` links
+      // are read as the scale, xlogUrl.test.ts T-UI-576); `group` is the analysis tab.
+      `&color=instance&y=sql_time_ms&scale=log&group=service`;
     const parsed = parseUrl(XLogQ, search);
     expect(parsed.issues).toEqual([]);
     expect(parsed.state.time).toEqual({ kind: 'absolute', from: FROM_MS, to: TO_MS });
@@ -79,7 +81,9 @@ describe('T-UI-003 URL state: canonical writer (DSN-14-17, C-166)', () => {
     ]);
     expect(parsed.state.sel).toEqual({ msMin: 100, msMax: 2000, tsFrom: FROM_MS, tsTo: TO_MS });
     expect(parsed.state.color).toBe('instance');
-    expect(parsed.state.y).toBe('log');
+    expect(parsed.state.y).toBe('sql_time_ms');
+    expect(parsed.state.scale).toBe('log');
+    expect(parsed.state.group).toBe('service');
     expect(parsed.state.sort).toBe('p95_ms:desc');
     // The canonical string parses to the same state and writes itself again (idempotent).
     expect(roundTrip(XLogQ, parsed.canonical)).toBe(parsed.canonical);

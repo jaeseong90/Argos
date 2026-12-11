@@ -457,6 +457,44 @@ class SessionClientTest {
   }
 
   @Test
+  @Tag("req:C-329")
+  @DisplayName(
+      "T-AG-132b active_summary is accepted only while a session is established and its own"
+          + " ServerHello announced it: not before the first hello, not after a loss, not on a new"
+          + " session before its features are recorded, not after a reconnect to an older server")
+  void activeSummaryFeatureFollowsTheSession() {
+    SessionClient client = started();
+    AgentSession session = new AgentSession(identity(), client);
+    assertThat(AgentSession.featureBits(Collections.singletonList("active_summary")))
+        .isEqualTo(AgentSession.ACTIVE_SUMMARY);
+    assertThat(session.acceptsNow(AgentSession.ACTIVE_SUMMARY)).isFalse();
+
+    opener.last().server(accepted(7, "session-1"));
+    // GrpcExporter.established(hello) records the features of the accepted ServerHello.
+    session.serverFeatures(
+        java.util.Arrays.asList(
+            AgentSession.FEATURE_JDBC_ISSUE_STEP, AgentSession.FEATURE_ACTIVE_SUMMARY));
+    assertThat(session.acceptsNow(AgentSession.ACTIVE_SUMMARY)).isTrue();
+    assertThat(session.acceptsNow(AgentSession.JDBC_ISSUE_STEP)).isTrue();
+
+    opener.last().close(Status.UNAVAILABLE);
+    assertThat(session.acceptsNow(AgentSession.ACTIVE_SUMMARY)).as("session lost").isFalse();
+    // GrpcExporter.lost() forgets the previous server's features.
+    session.sessionLost();
+    assertThat(session.serverAccepts(AgentSession.ACTIVE_SUMMARY)).isFalse();
+
+    loop.advance(1_000);
+    opener.last().server(accepted(7, "session-2"));
+    assertThat(client.established()).isTrue();
+    assertThat(session.acceptsNow(AgentSession.ACTIVE_SUMMARY))
+        .as("established, features of the new hello not recorded yet")
+        .isFalse();
+    session.serverFeatures(Collections.singletonList(AgentSession.FEATURE_JDBC_ISSUE_STEP));
+    assertThat(session.acceptsNow(AgentSession.ACTIVE_SUMMARY)).as("older server").isFalse();
+    assertThat(session.acceptsNow(AgentSession.JDBC_ISSUE_STEP)).isTrue();
+  }
+
+  @Test
   @DisplayName("11 §5, §10: SERVER_SHUTDOWN waits at least retry_after_s, else the back-off step")
   void serverClose() {
     establishedClient();

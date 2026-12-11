@@ -64,7 +64,13 @@
   cursor: crosshair;
 }
 
-.xlog-canvas__sampling {
+/* Zoom mode (ADR-0011 C-331 (4)): a drag chooses a time range. */
+.xlog-canvas[data-drag-mode='zoom'] .xlog-canvas__overlay {
+  cursor: zoom-in;
+}
+
+.xlog-canvas__sampling,
+.xlog-canvas__not-measured {
   position: absolute;
   padding: 2px 6px;
   border-radius: 4px;

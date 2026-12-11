@@ -118,6 +118,11 @@ final class CollectorCollected implements Collected {
   }
 
   @Override
+  public Optional<List<ActiveSummary>> activeSummaries() {
+    return Optional.of(protocol.activeSummaries(collector.batches()));
+  }
+
+  @Override
   public String toString() {
     return description();
   }

@@ -26,19 +26,16 @@ test.describe('sign-in', () => {
   test.use({ role: null });
 
   test(
-    'T-E2E-043 the viewer signs in on /login and lands on the overview shell',
+    'T-E2E-043 the viewer signs in on /login and lands on the live console shell',
     { annotation: AUTH },
     async ({ page, seed }) => {
       await page.goto('/login');
       await signIn(page, seed.users.viewer, rolePassword(seed, 'viewer'));
       await expectShell(page);
-      await expectUrl(
-        page,
-        (s) => s.path === '/overview',
-        'the default screen after sign-in is /overview',
-      );
-      // The overview screen itself (WO-31), not a placeholder.
-      await expect(page.getByTestId('overview-page')).toBeVisible();
+      // The start page is the live console since ADR-0011 C-329 (1) (it was /overview).
+      await expectUrl(page, (s) => s.path === '/live', 'the default screen after sign-in is /live');
+      // The live console itself, not a placeholder.
+      await expect(page.getByTestId('live-page')).toBeVisible();
       await expect(page.getByTestId('route-pending')).toHaveCount(0);
       await page.getByTestId('account-menu').click();
       await expect(page.getByText(t('shell:role.viewer'), { exact: false })).toBeVisible();
@@ -85,11 +82,8 @@ test.describe('sign-in', () => {
       await page.goto(`/login?next=${encodeURIComponent('//evil.example/x')}`);
       await signIn(page, seed.users.viewer, rolePassword(seed, 'viewer'));
       await expectShell(page);
-      await expectUrl(
-        page,
-        (s) => s.path === '/overview',
-        'a foreign next falls back to /overview',
-      );
+      // The fallback is the start page, /live since ADR-0011 C-329 (1).
+      await expectUrl(page, (s) => s.path === '/live', 'a foreign next falls back to /live');
       expect(new URL(page.url()).origin).toBe(new URL(seed.stack_url).origin);
     },
   );

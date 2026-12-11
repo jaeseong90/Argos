@@ -39,7 +39,9 @@ class ConfigKeysTest {
     {"enabled", "true", "Y"},
     {"agent.disabled", "false", "-"},
     {"sampling.profile.slow-threshold-ms", "1000", "Y"},
-    {"sampling.profile.normal-rate", "0.1", "Y"},
+    // ADR-0011 C-330: every normal profile by default, at most 50 a second.
+    {"sampling.profile.normal-rate", "1.0", "Y"},
+    {"sampling.profile.normal-max-per-second", "50", "Y"},
     {"sampling.profile.max-steps", "1000", "Y"},
     {"capture.query-string", "off", "N"},
     {"capture.query-string.whitelist", "", "N"},
@@ -109,6 +111,8 @@ class ConfigKeysTest {
     {"active.snapshot-interval-seconds", "5", "Y"},
     // ADR-0011 C-319: the active detail.
     {"active.detail-min-ms", "1000", "Y"},
+    // ADR-0011 C-329 (5): the 1-second active summary of the live console.
+    {"active.summary-interval-ms", "1000", "Y"},
     {"sql.max-length", "65536", "N"},
     {"sql.backslash-escape", "true", "N"},
     {"sql.keep-hints", "false", "N"},
@@ -135,7 +139,7 @@ class ConfigKeysTest {
       "sampling.**, instrumentation.disabled, instrumentation.ignore-*, log.level, enabled,"
           + " transaction.slow-stack.*, capture.error-message-max-length, capture.stack-depth,"
           + " instrumentation.app-packages, async.step, active.snapshot-interval-seconds,"
-          + " active.detail-min-ms,"
+          + " active.detail-min-ms, active.summary-interval-ms,"
           + " metrics.interval-seconds, transaction.max-duration-ms, logs.enabled, logs.level,"
           + " logs.exclude-loggers, logs.max-per-second, logs.mask-keys, logs.capture-stdout,"
           + " metrics.micrometer.enabled, metrics.gc-events.enabled,"

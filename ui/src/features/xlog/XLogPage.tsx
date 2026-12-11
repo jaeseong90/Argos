@@ -6,7 +6,11 @@
 // otherwise), sampling "Showing N of M", the latency threshold of the response, collection outage
 // shading and event markers (alert= emphasised), drag or keyboard selection → `sel=` → summary
 // and transaction list (SelectionSummaryPanel, TxListPanel), point click → transaction detail
-// with the `ts` hint and the `back` link (ADR-0010 C-206). All shared state is URL state (XLogQ).
+// with the `ts` hint and the `back` link (ADR-0010 C-206). ADR-0011 C-331: the y perspective
+// (`y`: response time or a stored measure, `scale` lin/log), the drag mode (select a region or zoom
+// the time range, with Back and Reset over a page-local stack, only the current range in the URL)
+// and the group tabs of the drag analysis (`group`: the list or the selection grouped on the
+// server). All shared state is URL state (XLogQ); the drag mode is a session choice.
 import { useQuery } from '@tanstack/react-query';
 import {
   lazy,
@@ -35,9 +39,11 @@ import { PartialBanner } from '../../components/PartialBanner';
 import { useRegisterFilterLabels } from '../../routes/filterLabels';
 import { useAppId } from '../../routes/navigation';
 import { resolveForQuery } from '../../state/timeRange';
-import { XLogQ, type Filter, type TimeRange } from '../../state/urlState';
+import { XLogQ, type Filter, type TimeRange, type XLogGroupTab } from '../../state/urlState';
 import { useClock, useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
+import type { TimeBand } from '../../xlog/overlayMarks';
+import type { YField } from '../../xlog/perspective';
 import type { SamplingInfo } from '../../xlog/sampling';
 import { DEFAULT_CAPACITY, XLogBuffer } from '../../xlog/XLogBuffer';
 import { XLogCanvas, type XLogCanvasHandle, type XLogSelection } from '../../xlog/XLogCanvas';
@@ -48,11 +54,12 @@ import { mergeErrorClassNames, xlogFilterValueLabel, type ErrorClassNames } from
 import { LocalDictionary } from './data/dictionary';
 import { eventMarkers, metaOutages } from './data/marks';
 import { useXLogPerf } from './data/perfHook';
-import { rectFromSelection, selectionFromRect } from './data/selection';
+import { rectFromSelection, SEL_UNBOUNDED_MS, selectionFromRect } from './data/selection';
 import { formatU64 } from './data/u64';
 import { useXLogPoints } from './data/useXLogPoints';
 import { fetchAppEvents } from './data/xlogApi';
 import { xlogRequest, type XLogRequestQuery } from './data/xlogQuery';
+import { AnalysisTabs } from './groups/AnalysisTabs';
 import { transactionDetailUrl } from './list/detailLink';
 import type { ListPreviewSource, XLogListChange } from './list/TxListPanel';
 import { UnappliedFilters } from './list/UnappliedFilters';
@@ -60,6 +67,17 @@ import type { UseXLogLiveOptions, XLogLiveState } from './live/useXLogLive';
 import { suggestLogAxis } from './logAxisHint';
 import type { SummaryTiming } from './summary/summaryModel';
 import { XLogThreshold, XLogToolbar } from './toolbar/XLogToolbar';
+import { useXLogDragMode } from './zoom/dragMode';
+import {
+  currentZoomStack,
+  EMPTY_ZOOM_STACK,
+  popZoom,
+  pushZoom,
+  resetZoom,
+  restoreActions,
+  zoomRange,
+  type ZoomStack,
+} from './zoom/zoomStack';
 
 import './xlogPage.css';
 
@@ -87,6 +105,10 @@ const XLogLiveSource = lazy(async () => ({
 }));
 const XLogAltTable = lazy(async () => ({
   default: (await import('./a11y/XLogAltTable')).XLogAltTable,
+}));
+// The group tabs of the drag analysis (ADR-0011 C-331 (5)): loaded when a group tab is chosen.
+const XLogGroupsPanel = lazy(async () => ({
+  default: (await import('./groups/XLogGroupsPanel')).XLogGroupsPanel,
 }));
 
 const noop = (): void => undefined;
@@ -144,6 +166,11 @@ export function XLogPage() {
 
   const live = state.live;
   const buffer = live ? liveBuffer : staticBuffer;
+  // The y perspective (ADR-0011 C-331 (1)): only its extra column is fetched.
+  const yField: YField = state.y;
+  const dragMode = useXLogDragMode((s) => s.mode);
+  const setDragMode = useXLogDragMode((s) => s.setMode);
+  const [zoomStack, setZoomStack] = useState<ZoomStack>(EMPTY_ZOOM_STACK);
   const perf = useXLogPerf(buffer, canvasRef);
 
   // Filters: one vocabulary with the list and the summary (api/transactionSearch.ts). The key
@@ -165,7 +192,7 @@ export function XLogPage() {
   const requestJson =
     live || pointFilters.empty || appIdOrNull === null || rangeTooLong
       ? null
-      : JSON.stringify(xlogRequest(staticRange, state.kind, pointFilters));
+      : JSON.stringify(xlogRequest(staticRange, state.kind, pointFilters, yField));
   const staticQuery = useMemo(
     () => (requestJson === null ? null : (JSON.parse(requestJson) as XLogRequestQuery)),
     [requestJson],
@@ -192,9 +219,10 @@ export function XLogPage() {
       kind,
       filters: pointFilters,
       buffer: liveBuffer,
+      yField,
       attempt,
     }),
-    [appIdOrNull, appId, env, kind, pointFilters, liveBuffer, attempt],
+    [appIdOrNull, appId, env, kind, pointFilters, liveBuffer, yField, attempt],
   );
   const [liveReport, setLiveReport] = useState<XLogLiveState | null>(null);
   const liveData = live ? (liveReport ?? LIVE_PENDING) : LIVE_IDLE;
@@ -256,14 +284,22 @@ export function XLogPage() {
       env: state.env,
       filters: state.filters,
       sort: state.sort,
-      sel: state.sel,
+      // The explorer's selection bounds are response times: another perspective's y bounds are
+      // left out (the time band stays).
+      sel:
+        state.sel === undefined || yField === 'elapsed'
+          ? state.sel
+          : { ...state.sel, msMin: 0, msMax: SEL_UNBOUNDED_MS },
     }),
-    [state.time, state.kind, state.env, state.filters, state.sort, state.sel],
+    [state.time, state.kind, state.env, state.filters, state.sort, state.sel, yField],
   );
   // The list previews a new selection from these points while its server search runs (C-204):
   // only when they are the points of the current range, kind and filters, all applied by the
   // points API.
-  const previewApplicable = status === 'ready' && pointFilters.unapplied.length === 0;
+  // The preview rows are cut by response time: another perspective waits for the server list,
+  // which applies its y range (C-331 (6)).
+  const previewApplicable =
+    status === 'ready' && pointFilters.unapplied.length === 0 && yField === 'elapsed';
   const previewSampled = sampling !== null && sampling.shown < sampling.total;
   // The sampling facts of the response decide which preview rows are exactly the server's first
   // rows (previewRows.ts exactPreview): without them a sampled response previews nothing and the
@@ -304,6 +340,58 @@ export function XLogPage() {
     },
     [dispatch, selectionStarted, frozenFrom, frozenTo],
   );
+  // Time zoom (C-331 (4)): the view before is pushed on the page's stack; the URL gets the range.
+  const timeState = state.time;
+  const onZoom = useCallback(
+    (band: TimeBand) => {
+      const next = zoomRange(band.t1, band.t2);
+      if (next === null) {
+        return;
+      }
+      setZoomStack((stack) =>
+        pushZoom(
+          stack,
+          { time: timeState, live, from: Math.round(range.from), to: Math.round(range.to) },
+          next,
+        ),
+      );
+      dispatch({ type: 'chartDrag', from: next.from, to: next.to });
+    },
+    [dispatch, timeState, live, range.from, range.to],
+  );
+  const zoomApplies = currentZoomStack(zoomStack, state.time);
+  const zoomBack = (): void => {
+    const popped = popZoom(zoomStack, state.time);
+    if (popped === null) {
+      return;
+    }
+    setZoomStack(popped.stack);
+    for (const action of restoreActions(popped.view)) {
+      dispatch(action);
+    }
+  };
+  const zoomReset = (): void => {
+    const first = resetZoom(zoomStack, state.time);
+    if (first === null) {
+      return;
+    }
+    setZoomStack(EMPTY_ZOOM_STACK);
+    for (const action of restoreActions(first)) {
+      dispatch(action);
+    }
+  };
+  // A new perspective keeps the selection's time band; its y bounds were in the old unit.
+  const onYField = (y: YField): void => {
+    const sel = state.sel;
+    set(sel === undefined ? { y } : { y, sel: { ...sel, msMin: 0, msMax: SEL_UNBOUNDED_MS } }, {
+      replace: true,
+    });
+  };
+  const groupTab: XLogGroupTab = state.group;
+  const onGroupTab = (group: XLogGroupTab): void => {
+    set({ group }, { replace: true });
+  };
+
   const onPointClick = useCallback(
     (index: number) => {
       const txId = formatU64(buffer.txIdHi[index] ?? 0, buffer.txIdLo[index] ?? 0);
@@ -380,8 +468,13 @@ export function XLogPage() {
   // offer the log axis (audit A-11). The buffer changes in place: its version is the key.
   const bufferVersion = buffer.version;
   const offerLogAxis = useMemo(
-    () => state.y !== 'log' && hasData && bufferVersion >= 0 && suggestLogAxis(buffer),
-    [state.y, hasData, buffer, bufferVersion],
+    () =>
+      state.scale !== 'log' &&
+      yField === 'elapsed' &&
+      hasData &&
+      bufferVersion >= 0 &&
+      suggestLogAxis(buffer),
+    [state.scale, yField, hasData, buffer, bufferVersion],
   );
   const noPoints = !rangeTooLong && status === 'ready' && buffer.size === 0;
   // "N requests excluded in this range" for an empty chart (D-19, docs/15 §6.7, 05 §2.0-8); null
@@ -463,7 +556,10 @@ export function XLogPage() {
         from={range.from}
         to={range.to}
         colorBy={state.color}
-        yScale={state.y === 'log' ? 'log' : 'linear'}
+        yScale={state.scale === 'log' ? 'log' : 'linear'}
+        yField={yField}
+        dragMode={dragMode}
+        onZoom={onZoom}
         threshold={threshold}
         sampling={sampling}
         selection={selection}
@@ -510,10 +606,17 @@ export function XLogPage() {
             onColorBy={(color) => {
               set({ color }, { replace: true });
             }}
-            yAxis={state.y}
-            onYAxis={(y) => {
-              set({ y }, { replace: true });
+            yField={yField}
+            onYField={onYField}
+            yAxis={state.scale}
+            onYAxis={(scale) => {
+              set({ scale }, { replace: true });
             }}
+            dragMode={dragMode}
+            onDragMode={setDragMode}
+            zoomDepth={zoomApplies.entries.length}
+            onZoomBack={zoomBack}
+            onZoomReset={zoomReset}
             live={live}
             paused={liveData.paused}
             onPause={liveData.pause}
@@ -561,7 +664,7 @@ export function XLogPage() {
                   title={t('xlog:page.logHintReason')}
                   aria-describedby="xlog-log-hint-reason"
                   onClick={() => {
-                    set({ y: 'log' }, { replace: true });
+                    set({ scale: 'log' }, { replace: true });
                   }}
                   data-testid="xlog-log-hint"
                 >
@@ -627,6 +730,7 @@ export function XLogPage() {
                   kind: state.kind,
                   filters: state.filters,
                   sel: state.sel,
+                  y: yField,
                 }}
                 buffer={buffer}
                 dictionary={dictionary}
@@ -649,22 +753,42 @@ export function XLogPage() {
           </div>
         </div>
         <div className="xlog-page__panel xlog-page__list">
-          <Suspense fallback={null}>
-            <TxListPanel
-              appId={appId}
-              query={{
-                time: state.time,
-                kind: state.kind,
-                filters: state.filters,
-                sort: state.sort,
-                sel: state.sel,
-                cols: state.cols,
-              }}
-              onQueryChange={onListChange}
-              back={back}
-              preview={listPreview}
-            />
-          </Suspense>
+          <AnalysisTabs active={groupTab} onChange={onGroupTab}>
+            <Suspense fallback={null}>
+              {groupTab === 'transactions' ? (
+                <TxListPanel
+                  appId={appId}
+                  query={{
+                    time: state.time,
+                    kind: state.kind,
+                    filters: state.filters,
+                    sort: state.sort,
+                    sel: state.sel,
+                    y: yField,
+                    cols: state.cols,
+                  }}
+                  onQueryChange={onListChange}
+                  back={back}
+                  preview={listPreview}
+                />
+              ) : (
+                <XLogGroupsPanel
+                  appId={appId}
+                  query={{
+                    time: state.time,
+                    kind: state.kind,
+                    filters: state.filters,
+                    sel: state.sel,
+                    y: yField,
+                  }}
+                  tab={groupTab}
+                  onFilter={(filters) => {
+                    set({ filters, group: 'transactions' });
+                  }}
+                />
+              )}
+            </Suspense>
+          </AnalysisTabs>
         </div>
       </div>
     </section>

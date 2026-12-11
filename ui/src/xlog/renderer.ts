@@ -29,6 +29,7 @@ import {
 } from '../styles/tokens';
 
 import { hatchSegments, type OverlayMarker, type PlotBand } from './overlayMarks';
+import type { YField } from './perspective';
 import {
   dataRectToPixels,
   linearTicks,
@@ -126,7 +127,11 @@ export const STATUS_COLORS: readonly string[] = lightColors(STATUS_TOKENS);
 export const CATEGORY_PALETTE: readonly string[] = lightColors(CATEGORY_TOKENS);
 export const OTHER_COLOR: string = colorTokens[OTHER_TOKEN];
 
-export type ColorBy = 'status' | 'instance' | 'service';
+/**
+ * Colour basis: status, instance, top services, or the application of each point (`source`, the
+ * merged multi-application plot of the live console, ADR-0011 C-329 (2)).
+ */
+export type ColorBy = 'status' | 'instance' | 'service' | 'source';
 export type DrawMode = 'path' | 'rect' | 'pixels';
 
 export interface LegendEntry {
@@ -171,7 +176,7 @@ export function statusColorMapping(color: ColorReader = resolveColor): ColorMapp
  * realtime data arrives, so an entity keeps its colour.
  */
 export function categoryColorMapping(
-  colorBy: 'instance' | 'service',
+  colorBy: 'instance' | 'service' | 'source',
   buffer: XLogBuffer,
   dictionary: XLogDictionary,
   maxColors: number = CATEGORY_PALETTE.length,
@@ -180,8 +185,17 @@ export function categoryColorMapping(
   const palette = CATEGORY_TOKENS.map((token) => color(token));
   const other = color(OTHER_TOKEN);
   const keyCount =
-    colorBy === 'instance' ? dictionary.instances.length : dictionary.services.length;
-  const column = colorBy === 'instance' ? buffer.instance : buffer.service;
+    colorBy === 'instance'
+      ? dictionary.instances.length
+      : colorBy === 'source'
+        ? (dictionary.sources?.length ?? 0)
+        : dictionary.services.length;
+  const column =
+    colorBy === 'instance'
+      ? buffer.instance
+      : colorBy === 'source'
+        ? buffer.source
+        : buffer.service;
   const counts = new Uint32Array(keyCount);
   for (let i = 0; i < buffer.size; i += 1) {
     const key = column[buffer.physical(i)] ?? 0;
@@ -195,7 +209,11 @@ export function categoryColorMapping(
       ranked.push(key);
     }
   }
-  ranked.sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0) || a - b);
+  // Applications keep the colour of their place in the selection (stable on a wall screen, C-329
+  // (2)); instances and services are ranked by their points.
+  if (colorBy !== 'source') {
+    ranked.sort((a, b) => (counts[b] ?? 0) - (counts[a] ?? 0) || a - b);
+  }
   const top = ranked.slice(0, Math.min(maxColors, palette.length));
   // Slot 0 = other (drawn first), slot r + 1 = rank r.
   const slotOfKey = new Uint8Array(keyCount);
@@ -237,6 +255,11 @@ export interface PointLayerInput {
   readonly forceFull?: boolean;
   /** Point edge length in CSS px (default POINT_SIZE); a change redraws the whole layer. */
   readonly pointSize?: number;
+  /**
+   * The y perspective (ADR-0011 C-331 (1)); default the response time. Points without a value in
+   * it (NOT_MEASURED, negative) are not drawn. A change redraws the whole layer.
+   */
+  readonly yField?: YField;
 }
 
 export interface PointLayerStats {
@@ -305,6 +328,8 @@ export class PointLayer {
   private dpr = 1;
   /** Point edge length in CSS px of the frame being drawn (PointLayerInput.pointSize). */
   private pointCss = POINT_SIZE;
+  /** The y perspective of the frame being drawn (PointLayerInput.yField). */
+  private yField: YField = 'elapsed';
   private visible = new Uint32Array(0);
   private slots = new Uint8Array(0);
   private order = new Uint32Array(0);
@@ -365,6 +390,7 @@ export class PointLayer {
 
   draw(input: PointLayerInput): PointLayerStats {
     const { buffer, scale, mapping, mode } = input;
+    this.yField = input.yField ?? 'elapsed';
     this.pointCss =
       input.pointSize !== undefined && Number.isFinite(input.pointSize) && input.pointSize > 0
         ? input.pointSize
@@ -378,6 +404,7 @@ export class PointLayer {
       scale.yMax,
       scale.yType,
       mode,
+      this.yField,
       mapping.colorBy,
       // The colours themselves: a theme change redraws every point (no incremental frame).
       mapping.colors.join(','),
@@ -499,7 +526,7 @@ export class PointLayer {
    */
   private ensureRows(buffer: XLogBuffer, scale: PlotScale, size: number): Int32Array {
     const height = this.height;
-    const key = `${String(height)}|${String(scale.yMax)}|${scale.yType}|${String(size)}`;
+    const key = `${String(height)}|${String(scale.yMax)}|${scale.yType}|${String(size)}|${this.yField}`;
     const state = this.rowState;
     if (this.rows.length < buffer.capacity) {
       this.rows = new Int32Array(buffer.capacity);
@@ -512,7 +539,8 @@ export class PointLayer {
       first = fresh >= 0 && fresh <= buffer.size ? buffer.size - fresh : 0;
     }
     const rows = this.rows;
-    const elapsed = buffer.elapsed;
+    // The perspective's values; a point without one (negative) is skipped by drawPoints.
+    const elapsed = buffer.column(this.yField);
     const half = size >> 1;
     const log = scale.yType === 'log';
     const yK = log ? height / Math.log10(scale.yMax + 1) : height / scale.yMax;
@@ -575,14 +603,21 @@ export class PointLayer {
         ? buffer.instance
         : mapping.colorBy === 'service'
           ? buffer.service
-          : null;
+          : mapping.colorBy === 'source'
+            ? buffer.source
+            : null;
     const slotOfKey = mapping.slotOfKey;
     const keyLimit = slotOfKey === null ? 0 : slotOfKey.length;
+    // Another perspective than the response time: points without a value are not drawn (C-331).
+    const yValues = this.yField === 'elapsed' ? null : buffer.column(this.yField);
     let count = 0;
     let pendingFrom = buffer.size;
     for (let logical = firstLogical; logical < buffer.size; logical += 1) {
       const p = buffer.physical(logical);
       const t = ts[p] ?? 0;
+      if (yValues !== null && (yValues[p] ?? 0) < 0) {
+        continue;
+      }
       if (t > to) {
         // After the range end: may come into view when the window moves on (realtime).
         if (pendingFrom === buffer.size) {
@@ -737,6 +772,8 @@ export interface OverlayInput {
   /** Tick label; `stepMs` is the spacing of the ticks (labels drop seconds from one minute on). */
   readonly formatTime: (ts: number, stepMs?: number) => string;
   readonly formatDuration: (ms: number) => string;
+  /** Label only whole values on the y axis (count perspectives, ADR-0011 C-331 (1)). */
+  readonly integerTicks?: boolean;
   /** Latency threshold in ms, drawn as a dashed line; null hides it. */
   readonly threshold: number | null;
   readonly thresholdLabel: string;
@@ -835,9 +872,10 @@ export type OverlayContext = Pick<
   textBaseline: CanvasTextBaseline;
 };
 
-/** Y axis tick values for the scale. */
-export function yTicks(scale: PlotScale): number[] {
-  return scale.yType === 'log' ? logTicks(scale.yMax) : linearTicks(scale.yMax, 5);
+/** Y axis tick values for the scale (whole values only for a count axis). */
+export function yTicks(scale: PlotScale, integer = false): number[] {
+  const ticks = scale.yType === 'log' ? logTicks(scale.yMax) : linearTicks(scale.yMax, 5);
+  return integer ? ticks.filter((value) => Number.isInteger(value)) : ticks;
 }
 
 /**
@@ -983,7 +1021,7 @@ export function drawOverlay(ctx: OverlayContext, input: OverlayInput): void {
   // Y grid and labels.
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  for (const value of yTicks(scale)) {
+  for (const value of yTicks(scale, input.integerTicks === true)) {
     const y = Math.round(top + yOf(scale, value)) + 0.5;
     ctx.strokeStyle = colors.grid;
     ctx.beginPath();

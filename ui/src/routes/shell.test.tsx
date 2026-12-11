@@ -278,11 +278,12 @@ describe('shell: side menu (docs/15 §3.3)', () => {
       [...screen.getByTestId('side-menu').querySelectorAll('button.side-menu__fold')].map(
         (b) => [b.getAttribute('data-area'), b.getAttribute('aria-expanded')] as const,
       );
-    // One-screen areas (overview, logs) have no heading to fold (ADR-0011 C-293). On an APM screen
-    // only APM is open; the old stored choices are ignored (C-325 replaces them).
-    for (const single of ['overview', 'logs']) {
-      expect(screen.queryByTestId(`side-menu-fold-${single}`)).toBeNull();
-    }
+    // One-screen areas (logs) have no heading to fold (ADR-0011 C-293). The overview area had one
+    // screen too until the live console joined it (C-329 (1)): it now has a heading like the other
+    // areas with several screens. On an APM screen only APM is open; the old stored choices are
+    // ignored (C-325 replaces them).
+    expect(screen.queryByTestId('side-menu-fold-logs')).toBeNull();
+    expect(fold('overview')).toHaveAttribute('aria-expanded', 'false');
     for (const [area, expanded] of headings()) {
       expect(expanded, `${String(area)} on an APM screen`).toBe(area === 'apm' ? 'true' : 'false');
     }
@@ -464,7 +465,8 @@ describe('T-UI-003 shell and the URL state (docs/15 §4.2, SEC-64)', () => {
   it('T-SEC-64 the start page redirect also reports invalid items', async () => {
     const app = await shellAt('/?kind=nope&from=now-1h');
     expect(await screen.findByTestId('url-restore-notice', {}, FIND)).toBeInTheDocument();
-    expect(app.url()).toBe('/overview?from=now-1h');
+    // The start page is the live console since ADR-0011 C-329 (1) (it was /overview).
+    expect(app.url()).toBe('/live?from=now-1h');
   });
 
   it('disables the batch kind for an application without batch jobs in the last 7 days (C-205 (4))', async () => {
@@ -1074,10 +1076,13 @@ describe('shell: live regions announce state changes only (WCAG 4.1.3)', () => {
   });
 });
 
-describe('shell: kiosk only on the overview, the dashboard and active (docs/15 §3.4)', () => {
+describe('shell: kiosk only on the live console, the overview, the dashboard and active (docs/15 §3.4)', () => {
+  // The live console joined the kiosk screens with ADR-0011 C-329 (1) (a wall screen).
   it('applies to exactly those screens', () => {
     for (const def of SCREENS) {
-      expect(kioskApplies(true, def)).toBe(['overview', 'dashboard', 'active'].includes(def.id));
+      expect(kioskApplies(true, def)).toBe(
+        ['live', 'overview', 'dashboard', 'active'].includes(def.id),
+      );
       expect(kioskApplies(false, def)).toBe(false);
     }
     expect(kioskApplies(true, null)).toBe(false);

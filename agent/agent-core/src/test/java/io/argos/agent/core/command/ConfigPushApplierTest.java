@@ -7,6 +7,7 @@ import io.argos.agent.bootstrap.CaptureConfig;
 import io.argos.agent.bootstrap.KillSwitch;
 import io.argos.agent.bootstrap.ModuleHealth;
 import io.argos.agent.core.config.ConfigHash;
+import io.argos.agent.core.config.ConfigKeys;
 import io.argos.agent.core.config.EffectiveConfig.Source;
 import io.argos.agent.core.log.LogCapture;
 import io.argos.agent.core.masking.Masker;
@@ -351,6 +352,40 @@ class ConfigPushApplierTest {
     assertThat(f.runtime.tracerImpl().sampler().normalRate()).isCloseTo(0.05, within());
     f.sampling.throttle(1.0f);
     assertThat(f.runtime.tracerImpl().sampler().normalRate()).isCloseTo(0.05, within());
+  }
+
+  @Test
+  @Tag("req:C-329")
+  @Tag("req:C-330")
+  @DisplayName(
+      "T-AG-130c with the default allow list a remote active.summary-interval-ms and"
+          + " sampling.profile.normal-max-per-second apply at run time (summary cadence read by"
+          + " argos-metrics, the tracer's cap); 999 is rejected")
+  void liveConsoleKeys() throws Exception {
+    RemoteFixture f = fixture(RemoteFixture.required());
+    assertThat(f.applier.appliesAtRunTime(ConfigKeys.ACTIVE_SUMMARY_INTERVAL_MS)).isTrue();
+    assertThat(f.applier.appliesAtRunTime(ConfigKeys.NORMAL_MAX_PER_SECOND)).isTrue();
+    assertThat(f.runtime.tracerImpl().sampler().normalRate()).isCloseTo(1.0, within());
+    assertThat(f.runtime.tracerImpl().sampler().normalMaxPerSecond()).isEqualTo(50);
+
+    ConfigApplyResult result =
+        f.pushes.apply(
+            push(
+                "c-1",
+                "active.summary-interval-ms",
+                "0",
+                "sampling.profile.normal-max-per-second",
+                "200"));
+    assertThat(result.getAppliedKeysList())
+        .containsExactlyInAnyOrder(
+            "active.summary-interval-ms", "sampling.profile.normal-max-per-second");
+    assertThat(f.config.config().activeSummaryIntervalMs()).isZero();
+    assertThat(f.runtime.tracerImpl().sampler().normalMaxPerSecond()).isEqualTo(200);
+
+    ConfigApplyResult invalid = f.pushes.apply(push("c-2", "active.summary-interval-ms", "999"));
+    assertThat(invalid.getAppliedKeysList()).isEmpty();
+    assertThat(rejected(invalid)).containsOnlyKeys("active.summary-interval-ms");
+    assertThat(f.config.config().activeSummaryIntervalMs()).isZero();
   }
 
   private static org.assertj.core.data.Offset<Double> within() {

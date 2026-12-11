@@ -60,8 +60,19 @@ public interface Collected {
     return Optional.empty();
   }
 
-  /** Every active-transaction snapshot as received (11 ActiveTransactionSnapshot; WO-16). */
+  /**
+   * Every full active-transaction snapshot as received (11 ActiveTransactionSnapshot; WO-16); the
+   * 1-second summaries are in {@link #activeSummaries()}.
+   */
   default Optional<List<ActiveSnapshot>> activeSnapshots() {
+    return Optional.empty();
+  }
+
+  /**
+   * Every 1-second active summary as received ({@code summary_only}, ADR-0011 C-329 (5)). Empty for
+   * a source without a session.
+   */
+  default Optional<List<ActiveSummary>> activeSummaries() {
     return Optional.empty();
   }
 
@@ -178,6 +189,28 @@ public interface Collected {
       List<Long> buckets) {
     public ExtRow {
       buckets = List.copyOf(buckets);
+    }
+  }
+
+  /**
+   * One 1-second active summary (ADR-0011 C-329 (5)).
+   *
+   * @param snapshotTsMs {@code snapshot_ts_ms}
+   * @param totalActive {@code total_active} (every running transaction)
+   * @param truncated {@code truncated}
+   * @param elapsedMs {@code elapsed_ms} as sent (descending, at most 500)
+   * @param items items the message carried (0 for a summary)
+   * @param receivedAtMs when the collector received it
+   */
+  record ActiveSummary(
+      long snapshotTsMs,
+      long totalActive,
+      boolean truncated,
+      List<Long> elapsedMs,
+      int items,
+      long receivedAtMs) {
+    public ActiveSummary {
+      elapsedMs = List.copyOf(elapsedMs);
     }
   }
 

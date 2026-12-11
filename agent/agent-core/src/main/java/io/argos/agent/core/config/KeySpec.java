@@ -158,6 +158,7 @@ public final class KeySpec {
   private final String description;
   private final long min;
   private final long max;
+  private final boolean orZero;
   private final double minDouble;
   private final double maxDouble;
   private final String[] enumValues;
@@ -180,6 +181,7 @@ public final class KeySpec {
     this.description = b.description;
     this.min = b.min;
     this.max = b.max;
+    this.orZero = b.orZero;
     this.minDouble = b.minDouble;
     this.maxDouble = b.maxDouble;
     this.enumValues = b.enumValues.clone();
@@ -251,6 +253,14 @@ public final class KeySpec {
 
   public long max() {
     return max;
+  }
+
+  /**
+   * True when 0 is valid besides [{@link #min()}, {@link #max()}] (an integer key whose 0 turns a
+   * feature off, such as {@code active.summary-interval-ms}: 0 or 1000..5000).
+   */
+  public boolean orZero() {
+    return orZero;
   }
 
   public double minDouble() {
@@ -371,8 +381,12 @@ public final class KeySpec {
   }
 
   private long parseRange(long value) {
+    if (orZero && value == 0L) {
+      return value;
+    }
     if (value < min || value > max) {
-      throw new IllegalArgumentException("expected a value in [" + min + ", " + max + "]");
+      throw new IllegalArgumentException(
+          "expected " + (orZero ? "0 or " : "") + "a value in [" + min + ", " + max + "]");
     }
     return value;
   }
@@ -703,6 +717,7 @@ public final class KeySpec {
     private String description = "";
     private long min = Long.MIN_VALUE;
     private long max = Long.MAX_VALUE;
+    private boolean orZero;
     private double minDouble = -Double.MAX_VALUE;
     private double maxDouble = Double.MAX_VALUE;
     private String[] enumValues = new String[0];
@@ -747,6 +762,12 @@ public final class KeySpec {
     Builder range(long minimum, long maximum) {
       this.min = minimum;
       this.max = maximum;
+      return this;
+    }
+
+    /** 0 is valid besides the range (see {@link KeySpec#orZero()}). */
+    Builder orZero() {
+      this.orZero = true;
       return this;
     }
 

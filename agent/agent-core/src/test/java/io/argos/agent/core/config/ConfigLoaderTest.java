@@ -216,7 +216,7 @@ class ConfigLoaderTest {
                 + " expected a value in [1, 600000]; using the default");
     AgentConfig config = loaded.config();
     assertThat(config.maxSteps()).isEqualTo(1000);
-    assertThat(config.normalRate()).isEqualTo(0.1);
+    assertThat(config.normalRate()).as("the default (ADR-0011 C-330)").isEqualTo(1.0);
     assertThat(config.serverConnectTimeoutMs()).isEqualTo(5000);
     assertThat(config.captureUserIdMode()).isEqualTo("off"); // empty scalar = unset, no warning
     assertThat(loaded.effective().source("sampling.profile.max-steps")).isEqualTo(Source.DEFAULT);

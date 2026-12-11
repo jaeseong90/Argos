@@ -1022,6 +1022,7 @@
       "sloCreated": "SLO 생성",
       "sloChanged": "SLO 변경",
       "sloDeleted": "SLO 삭제",
+      "uiMenuChanged": "메뉴 표시 변경",
       "channelCreated": "알림 채널 생성",
       "channelUpdated": "알림 채널 변경",
       "channelDeleted": "알림 채널 삭제",
@@ -1076,5 +1077,24 @@
       "server": "서버"
     },
     "showLabel": "이 항목의 상세 보기"
+  },
+  "menu": {
+    "title": "메뉴 표시",
+    "description": "모든 사용자의 사이드 메뉴에 보일 영역과 화면을 고릅니다. 숨긴 화면도 링크로는 열리고 권한은 그대로입니다.",
+    "alwaysShown": "항상 표시",
+    "areaHidden": "영역 전체가 메뉴에서 숨겨집니다.",
+    "unread": "현재 설정을 읽지 못했습니다. 저장하면 이 설정으로 바뀝니다.",
+    "save": "저장",
+    "saving": "저장 중…",
+    "reset": "되돌리기",
+    "saved": "저장했습니다. 사용자가 다음에 페이지를 열 때 메뉴가 바뀝니다.",
+    "errors": {
+      "notHideable": "이 항목은 숨길 수 없습니다.",
+      "unknown": "서버가 모르는 이름입니다.",
+      "listNotHideable": "숨길 수 없는 항목이 목록에 있습니다.",
+      "listInvalid": "서버가 받지 않는 이름이 목록에 있습니다.",
+      "tooMany": "이름이 너무 많습니다. 목록마다 최대 100개입니다.",
+      "other": "거부됨: {{reason}}"
+    }
   }
 }

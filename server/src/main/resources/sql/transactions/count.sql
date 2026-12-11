@@ -7,12 +7,15 @@
 -- user_id matches plain-mode rows by uid and hashed-mode rows by uid_hash, the HMAC of uid with the
 -- application's salt (16 section 6.3; '' when the application has no hashed instances); remote_ip
 -- matches a full address exactly and a masked one by its masked form (/24, IPv6 /48; 14 §4.6).
+-- {y:Identifier} between y_min and y_max is the Y-axis rectangle of an XLog drag (ADR-0011 C-331 (6)):
+-- the server picks y from a fixed column list; elapsed_ms between 0 and 2^32 - 1 is no rectangle.
 -- @tables xlog
 SELECT count() AS total
 FROM {db}.{p}xlog
 PREWHERE app_id = {app:UInt32}
      AND ts >= {from:DateTime64(3, 'UTC')} AND ts < {to:DateTime64(3, 'UTC')}
      AND elapsed_ms >= {min_ms:UInt32} AND elapsed_ms <= {max_ms:UInt32}
+     AND {y:Identifier} >= {y_min:Int64} AND {y:Identifier} <= {y_max:Int64}
 WHERE kind IN {kinds:Array(String)}
   AND (length({services:Array(UInt64)}) = 0 OR service_id IN {services:Array(UInt64)})
   AND (length({instances:Array(UInt32)}) = 0 OR instance_id IN {instances:Array(UInt32)})
