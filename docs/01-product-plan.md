@@ -309,7 +309,18 @@ UI 라벨(ko)은 부록 B의 용어표를 따른다.
 
 ### 6.3 2.0 범위
 
-OTLP 수용(비Java), 이상 탐지, AI 분석(LLM 기반 장애 요약), RUM(브라우저), 멀티테넌시.
+OTLP 수용(비Java 트레이스·로그), 이상 탐지, AI 분석(LLM 기반 장애 요약), RUM(브라우저), 멀티테넌시. (호스트 지표용 OTLP 지표 수신은 호스트 에이전트와 함께 1.0으로 당김, ADR-0011 C-336)
+
+### 6.3a 통합 모니터링 범위 (ADR-0011, 2026-12-07~)
+
+제품 목표가 "Java APM"에서 "Java 서비스 중심 통합 모니터링"으로 바뀌었다(C-286). 1차 범위와 설계 문서:
+
+- DB 모니터링 4종(PostgreSQL·MySQL·SQL Server·Oracle, 자체 운영과 AWS Aurora·RDS): `docs/21-database-monitoring.md`
+- 네트워크 장비(SNMP)·토폴로지·전산실 화면: `docs/24`, `docs/25`, `docs/26`
+- 호스트(Rocky Linux·Amazon Linux·AWS EC2, 호스트 에이전트 = OpenTelemetry Collector + Argos 설정), AWS 계정 연결(EC2·MSK), Kafka(자체 운영·MSK) 브로커·토픽·컨슈머 그룹, 앱 없는 알림의 장애 연결: `docs/27-hosts-kafka-aws.md`(C-333~C-338)
+- 공통 구조(엔터티 카탈로그·범용 메트릭·통합 실행기·알림 엔진 하나): `docs/20-integrated-monitoring-architecture.md`
+
+아래 6.4의 "인프라 모니터링 전면" 비범위는 위 대상을 뺀 나머지(범용 서버·스토리지·가상화 전체 관리, Windows 호스트, 쿠버네티스 엔터티)를 뜻한다.
 
 ### 6.4 명시적 비범위 (1.0)
 

@@ -114,6 +114,7 @@ argos.integrations.cloudwatch.proxy	string	(none)
 argos.integrations.cloudwatch.request-timeout	duration	30s
 argos.integrations.driver-dir	string	/data/drivers
 argos.integrations.enabled	boolean	true
+argos.integrations.kafka.enabled	boolean	true
 argos.integrations.work-dir	string	data/integrations
 argos.jwt-key	string	(none)
 argos.jwt-key-file	string	conf/jwt.key

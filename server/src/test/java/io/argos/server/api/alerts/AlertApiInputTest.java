@@ -7,7 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.argos.server.alert.AlertRuleService;
 import io.argos.server.alert.engine.ActiveAlert;
 import io.argos.server.alert.rule.RuleCodec;
+import io.argos.server.alert.templates.AwsTemplates;
 import io.argos.server.alert.templates.DefaultTemplates;
+import io.argos.server.alert.templates.HostTemplates;
+import io.argos.server.alert.templates.KafkaTemplates;
 import io.argos.server.alert.templates.NetworkTemplates;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
@@ -186,12 +189,22 @@ class AlertApiInputTest {
     // templates (NDM, C-307 (8)). The
     // manual ones apply only when chosen.
     assertThat(templates).extracting(AlertRuleDtos.Template::key).doesNotHaveDuplicates();
-    // Two CloudWatch templates of managed databases (docs/21 section 5.4).
-    assertThat(templates).hasSize(37 + NetworkTemplates.all().size());
+    // Two CloudWatch templates of managed databases (docs/21 section 5.4). The host, EC2, MSK and
+    // Kafka templates (ADR-0011 C-333, docs/27 section 2.3) are manual, after the others.
+    Set<String> infra = new java.util.HashSet<>();
+    for (List<DefaultTemplates.Template> part :
+        List.of(HostTemplates.all(), AwsTemplates.all(), KafkaTemplates.all())) {
+      part.forEach(template -> infra.add(template.key()));
+    }
+    assertThat(templates).hasSize(37 + NetworkTemplates.all().size() + infra.size());
+    assertThat(templates.stream().filter(tpl -> infra.contains(tpl.key())))
+        .hasSize(infra.size())
+        .allSatisfy(tpl -> assertThat(tpl.appliesWhen()).isEqualTo("manual"));
     assertThat(
             templates.stream()
                 .filter(tpl -> tpl.appliesWhen().equals("manual"))
-                .filter(tpl -> !tpl.key().startsWith("ndm_")))
+                .filter(tpl -> !tpl.key().startsWith("ndm_"))
+                .filter(tpl -> !infra.contains(tpl.key())))
         .extracting(AlertRuleDtos.Template::key)
         .containsExactly(
             "jvm_crash",

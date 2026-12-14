@@ -252,7 +252,9 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/databases/:entityId/samples/:sampleId': { scope: 'once' },
   // The metrics explorer (C-295 (2)) and database monitoring (C-295 (4)).
   '/metrics': { scope: 'once' },
-  '/admin/integrations': { scope: 'once' },
+  // The integrations (C-295 (4)) with the tabs of docs/27 §4.6 (ADR-0011 C-333~C-336): AWS account,
+  // Kafka cluster and host token names.
+  '/admin/integrations': { scope: 'once', tabs: ['databases', 'aws', 'kafka', 'hosts'] },
   // Network devices (ADR-0011 C-307, T-SEC-120a): the list, one device and one interface (the
   // not-found states until the stack seeds SNMP devices with the payload in their strings), the
   // traps, the profiles and every tab of the administration (credential, range and device names).
@@ -281,6 +283,14 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/network/facility': { scope: 'once' },
   '/network/facility/rooms/:roomId': { scope: 'once' },
   '/network/facility/racks/:rackId': { scope: 'once' },
+  // Hosts and Kafka (docs/27 §4, ADR-0011 C-335, C-336, SEC-140~144): host names, tags, mount
+  // points and process names; cluster, broker, topic and consumer group names. One host, cluster
+  // and group: the not-found states until the stack seeds host agents and Kafka.
+  '/hosts': { scope: 'once' },
+  '/hosts/:entityId': { scope: 'once' },
+  '/kafka': { scope: 'once' },
+  '/kafka/:entityId': { scope: 'once' },
+  '/kafka/:entityId/groups/:groupEntityId': { scope: 'once' },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */
@@ -329,6 +339,11 @@ export interface RouteParams {
   /** A room and a rack of a site made by the sweep, names, labels and notes with a payload. */
   readonly roomId: string;
   readonly rackId: string;
+  /**
+   * A Kafka consumer group of the cluster `entityId` (C-335); the sweep seeds no Kafka, so by
+   * default a well-formed id of none (the group page's not-found state).
+   */
+  readonly groupEntityId?: string;
   /** The absolute range of the application's data. */
   readonly from: string;
   readonly to: string;
@@ -359,6 +374,7 @@ export function sweepPath(pattern: string, p: RouteParams, tab?: string): string
     mapId: p.mapId,
     roomId: p.roomId,
     rackId: p.rackId,
+    groupEntityId: p.groupEntityId ?? '18446744073709551614',
   };
   const path = pattern.replace(/:([A-Za-z]+)/g, (_, name: string) => {
     const value = values[name];

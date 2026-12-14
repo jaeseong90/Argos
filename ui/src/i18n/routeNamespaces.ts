@@ -85,7 +85,8 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'admin-instances': ['admin'],
   // Database monitoring targets (ADR-0011 C-295 (4)); the confirmation dialog uses admin texts.
   // The registration form's setup SQL step (ADR-0011 C-306) uses the database monitoring texts.
-  'admin-integrations': ['admin', 'dbm', 'integrations'],
+  // The AWS, Kafka and host agent tabs (ADR-0011 C-333~C-336) use the infrastructure texts.
+  'admin-integrations': ['admin', 'dbm', 'integrations', 'infra'],
   'admin-tokens': ['admin'],
   'admin-users': ['admin'],
   // The team databases tab (ADR-0011 C-295 (1)) uses the entity texts.
@@ -133,6 +134,12 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'network-facility': ['topology', 'network'],
   'network-facility-room': ['topology', 'network'],
   'network-facility-rack': ['topology', 'network'],
+  // Hosts and Kafka (docs/27 §4, ADR-0011 C-333~C-337).
+  hosts: ['infra'],
+  host: ['infra'],
+  kafka: ['infra'],
+  'kafka-cluster': ['infra'],
+  'kafka-group': ['infra'],
   // Global search (WO-39 lane B).
   search: ['search'],
   // /tx/:txId deep-link alias (routeTree.tsx), before it redirects to the transaction screen.

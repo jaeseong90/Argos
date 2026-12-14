@@ -8,6 +8,14 @@
 // Within an area the menu keeps the order of this table.
 import type { ComponentType } from 'react';
 
+import {
+  AdminIntegrationsQ,
+  HostQ,
+  HostsQ,
+  KafkaClusterQ,
+  KafkaGroupQ,
+  KafkaListQ,
+} from '../state/infraUrlState';
 import { LiveQ } from '../state/liveUrlState';
 import {
   AdminNetworkQ,
@@ -154,7 +162,12 @@ export type ScreenLabel =
   | 'networkFacilityRoom'
   | 'networkFacilityRack'
   | 'tvDashboards'
-  | 'adminNetwork';
+  | 'adminNetwork'
+  | 'hosts'
+  | 'host'
+  | 'kafka'
+  | 'kafkaCluster'
+  | 'kafkaGroup';
 
 /**
  * The scope controls of the top bar (docs/15 §3.2): application (the APM area's entity selector),
@@ -527,7 +540,7 @@ export const SCREENS: readonly ScreenDef[] = [
     path: 'admin/integrations',
     scope: 'global',
     label: 'adminIntegrations',
-    schema: CommonQ,
+    schema: AdminIntegrationsQ,
     area: 'admin',
     menu: true,
     permission: 'integrations.manage',
@@ -1050,6 +1063,79 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'C-327',
     unusedControls: ['env', 'kind'],
     load: () => import('../features/network/PerformancePage').then((m) => m.NetworkPerformancePage),
+  },
+  // Hosts and Kafka (docs/27 §4, ADR-0011 C-333~C-337): Rocky Linux and EC2 hosts (host agent,
+  // EC2, Java agent) and Kafka and MSK clusters with their brokers, topics and consumer groups.
+  {
+    id: 'hosts',
+    path: 'hosts',
+    scope: 'global',
+    label: 'hosts',
+    schema: HostsQ,
+    area: 'infrastructure',
+    beta: true,
+    menu: true,
+    permission: 'view',
+    owner: 'C-336',
+    // The figures are the last five minutes (30-second refresh); env is a host tag filter.
+    unusedControls: ['time', 'kind'],
+    load: () => import('../features/hosts/HostsPage').then((m) => m.HostsPage),
+  },
+  {
+    id: 'host',
+    path: 'hosts/:entityId',
+    scope: 'global',
+    label: 'host',
+    schema: HostQ,
+    area: 'infrastructure',
+    beta: true,
+    menu: false,
+    permission: 'view',
+    owner: 'C-336',
+    unusedControls: ['env', 'kind'],
+    load: () => import('../features/hosts/HostPage').then((m) => m.HostPage),
+  },
+  {
+    id: 'kafka',
+    path: 'kafka',
+    scope: 'global',
+    label: 'kafka',
+    schema: KafkaListQ,
+    area: 'infrastructure',
+    beta: true,
+    menu: true,
+    permission: 'view',
+    owner: 'C-335',
+    unusedControls: ['time', 'kind'],
+    load: () => import('../features/kafka/KafkaClustersPage').then((m) => m.KafkaClustersPage),
+  },
+  {
+    id: 'kafka-cluster',
+    path: 'kafka/:entityId',
+    scope: 'global',
+    label: 'kafkaCluster',
+    schema: KafkaClusterQ,
+    area: 'infrastructure',
+    beta: true,
+    menu: false,
+    permission: 'view',
+    owner: 'C-335',
+    unusedControls: ['env', 'kind'],
+    load: () => import('../features/kafka/KafkaClusterPage').then((m) => m.KafkaClusterPage),
+  },
+  {
+    id: 'kafka-group',
+    path: 'kafka/:entityId/groups/:groupEntityId',
+    scope: 'global',
+    label: 'kafkaGroup',
+    schema: KafkaGroupQ,
+    area: 'infrastructure',
+    beta: true,
+    menu: false,
+    permission: 'view',
+    owner: 'C-335',
+    unusedControls: ['env', 'kind'],
+    load: () => import('../features/kafka/KafkaGroupPage').then((m) => m.KafkaGroupPage),
   },
   // Application screens (AppLayout, /apps/:appId/...).
   {

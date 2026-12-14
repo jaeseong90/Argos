@@ -179,3 +179,18 @@ DB-FLEET·DB-ANALYSIS·NET-AREA·TOPO-FACILITY(서버)와 TOPO-FACILITY 보조 �
 
 - 시험 ID 범위: 에이전트 T-AG-130~139, 서버 T-SV-530~549, API T-API-370~379, UI T-UI-550~579, E2E `T-E2E-live-*`·`T-E2E-xlog-3x`, 보안 SEC-137(`pulse` 가시성: 볼 수 없는 앱 거부, 인스턴스·앱 이름은 untrusted)·SEC-138(XLog 묶음의 사용자·IP는 수집 모드를 따르고 원문을 새로 만들지 않음)·SEC-139(메뉴 설정 관리자·감사, 숨김은 권한이 아님). SEC-137~139는 지금 G2, 갈래 완료 때 M + `sec-gate1.tsv`(PJ-7과 같음).
 - 바뀌는 문서: 02 DSN-02-08 문구(표본 비율), 10(설정 키 2개, 1초 요약), 11(필드 6·7, 기능 이름), 12 §3.7(pulse), 13 §14(용량), 14(§4.5 가산, `/live/pulse`, `/xlog/groups`, `/ui/menu`, §5.3 토픽 표), 15(실시간 관제 절, XLog 관점·묶음·드래그, 메뉴), 16 §7.10, 06(SEC-137~139), 18(시험 행), CHANGELOG, `docs/upgrade/0.1.md`.
+
+## C-333~C-338: 호스트·EC2·Kafka·MSK와 앱 없는 장애 (사용자 승인 2026-12-13)
+
+사용자 요구(2026-12-11, 2026-12-13 "안했으면 이어서 계속 진행해"): 사내 수집 범위에 AWS EC2, Rocky Linux 호스트, 자체 운영 Kafka, AWS MSK를 넣고, 흐름이 끊기면 알림 → 장애 표시 → 담당자 처리(지금 Datadog이 하는 일)를 Argos가 한다. 설계 `docs/27-hosts-kafka-aws.md`.
+
+| ID | 결정 | 대안 | 이유 |
+|---|---|---|---|
+| C-333 | **범위**: 1차 범위(C-286)에 Kafka(자체 운영·MSK)를 더하고, 호스트(C-302)를 Rocky Linux·Amazon Linux와 EC2로 구체화한다. 새 엔터티 종류 `kafka_cluster`·`kafka_broker`·`kafka_consumer_group`, 예약 태그 `kafka_cluster`·`kafka_broker`·`consumer_group`, 지표 접두사 `host_`·`aws_ec2_`·`aws_msk_`·`kafka_`(27 §2). 템플릿 33종(27 §2.3, 라벨 `infra=<key>`, 끊김 템플릿은 `declare_incident=on_critical` 기본) | Kafka는 Java 클라이언트 계측만 | 사내 데이터 흐름이 MSK·Kafka로 이어지고, 흐름이 끊기면 앱은 정상으로 보이므로 브로커·토픽·그룹 쪽에서 봐야 한다 |
+| C-334 | **AWS 계정 연결**(27 §3.1): 계정·리전·인증(서버 기본 체인·액세스 키·AssumeRole) 단위로 EC2·MSK를 발견하고, EC2 장애 신호는 `DescribeInstanceStatus`(무료)로 1분, CloudWatch는 5분 기본, 읽기 전용 API 목록 고정, 월 비용 추정·상한(기본 USD 50 상당)으로 저장 거부. DB 대상별 CloudWatch 설정(C-301)은 유지 | 대상마다 자격 증명(C-301 방식), CloudWatch 1분 전부 | 인스턴스 수십~수백 대를 하나씩 등록할 수 없다. CloudWatch는 요청 지표마다 과금되므로 상태 검사를 무료 API로 받고 주기를 늘려야 사내 비용이 Datadog 대체 이유를 깎지 않는다 |
+| C-335 | **Kafka 통합**(27 §3.2): 서버 내장 통합 실행기에서 `kafka-clients` AdminClient만으로 메타데이터·오프셋·그룹을 읽는다(레코드 읽기·쓰기·오프셋 변경 금지, SEC-140). 추정 시간 지연은 끝 오프셋 이력 보간, 흐름 멈춤은 운영자가 고른 감시 토픽만. MSK는 AdminClient(도달 시, IAM 포함)와 CloudWatch(3.1) 둘 다, 엔터티는 ARN으로 하나 | Burrow·kafka_exporter 동봉, 브로커 JMX 먼저 | 외부 구성요소를 늘리지 않고 장애 가치가 가장 큰 신호(지연·정체·멈춤·오프라인 파티션)를 얻는다. 조용한 토픽 전부에 멈춤 알림을 걸면 오탐이 장애 등록을 망친다 |
+| C-336 | **호스트 에이전트 기술 확정**(C-302 PoC 대신 사용자 진행 지시로 확정, 27 §3.3): 호스트마다 업스트림 `otelcol-contrib`(고정 버전·SHA-256, Apache-2.0) + Argos 설정·설치 스크립트·systemd 유닛, 서버는 수집 포트에 OTLP/gRPC 지표 수신을 더한다(OTLP proto 들여옴, 호스트 토큰 `argos_h_` 분리). 다운 판정은 서버가 쓰는 `host_agent_up`(마지막 보고 60초). 프로세스 명령줄·인자·소유자·pid는 저장하지 않는다(SEC-143). Argos 전용 Collector 빌드는 v1.x | Java 독립 수집기(OSHI), 기존 Java 에이전트의 호스트 모드, 자체 Go 에이전트 | 검증된 호스트 수집(프로세스·파일시스템·EC2 메타데이터)을 바로 얻고, 나중의 파일 로그·JMX·스크레이프도 같은 바이너리로 받는다. JVM이 없는 호스트도 덮는다. 바이너리를 우리가 빌드하지 않아 공급망 부담이 작다(설치 스크립트가 고정 해시만 받음) |
+| C-337 | **앱 없는 알림의 장애 연결**(27 §3.4): `metric_query`·앱 없는 서버 규칙(자기 규칙 `argos_*` 제외)의 FIRING도 장애 규칙을 따른다. 붙이기 기준은 같은 규칙, 선언은 critical + `on_critical`. 엔진이 실제로 보낸 채널·팀을 `AlertTransition`에 실어 장애의 채널·팀(`incident_teams`, PG V046)으로 삼고, 앱 없는 장애는 관리자·전체 앱 사용자·장애 팀 구성원만 본다(SEC-144). 장애 상세에 영향 엔터티 | 앱 없는 장애는 관리자만 / 엔터티마다 장애 | 담당자(팀)가 받고 처리하는 흐름이 Datadog 대체의 핵심이다. 같은 규칙의 여러 그룹(브로커 3대)을 장애 하나로 묶어야 장애 목록이 소음이 되지 않는다 |
+| C-338 | **갈래와 번호**: INFRA-AWS(3.1 + 3.4) ‖ INFRA-KAFKA ‖ INFRA-HOST → INFRA-UI. PG V045(PM: 엔터티 종류)·V046~V049(27 §7), CH 없음. 시험 T-SV-600~699, T-UI-600~649, `T-E2E-infra-*`, 보안 SEC-140~144(지금 G2, 갈래 완료 때 M + `sec-gate1.tsv`). PM이 먼저 두는 것: `EntityKind` 3종, 예약 태그 3개, 템플릿 키 상수, 이 문서와 27 | 한 갈래로 순차 | 노트북 메모리(동시 3갈래 상한)와 토큰 비용. 서버 계약이 굳은 뒤 화면을 한 갈래가 그려야 경로·i18n 충돌이 없다 |
+
+- 바뀌는 문서: 01(범위·부록 A 템플릿), 02(데이터 분류표, 수집 경로 OTLP), 06(SEC-140~144), 12(통합 실행기 Kafka·AWS 계정, OTLP 수신), 13(용량), 14(27 §4 경로), 15(인프라 영역 화면), 16 §7.10(앱 없는 장애 가시성), 17(호스트 에이전트 설치·사내 번들), 18(시험 행), 20 §10(3단계 일부 당김), CHANGELOG.

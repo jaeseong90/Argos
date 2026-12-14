@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Golden configurations of the host agent template (ADR-0011 C-336): each line is a case name, a tab
+# and install.sh options separated by single spaces (no value holds a space). golden/<name>.yaml is
+# the expected output of "install.sh --print-config <options>" and of the server renderer
+# (HostAgentConfigRendererTest) for the same options. Regenerate after a template change with
+# deploy/host-agent/test/update-golden.sh and review the diff.
+minimal	--server argos.example.com:9100 --ec2 off
+full	--server argos.example.com:9100 --env prod --ca-file /tmp/argos-ca.pem --server-name argos.internal --ec2 on --process java --process pg=^postgres$|^postmaster$ --nginx-status-url http://127.0.0.1:8080/nginx_status --nginx-status-url http://localhost/status
+plaintext	--server 10.0.0.5:9100 --plaintext --env dev-1 --ec2 off --process web=^(httpd|nginx)$ --process my.app --nginx-status-url http://[::1]:8081/

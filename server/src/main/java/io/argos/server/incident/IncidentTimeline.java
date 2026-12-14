@@ -131,15 +131,24 @@ public final class IncidentTimeline {
    * apps} row keep the visible ids only.
    */
   public static List<Entry> merge(Sources s, VisibleApps visible) {
+    return merge(s, visible, false);
+  }
+
+  /**
+   * {@link #merge(Sources, VisibleApps)} for a caller who may also see the alerts without an
+   * application of the incident ({@code serverAlerts}: a member of a team of an incident without an
+   * application, ADR-0011 C-337, SEC-144).
+   */
+  public static List<Entry> merge(Sources s, VisibleApps visible, boolean serverAlerts) {
     List<Entry> out = new ArrayList<>();
     for (TimelineRow r : s.own()) {
-      Entry e = own(r, visible, s.userNames());
+      Entry e = own(r, visible, serverAlerts, s.userNames());
       if (e != null) {
         out.add(e);
       }
     }
     for (AlertTransitionRow a : s.alerts()) {
-      if (!visible.containsOrAll(a.appId())) {
+      if (!alertVisible(visible, serverAlerts, a.appId())) {
         continue;
       }
       out.add(
@@ -229,7 +238,7 @@ public final class IncidentTimeline {
               Map.of()));
     }
     for (CaptureRow c : s.captures()) {
-      if (!visible.containsOrAll(c.appId())) {
+      if (!alertVisible(visible, serverAlerts, c.appId())) {
         continue;
       }
       Map<String, String> detail = new LinkedHashMap<>();
@@ -271,9 +280,15 @@ public final class IncidentTimeline {
     return reason == null ? Map.of() : Map.of("reason", reason);
   }
 
+  /** Whether an alert of {@code appId} (null: none) is visible. */
+  private static boolean alertVisible(
+      VisibleApps visible, boolean serverAlerts, @Nullable Integer appId) {
+    return appId == null ? visible.all() || serverAlerts : visible.contains(appId);
+  }
+
   /** An own row as an entry, or null when it names a hidden application. */
   private static @Nullable Entry own(
-      TimelineRow r, VisibleApps visible, Map<UUID, String> userNames) {
+      TimelineRow r, VisibleApps visible, boolean serverAlerts, Map<UUID, String> userNames) {
     Map<String, String> detail = detail(r.detailJson());
     String app = detail.get("app_id");
     Integer appId = null;
@@ -283,8 +298,8 @@ public final class IncidentTimeline {
         return null;
       }
     } else if ("alert_attached".equals(r.kind()) || "alert_detached".equals(r.kind())) {
-      // A server alert: every application must be visible.
-      if (!visible.all()) {
+      // A server alert: every application must be visible (or the incident's team, C-337).
+      if (!visible.all() && !serverAlerts) {
         return null;
       }
     }

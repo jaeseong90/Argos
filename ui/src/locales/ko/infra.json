@@ -1,0 +1,645 @@
+{
+  "common": {
+    "edit": "편집",
+    "delete": "삭제",
+    "remove": "빼기",
+    "save": "저장",
+    "saving": "저장 중…",
+    "cancel": "취소",
+    "close": "닫기",
+    "test": "연결 시험",
+    "testing": "시험 중…",
+    "yes": "예",
+    "no": "아니요",
+    "more": "작업 더 보기"
+  },
+  "source": {
+    "host_agent": "호스트 에이전트",
+    "ec2": "EC2",
+    "java_agent": "Java 에이전트",
+    "admin_client": "Admin API",
+    "cloudwatch": "CloudWatch"
+  },
+  "chart": {
+    "noData": "이 구간에 데이터가 없습니다"
+  },
+  "alerts": {
+    "title": "열린 알림",
+    "none": "열린 알림 없음",
+    "firing": "발생 중",
+    "acked": "확인됨",
+    "severity": {
+      "warn": "경고",
+      "critical": "심각"
+    },
+    "countTitle_other": "열린 알림 {{count}}개, 심각 {{critical}}개"
+  },
+  "reason": {
+    "kafka_unreachable": "부트스트랩 서버에 연결할 수 없습니다",
+    "kafka_timeout": "클러스터가 제때 응답하지 않았습니다",
+    "kafka_auth_failed": "인증에 실패했습니다(사용자 이름, 비밀번호 또는 IAM)",
+    "kafka_tls_failed": "TLS 핸드셰이크에 실패했습니다(인증서 또는 호스트 이름)",
+    "kafka_not_authorized": "이 사용자는 클러스터를 조회할 권한이 없습니다",
+    "kafka_groups_not_authorized": "이 사용자는 컨슈머 그룹을 조회할 권한이 없습니다",
+    "kafka_configs_not_authorized": "이 사용자는 토픽 설정을 조회할 권한이 없습니다",
+    "kafka_limit_exceeded": "토픽·그룹·파티션이 Argos가 읽는 한도보다 많습니다",
+    "kafka_aws_credentials": "MSK IAM에 쓸 AWS 자격 증명이 없습니다",
+    "kafka_configuration": "설정이 올바르지 않습니다",
+    "secret_unavailable": "저장된 비밀값을 복호화할 수 없습니다",
+    "kafka_error": "Kafka 클라이언트가 실패했습니다"
+  },
+  "integrationTabs": {
+    "label": "연동 종류",
+    "databases": "데이터베이스",
+    "aws": "AWS 계정",
+    "kafka": "Kafka 클러스터",
+    "hosts": "호스트 에이전트"
+  },
+  "host": {
+    "back": "전체 호스트",
+    "notFound": {
+      "title": "호스트를 찾을 수 없습니다",
+      "description": "이 ID의 호스트가 없습니다. 삭제되었을 수 있습니다."
+    },
+    "health": {
+      "up": "정상",
+      "down": "다운",
+      "impaired": "상태 검사 실패",
+      "retired": "퇴역",
+      "running": "실행 중",
+      "stopped": "중지됨",
+      "starting": "시작 중",
+      "terminated": "종료됨",
+      "unknown": "알 수 없음"
+    },
+    "noAgent": "호스트 에이전트 없음",
+    "retired": "퇴역",
+    "fact": {
+      "env": "환경",
+      "team": "팀",
+      "aliases": "다른 이름",
+      "cpus": "CPU 수",
+      "memory": "메모리",
+      "swap": "스왑",
+      "uptime": "가동 시간",
+      "agent": "호스트 에이전트",
+      "os": "OS",
+      "lastReport": "마지막 보고"
+    },
+    "now": {
+      "title": "현재"
+    },
+    "ec2": {
+      "title": "EC2 인스턴스",
+      "missing": "AWS 계정이 더 이상 이 인스턴스를 보고하지 않습니다.",
+      "instanceId": "인스턴스 ID",
+      "type": "유형",
+      "zone": "가용 영역",
+      "state": "상태",
+      "checks": "상태 검사",
+      "check": {
+        "system": "시스템",
+        "instance": "인스턴스",
+        "ebs": "EBS"
+      },
+      "seen": "확인 시각",
+      "events": "예약된 이벤트",
+      "notBefore": "{{time}} 이후"
+    },
+    "chart": {
+      "cpu": "상태별 CPU",
+      "load": "CPU당 부하(5분)",
+      "memory": "메모리 사용",
+      "swap": "스왑 사용",
+      "diskBusy": "디스크 사용률",
+      "diskRead": "디스크 읽기",
+      "diskWrite": "디스크 쓰기",
+      "netIn": "네트워크 수신",
+      "netOut": "네트워크 송신",
+      "tcp": "TCP 연결",
+      "statusCheck": "상태 검사 실패"
+    },
+    "fs": {
+      "title": "파일 시스템",
+      "none": "보고된 파일 시스템이 없습니다.",
+      "mount": "마운트 지점",
+      "size": "크기",
+      "used": "사용",
+      "inodes": "inode 사용"
+    },
+    "process": {
+      "title": "감시 프로세스",
+      "none": "이 호스트에서 감시하는 프로세스가 없습니다.",
+      "name": "프로세스",
+      "count": "실행 수",
+      "cpu": "CPU",
+      "rss": "메모리(RSS)",
+      "notRunning": "실행 중 아님"
+    },
+    "nginx": {
+      "title": "nginx",
+      "up": "정상",
+      "down": "다운",
+      "active_other": "활성 연결 {{value}}개"
+    },
+    "instances": {
+      "title": "Java 인스턴스",
+      "none": "이 호스트에서 실행 중인 Java 에이전트가 없습니다."
+    }
+  },
+  "hosts": {
+    "title": "호스트",
+    "description": "호스트 에이전트·AWS·Java 에이전트가 알려 준 Rocky Linux와 EC2 호스트. 수치는 최근 5분입니다.",
+    "count_other": "호스트 {{count}}대",
+    "install": "호스트 에이전트 설치",
+    "search": "호스트 검색",
+    "searchPlaceholder": "호스트 이름",
+    "filter": {
+      "source": "출처",
+      "allSources": "모든 출처",
+      "tag": "태그",
+      "tagPlaceholder": "key:value",
+      "tagInvalid": "태그는 key:value 형식으로 적으세요.",
+      "team": "팀",
+      "clear": "필터 지우기"
+    },
+    "truncated": "처음 500대만 표시합니다. 검색을 좁히면 나머지를 볼 수 있습니다.",
+    "empty": {
+      "title": "아직 호스트가 없습니다",
+      "description": "Rocky Linux 또는 Amazon Linux 호스트에 호스트 에이전트를 설치하거나, AWS 계정을 연결해 EC2 인스턴스를 보세요.",
+      "descriptionViewer": "관리자가 호스트 에이전트를 설치하고 AWS 계정을 연결합니다."
+    },
+    "none": {
+      "title": "맞는 호스트가 없습니다",
+      "description": "검색어나 필터를 바꾸세요."
+    },
+    "column": {
+      "status": "상태",
+      "name": "호스트",
+      "sources": "출처",
+      "env": "환경",
+      "team": "팀",
+      "cpu": "CPU",
+      "memory": "메모리",
+      "disk": "가장 찬 디스크",
+      "load": "CPU당 부하",
+      "alerts": "알림",
+      "lastReport": "마지막 보고"
+    }
+  },
+  "kafka": {
+    "title": "Kafka 클러스터",
+    "description": "Kafka와 Amazon MSK 클러스터: 브로커, 파티션, 토픽 유입, 컨슈머 지연.",
+    "count_other": "클러스터 {{count}}개",
+    "register": "클러스터 등록",
+    "connectAws": "AWS 계정 연결",
+    "search": "클러스터 검색",
+    "back": "전체 Kafka 클러스터",
+    "notFound": {
+      "title": "클러스터를 찾을 수 없습니다",
+      "description": "이 ID의 Kafka 클러스터가 없습니다. 삭제되었을 수 있습니다."
+    },
+    "filter": {
+      "state": "상태",
+      "all": "전체",
+      "problem": "문제 있음",
+      "up": "정상",
+      "disabled": "꺼짐"
+    },
+    "state": {
+      "up": "정상",
+      "down": "연결 불가",
+      "pending": "첫 수집 대기",
+      "unknown": "알 수 없음",
+      "disabled": "꺼짐"
+    },
+    "truncated": "모든 클러스터가 나오지는 않았습니다.",
+    "empty": {
+      "title": "아직 Kafka 클러스터가 없습니다",
+      "description": "클러스터의 부트스트랩 서버를 등록하거나, AWS 계정을 연결해 MSK 클러스터를 찾으세요.",
+      "descriptionViewer": "관리자가 Kafka 클러스터를 등록하고 AWS 계정을 연결합니다."
+    },
+    "none": {
+      "title": "맞는 클러스터가 없습니다"
+    },
+    "brokersOf": "{{expected}}대 중 {{up}}대",
+    "brokerId": "브로커 {{id}}",
+    "noController": "컨트롤러 없음",
+    "groupsStalled_other": "멈춘 그룹 {{count}}개",
+    "perSecond": "{{value}}/s",
+    "limitExceeded": "토픽·그룹·파티션이 Argos가 읽는 한도보다 많아 표에 일부만 나옵니다.",
+    "column": {
+      "state": "상태",
+      "name": "클러스터",
+      "sources": "출처",
+      "env": "환경",
+      "brokers": "온라인 브로커",
+      "offline": "오프라인 파티션",
+      "underReplicated": "복제 부족",
+      "inflowStopped": "유입 멈춘 토픽",
+      "lag": "최대 지연",
+      "alerts": "알림",
+      "lastPoll": "마지막 수집"
+    },
+    "fact": {
+      "controller": "컨트롤러",
+      "underMinIsr": "최소 ISR 미달",
+      "clusterId": "클러스터 ID",
+      "arn": "MSK ARN"
+    },
+    "chart": {
+      "brokerCpu": "브로커 CPU(user)",
+      "brokerDisk": "브로커 데이터 디스크 사용",
+      "messagesIn": "유입 메시지"
+    },
+    "msk": {
+      "title": "Amazon MSK",
+      "missing": "AWS 계정이 이 클러스터를 보고하지 않습니다.",
+      "state": "상태",
+      "version": "Kafka 버전",
+      "brokerType": "브로커 유형",
+      "brokers": "브로커 수",
+      "storage": "브로커당 스토리지",
+      "gib": "{{value}} GiB",
+      "region": "리전",
+      "flowWatched": "유입 감시",
+      "seen": "확인 시각"
+    },
+    "broker": {
+      "title": "브로커",
+      "none": "아직 보고된 브로커가 없습니다.",
+      "id": "브로커",
+      "controller": "(컨트롤러)",
+      "up": "상태",
+      "online": "온라인",
+      "offline": "오프라인",
+      "host": "호스트",
+      "rack": "랙",
+      "cpu": "CPU",
+      "disk": "디스크",
+      "seen": "확인 시각"
+    },
+    "topic": {
+      "title": "토픽",
+      "none": "아직 보고된 토픽이 없습니다.",
+      "needsAdmin": "토픽은 Admin API로 읽습니다. 클러스터의 부트스트랩 서버를 등록하세요.",
+      "name": "토픽",
+      "internal": "(내부)",
+      "messagesIn": "유입 메시지",
+      "partitions": "파티션",
+      "idle": "무유입(감시)",
+      "notWatched": "감시 안 함",
+      "stopped": "유입 멈춤",
+      "idleOf": "{{max}} 중 {{idle}}"
+    },
+    "group": {
+      "title": "컨슈머 그룹",
+      "none": "아직 보고된 컨슈머 그룹이 없습니다.",
+      "back": "Kafka 클러스터",
+      "notFound": {
+        "title": "컨슈머 그룹을 찾을 수 없습니다",
+        "description": "이 클러스터에 이 ID의 컨슈머 그룹이 없습니다."
+      },
+      "name": "그룹",
+      "state": "상태",
+      "members": "멤버",
+      "topics": "토픽",
+      "lag": "지연(메시지)",
+      "lagMax": "파티션 최대 지연",
+      "lagSeconds": "지연(시간)",
+      "stalled": "멈춤",
+      "stalledColumn": "진행",
+      "consuming": "소비 중",
+      "inactiveWithLag": "멤버 없음, 지연 대기",
+      "offsetsUnavailable": "오프셋을 읽을 수 없음",
+      "perTopic": "토픽별 지연",
+      "noTopics": "이 그룹에 커밋된 오프셋이 없습니다.",
+      "chart": {
+        "lag": "지연(메시지)",
+        "lagSeconds": "지연(시간)",
+        "consumed": "소비한 메시지",
+        "members": "멤버"
+      }
+    }
+  },
+  "aws": {
+    "title": "AWS 계정",
+    "description": "EC2 인스턴스와 MSK 클러스터를 찾고 CloudWatch 지표를 읽는 AWS 연결.",
+    "limit_other": "{{max}}개 중 {{count}}개",
+    "add": "AWS 계정 연결",
+    "disabled": "꺼짐",
+    "found": "인스턴스 {{instances}}개, MSK 클러스터 {{clusters}}개",
+    "empty": {
+      "title": "연결된 AWS 계정이 없습니다",
+      "description": "읽기 전용 IAM 사용자나 서버의 역할로 계정을 연결하면 EC2 인스턴스와 MSK 클러스터가 보입니다."
+    },
+    "column": {
+      "name": "이름",
+      "auth": "인증",
+      "regions": "리전과 서비스",
+      "status": "상태",
+      "cost": "CloudWatch 비용(월)",
+      "found": "찾은 것",
+      "updated": "변경"
+    },
+    "auth": {
+      "access_key": "IAM 사용자 액세스 키",
+      "instance_role": "서버의 역할"
+    },
+    "authHelp": {
+      "access_key": "비밀 액세스 키는 암호화해 저장하며 다시 보여 주지 않습니다.",
+      "instance_role": "Argos가 실행되는 인스턴스나 컨테이너의 역할을 씁니다(키를 저장하지 않음)."
+    },
+    "service": {
+      "ec2": "EC2",
+      "msk": "MSK"
+    },
+    "item": {
+      "ec2": "EC2",
+      "msk": "MSK",
+      "cloudwatch": "CloudWatch",
+      "sts": "자격 확인"
+    },
+    "status": {
+      "ok": "정상",
+      "warning": "경고",
+      "critical": "실패",
+      "pending": "대기"
+    },
+    "cost": {
+      "pending": "아직 측정 전(상한 {{limit}})",
+      "ofLimit": "{{limit}} 중 {{estimate}}",
+      "limited": "상한 적용: 원래 {{requested}}, 대상 {{targets}}개의 지표 {{dropped}}개 제외",
+      "limitedLong": "CloudWatch 요청 비용이 월 상한을 넘어(줄인 뒤 {{limit}} 중 {{estimate}}) 대상 {{targets}}개의 지표 {{dropped}}개를 읽지 않습니다. 상한을 올리거나 CloudWatch 주기를 늘리거나 태그 필터를 좁히세요.",
+      "overHint": "월 상한을 넘어 저장이 거부됩니다. CloudWatch 주기를 늘리거나 태그 필터를 좁히거나 상한을 올리세요."
+    },
+    "health": {
+      "title": "상태",
+      "none": "아직 확인하지 않았습니다.",
+      "serverless_other": "서버리스 MSK 클러스터 {{count}}개는 감시하지 않습니다."
+    },
+    "policy": {
+      "title": "읽기 전용 IAM 정책",
+      "description": "Argos가 쓰는 IAM 사용자나 역할에 이 정책을 붙이세요. 모든 작업이 읽기 전용입니다."
+    },
+    "delete": {
+      "title": "이 AWS 계정을 삭제할까요?",
+      "impact": "Argos가 이 계정의 EC2와 MSK를 더 읽지 않습니다. 이 계정으로 찾은 호스트와 클러스터는 AWS 정보를 잃고, 이력은 남습니다."
+    },
+    "test": {
+      "ok": "연결 성공",
+      "failed": "연결 실패",
+      "account": "AWS 계정 {{account}}",
+      "found": "인스턴스 {{instances}}개, MSK 클러스터 {{clusters}}개, 브로커 {{brokers}}개를 찾았습니다: 수집당 지표 {{metrics}}개.",
+      "testedSaved": "저장된 키로 시험했습니다.",
+      "title": "연결 시험"
+    },
+    "form": {
+      "createTitle": "AWS 계정 연결",
+      "editTitle": "편집",
+      "name": "이름",
+      "enabled": "켜기",
+      "auth": "인증",
+      "accessKeyId": "액세스 키 ID",
+      "accessKeyIdHelp": "아래 읽기 전용 정책을 붙인 전용 IAM 사용자의 키.",
+      "accessKeyIdKeep": "저장됨: {{masked}}. 비워 두면 유지합니다. 새 ID는 비밀 키도 함께 넣어야 합니다.",
+      "secretAccessKey": "비밀 액세스 키",
+      "secretHelp": "암호화해 저장하며 다시 보여 주지 않습니다.",
+      "secretKeep": "비밀 키가 저장되어 있습니다. 비워 두면 유지합니다.",
+      "roleArn": "맡을 역할(선택)",
+      "roleArnHelp": "arn:aws:iam::<계정>:role/<이름>. 키와 다른 계정일 때.",
+      "externalId": "외부 ID(선택)",
+      "regions": "리전",
+      "regionsHelp": "최대 10개, 쉼표로 구분. 예: ap-northeast-2, us-east-1.",
+      "services": "서비스",
+      "tagFilters": "EC2 태그 필터",
+      "tagFiltersHelp": "한 줄에 Key=Value 하나. 모든 태그가 있는 인스턴스만 감시합니다. 비우면 전체.",
+      "envTag": "환경 태그 키",
+      "envTagHelp": "값이 호스트의 환경이 되는 EC2 태그(예: Environment).",
+      "teamTag": "팀 태그 키",
+      "teamTagHelp": "값이 담당 팀 이름인 EC2 태그.",
+      "nameTag": "이름 태그 키",
+      "nameTagHelp": "에이전트가 이름을 주지 않을 때 호스트 이름으로 쓸 EC2 태그(기본 Name).",
+      "flowWatch": "유입 감시 MSK 클러스터",
+      "flowWatchHelp": "한 줄에 클러스터 이름 하나. 클러스터 전체 유입이 멈추면 알림이 납니다.",
+      "statusInterval": "상태 주기(초)",
+      "statusIntervalHelp": "인스턴스 상태와 상태 검사를 읽는 주기(60~3600).",
+      "cloudwatchInterval": "CloudWatch 주기(초)",
+      "cloudwatchIntervalHelp": "CloudWatch 지표를 읽는 주기(60~3600). 길수록 비용이 적습니다.",
+      "costLimit": "월 비용 상한(USD)",
+      "costLimitHelp": "CloudWatch GetMetricData는 지표 1,000개당 USD 0.01입니다. Argos는 이 상한을 넘겨 요청하지 않습니다.",
+      "estimate": "예상 CloudWatch 비용: 월 {{limit}} 중 {{estimate}}(수집당 지표 {{metrics}}개).",
+      "estimateUnknown": "연결을 시험하면 월 CloudWatch 비용을 추정합니다.",
+      "costRefused": "예상 CloudWatch 비용이 월 상한을 넘습니다.",
+      "costRefusedBy": "저장하지 않았습니다: 예상 CloudWatch 비용 월 {{estimate}}가 상한 {{limit}}를 넘습니다. CloudWatch 주기를 늘리거나 태그 필터를 좁히거나 상한을 올리세요.",
+      "error": {
+        "name": "64자 이하의 이름을 넣으세요.",
+        "regions": "리전을 1~10개 넣으세요.",
+        "regionFormat": "리전은 ap-northeast-2 같은 형식입니다.",
+        "services": "EC2나 MSK, 또는 둘 다 고르세요.",
+        "accessKeyRequired": "액세스 키 ID를 넣으세요.",
+        "accessKeyFormat": "액세스 키 ID는 AKIA 뒤에 대문자·숫자 16자입니다.",
+        "secretRequired": "비밀 액세스 키를 넣으세요.",
+        "secretFormat": "비밀 액세스 키는 40자입니다.",
+        "roleArn": "역할 ARN은 arn:aws:iam::123456789012:role/name 형식입니다.",
+        "externalIdNeedsRole": "외부 ID에는 맡을 역할이 필요합니다.",
+        "tags": "태그는 한 줄에 Key=Value로 적으세요.",
+        "interval": "60~3600 사이의 정수 초를 넣으세요.",
+        "costLimit": "1~10000 USD 사이의 상한을 넣으세요.",
+        "server": "서버가 이 값을 거부했습니다({{reason}})."
+      }
+    }
+  },
+  "kafkaAdmin": {
+    "title": "Kafka 클러스터",
+    "description": "Argos가 Admin API로 읽는 Kafka와 MSK 클러스터: 브로커, 파티션, 토픽, 컨슈머 지연.",
+    "limit_other": "{{max}}개 중 {{count}}개",
+    "add": "클러스터 등록",
+    "empty": {
+      "title": "등록된 Kafka 클러스터가 없습니다",
+      "description": "부트스트랩 서버와 읽기 전용 사용자를 등록하면 브로커·토픽·컨슈머 지연이 보입니다."
+    },
+    "column": {
+      "name": "클러스터",
+      "security": "보안",
+      "status": "마지막 수집",
+      "watched": "감시 토픽",
+      "lastPoll": "수집 시각"
+    },
+    "health": {
+      "pending": "대기",
+      "ok": "정상",
+      "warning": "일부 실패",
+      "critical": "연결 불가",
+      "unknown": "알 수 없음",
+      "disabled": "꺼짐"
+    },
+    "protocol": {
+      "plaintext": "PLAINTEXT",
+      "ssl": "SSL",
+      "sasl_plaintext": "SASL_PLAINTEXT",
+      "sasl_ssl": "SASL_SSL"
+    },
+    "mechanism": {
+      "scram_sha_512": "SCRAM-SHA-512",
+      "scram_sha_256": "SCRAM-SHA-256",
+      "plain": "PLAIN",
+      "aws_msk_iam": "AWS MSK IAM"
+    },
+    "step": {
+      "connect": "연결",
+      "topics": "토픽",
+      "offsets": "오프셋",
+      "groups": "컨슈머 그룹",
+      "configs": "토픽 설정"
+    },
+    "test": {
+      "ok": "정상",
+      "warning": "일부 실패",
+      "failed": "실패",
+      "skipped": "건너뜀"
+    },
+    "delete": {
+      "title": "이 Kafka 클러스터를 삭제할까요?",
+      "impact": "Argos가 이 클러스터를 더 수집하지 않습니다. 이력은 보존 기간이 끝날 때까지 남습니다."
+    },
+    "form": {
+      "createTitle": "Kafka 클러스터 등록",
+      "editTitle": "편집",
+      "name": "이름",
+      "enabled": "켜기",
+      "bootstrap": "부트스트랩 서버",
+      "bootstrapHelp": "host:port, 최대 10개, 쉼표로 구분.",
+      "protocol": "보안 프로토콜",
+      "mechanism": "SASL 방식",
+      "username": "사용자 이름",
+      "password": "비밀번호",
+      "passwordHelp": "암호화해 저장하며 다시 보여 주지 않습니다.",
+      "passwordKeep": "비밀번호가 저장되어 있습니다. 비워 두면 유지합니다.",
+      "awsRoleArn": "맡을 역할(선택)",
+      "awsRoleArnHelp": "MSK IAM용: kafka-cluster:Describe* 권한이 있는 역할. 비우면 서버 자신의 자격 증명.",
+      "mskArn": "MSK 클러스터 ARN(선택)",
+      "mskArnHelp": "이 클러스터를 AWS 계정이 찾은 MSK 클러스터와 잇습니다.",
+      "caBundle": "CA 인증서(PEM)",
+      "caBundleHelp": "비우면 서버의 기본 신뢰 저장소를 씁니다.",
+      "caFile": "또는 PEM 파일 읽기",
+      "verifyHostname": "브로커 호스트 이름 확인",
+      "topicInclude": "포함할 토픽(정규식)",
+      "topicExclude": "제외할 토픽",
+      "groupInclude": "포함할 그룹(정규식)",
+      "groupExclude": "제외할 그룹",
+      "patternHelp": "비우면 모든 토픽을 포함합니다. 내부 토픽은 빠집니다.",
+      "watched": "감시 토픽",
+      "watchedHelp": "감시 토픽에 허용 무유입 시간보다 오래 새 메시지가 없으면 알림이 납니다.",
+      "watchedTopic": "토픽 또는 패턴",
+      "watchedRegex": "정규식",
+      "watchedIdle": "허용 무유입(초)",
+      "watchedAdd": "토픽 추가",
+      "stallWindow": "멈춤 판정 창(초)",
+      "stallWindowHelp": "지연이 있는데 오프셋이 이 시간 동안 움직이지 않으면 멈춘 그룹입니다(60~3600).",
+      "expectedBrokers": "예상 브로커 수",
+      "expectedBrokersHelp": "비우면 지금까지 본 최대 브로커 수.",
+      "interval": "수집 주기(초)",
+      "env": "환경",
+      "envHelp": "예: prod. 필터와 알림 라우팅에 씁니다.",
+      "teams": "담당 팀",
+      "noTeams": "아직 팀이 없습니다."
+    },
+    "error": {
+      "name": "64자 이하의 이름을 넣으세요.",
+      "bootstrap": "부트스트랩 서버를 1~10개 넣으세요.",
+      "bootstrapFormat": "서버는 host:port 형식으로 적으세요.",
+      "iamNeedsSsl": "MSK IAM은 SASL_SSL이 필요합니다.",
+      "username": "사용자 이름을 넣으세요.",
+      "password": "비밀번호를 넣으세요.",
+      "caBundle": "PEM 인증서(-----BEGIN CERTIFICATE-----)를 붙여 넣으세요.",
+      "caBundleSize": "인증서가 64 KiB보다 큽니다.",
+      "caBundleFile": "파일을 읽을 수 없거나 64 KiB보다 큽니다.",
+      "regex": "올바른 정규식이 아닙니다(최대 256자).",
+      "watched": "감시 토픽마다 토픽 이름이나 패턴과 60~86400초의 허용 무유입이 필요합니다.",
+      "watchedMax": "감시 토픽은 최대 50개입니다.",
+      "interval": "15~300 사이의 정수 초를 넣으세요.",
+      "stallWindow": "60~3600 사이의 정수 초를 넣으세요.",
+      "expectedBrokers": "1~1000을 넣거나 비워 두세요.",
+      "server": "서버가 이 값을 거부했습니다({{reason}})."
+    }
+  },
+  "hostAdmin": {
+    "title": "호스트 에이전트",
+    "description": "호스트 에이전트는 Argos 설정의 OpenTelemetry Collector로, Rocky Linux 8·9와 Amazon Linux 2023에 서비스로 설치됩니다.",
+    "token": {
+      "title": "호스트 토큰",
+      "description": "호스트 에이전트는 호스트 토큰으로 보냅니다. 토큰 하나를 여러 호스트가 쓸 수 있습니다.",
+      "issue": "토큰 발급",
+      "issueTitle": "호스트 토큰 발급",
+      "issuedTitle": "호스트 토큰을 발급했습니다",
+      "name": "이름",
+      "nameHelp": "예: rocky-prod 또는 이 토큰을 쓸 호스트 묶음.",
+      "nameError": "64자 이하의 이름을 넣으세요.",
+      "days": "만료(일)",
+      "daysHelp": "비우면 만료되지 않습니다.",
+      "daysError": "1~{{max}}일을 넣거나 비워 두세요.",
+      "prefix": "접두사",
+      "state": "상태",
+      "stateValue": {
+        "active": "사용 중",
+        "revoked": "폐기됨",
+        "expired": "만료됨"
+      },
+      "expires": "만료",
+      "never": "없음",
+      "lastUsed": "마지막 사용",
+      "none": "아직 호스트 토큰이 없습니다.",
+      "once": "지금 토큰을 복사하세요. 한 번만 보여 주며 다시 읽을 수 없습니다.",
+      "copyLabel": "호스트 토큰",
+      "save": "호스트에서 root만 읽을 수 있게 {{path}}에 저장하세요(chmod 600).",
+      "next": "그다음 아래 설치 명령을 실행하세요. 수집기 주소:",
+      "done": "토큰을 저장했습니다",
+      "revoke": "폐기",
+      "revokeTitle": "이 호스트 토큰을 폐기할까요?",
+      "revokeImpact": "이 토큰으로 보내는 호스트는 몇 초 안에 거부되고, 새 토큰을 받을 때까지 다운으로 보입니다."
+    },
+    "agent": {
+      "title": "보고 중인 호스트",
+      "description": "호스트 에이전트로 보낸 적이 있는 호스트.",
+      "none": "아직 보고한 호스트가 없습니다",
+      "noneDescription": "토큰을 발급하고 호스트 에이전트를 설치하면 1분 안에 여기에 나옵니다.",
+      "host": "호스트",
+      "status": "상태",
+      "version": "에이전트 버전",
+      "os": "OS",
+      "nginx": "nginx",
+      "lastReport": "마지막 보고",
+      "retire": "퇴역",
+      "reactivate": "다시 사용",
+      "retireTitle": "이 호스트를 퇴역시킬까요?",
+      "retireImpact": "다운 알림이 끝나고 호스트 목록의 문제에서 빠집니다. 다시 보고하면 사용 중으로 돌아옵니다."
+    },
+    "install": {
+      "title": "설치",
+      "description": "옵션을 고르면 명령과 설정이 따라 바뀝니다.",
+      "step1": "위에서 호스트 토큰을 발급해 호스트에 저장합니다.",
+      "step2": "이 릴리스의 deploy/host-agent/install.sh와 otelcol-contrib RPM을 호스트에 복사합니다.",
+      "step3": "Rocky Linux 8·9 또는 Amazon Linux 2023에서 root로 아래 명령을 실행합니다.",
+      "step4": "1분 안에 호스트가 보고 중인 호스트와 호스트 화면에 나옵니다.",
+      "server": "수집기 주소",
+      "serverHelp": "Argos 수집기의 host:port. 비우면 서버의 공개 주소.",
+      "serverRequired": "서버에 공개 수집기 주소가 없습니다. host:port를 넣으세요.",
+      "env": "환경",
+      "processes": "감시 프로세스",
+      "processesHelp": "한 줄에 하나: 이름(java) 또는 명령줄과 맞출 이름=정규식.",
+      "processError": "각 줄은 영문자·숫자·점·대시·밑줄로 된 이름이고, =정규식을 붙일 수 있습니다. 최대 {{max}}개.",
+      "nginx": "nginx 상태 URL",
+      "nginxHelp": "한 줄에 하나: 호스트 자신의 nginx stub_status 페이지. http이고 주소는 127.0.0.1, localhost, [::1](입력란의 예 참고).",
+      "nginxError": "127.0.0.1, localhost, [::1]의 http 주소와 선택적 포트·경로(영문자·숫자와 . _ ~ / -)만 됩니다. 최대 {{max}}개.",
+      "ec2": "EC2 인스턴스입니다(인스턴스 ID 추가)",
+      "plaintext": "TLS 없이 보내기",
+      "plaintextWarning": "TLS 없이는 토큰과 지표가 평문으로 네트워크를 지납니다. 신뢰할 수 있는 네트워크에서만 쓰세요.",
+      "caFile": "호스트의 CA 파일",
+      "serverName": "TLS 서버 이름",
+      "command": "설치 명령",
+      "config": "설정({{file}})",
+      "version": "OpenTelemetry Collector contrib {{version}}."
+    }
+  }
+}

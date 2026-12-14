@@ -70,6 +70,9 @@ const VIEWER_MENU = [
   'network-events',
   'network-facility',
   'network-performance',
+  // docs/27 §4, ADR-0011 C-336, C-335: hosts (host agent, EC2) and Kafka/MSK clusters.
+  'hosts',
+  'kafka',
 ] as const;
 
 /** Menu areas in order (ADR-0011 C-293; infrastructure opened with the network screens, C-307). */
@@ -97,7 +100,8 @@ const OPERATOR_MENU = [
 const ADMIN_MENU = [
   ...OPERATOR_MENU,
   'admin-pending',
-  // Database monitoring targets (ADR-0011 C-295 (4)): administrators only.
+  // Integrations: database monitoring targets (ADR-0011 C-295 (4)), AWS accounts, Kafka clusters
+  // and host agents (C-333~C-336): administrators only.
   'admin-integrations',
   // Network devices, credentials, discovery and trap settings (ADR-0011 C-307): administrators only.
   'admin-network',

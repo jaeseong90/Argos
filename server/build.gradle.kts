@@ -48,6 +48,68 @@ plugins {
 // CycloneDX comes with the build-logic classpath (as in :agent:agent-dist).
 apply(plugin = "org.cyclonedx.bom")
 
+// ADR-0011 C-336 (docs/27 section 3.3): the OTLP metrics messages of the host agent intake, generated
+// from the vendored opentelemetry-proto files in src/main/proto (README there) by the catalog's
+// protoc. Messages only (the service is bound by hand). Not the com.google.protobuf plugin: Spring
+// Boot's ProtobufPluginAction makes it incompatible with the configuration cache in this project.
+// The argos.v1 protocol stays generated once in :proto (ADR-0010 C-104).
+val otlpProtoc: Configuration by
+  configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    isTransitive = false
+  }
+
+dependencies {
+  val os = System.getProperty("os.name").lowercase()
+  val arch = System.getProperty("os.arch").lowercase()
+  val protocOs =
+    when {
+      os.contains("win") -> "windows"
+      os.contains("mac") -> "osx"
+      else -> "linux"
+    }
+  val protocArch =
+    when (arch) {
+      "amd64",
+      "x86_64" -> "x86_64"
+      "aarch64",
+      "arm64" -> "aarch_64"
+      else -> arch
+    }
+  otlpProtoc(
+    "com.google.protobuf:protoc:${libs.versions.protobuf.asProvider().get()}:$protocOs-$protocArch@exe"
+  )
+}
+
+val otlpJavaDir = layout.buildDirectory.dir("generated/sources/otlp/java/main")
+val generateOtlpProto =
+  tasks.register<Exec>("generateOtlpProto") {
+    description = "Generates the OTLP metrics messages (src/main/proto/opentelemetry) with protoc."
+    val protocFiles: FileCollection = otlpProtoc
+    val protoRoot = layout.projectDirectory.dir("src/main/proto")
+    val outDir = otlpJavaDir
+    inputs.files(protocFiles).withPropertyName("protoc").withPathSensitivity(PathSensitivity.NONE)
+    inputs.dir(protoRoot).withPropertyName("protos").withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.dir(outDir).withPropertyName("java")
+    doFirst {
+      val exe = protocFiles.singleFile
+      exe.setExecutable(true)
+      val out = outDir.get().asFile
+      out.deleteRecursively()
+      out.mkdirs()
+      val root = protoRoot.asFile
+      executable = exe.absolutePath
+      args("--proto_path=" + root.absolutePath, "--java_out=" + out.absolutePath)
+      args(
+        protoRoot.asFileTree.matching { include("**/*.proto") }.files.map { it.absolutePath }.sorted()
+      )
+    }
+  }
+
+sourceSets.named("main") { java.srcDir(generateOtlpProto.map { otlpJavaDir }) }
+
+
 description = "Argos collector server (gRPC ingest, REST API, alerting, administration)."
 
 /** The executable jar (child-JVM tests of WO-21: T-SV-010, IngestLagLoadIT, T-SEC-11). */
@@ -114,6 +176,30 @@ dependencies {
   implementation(libs.server.aws.rds)
   implementation(libs.server.aws.sts)
   implementation(libs.server.aws.url.connection.client)
+  // AWS account connections (docs/27 section 3.1, ADR-0011 C-334): the EC2 and MSK (kafka) clients
+  // of the same SDK release, read calls only (ArchUnit, SEC-141), same exclusions as above.
+  implementation(libs.server.aws.ec2)
+  implementation(libs.server.aws.kafka)
+  // Kafka integration (docs/27 section 3.2, ADR-0011 C-335): the Admin client only (SEC-140: no
+  // consumer or producer, ArchUnit). Its compression libraries are left out: the Admin client
+  // never compresses or decompresses record batches (snappy-java is not shipped at all; the
+  // classes of zstd-jni come with ClickHouse's cloud jar, lz4-java is already there). Only
+  // io.argos.server.integrations.embedded.kafka.client imports org.apache.kafka.
+  implementation(libs.server.kafka.clients) {
+    exclude(group = "org.xerial.snappy", module = "snappy-java")
+    exclude(group = "com.github.luben", module = "zstd-jni")
+  }
+  // AWS_MSK_IAM sign-in (Apache-2.0), loaded by class name from the client configuration. It runs
+  // on the server's AWS SDK (auth, regions, sts above, not its BOM 2.51.2) and jackson-databind;
+  // the SSO credential providers (sso, ssooidc) and its Apache HTTP client are left out (the STS
+  // client uses url-connection-client; SSO profiles are not a server credential source).
+  runtimeOnly(libs.server.aws.msk.iam.auth) {
+    exclude(group = "software.amazon.awssdk", module = "bom")
+    exclude(group = "software.amazon.awssdk", module = "sso")
+    exclude(group = "software.amazon.awssdk", module = "ssooidc")
+    exclude(group = "com.fasterxml.jackson.core", module = "jackson-databind")
+    exclude(group = "org.apache.httpcomponents.client5", module = "httpclient5")
+  }
 
   testFixturesImplementation(platform(libs.spring.boot.bom))
   testFixturesApi(project(":test:storage:clickhouse-support"))
@@ -187,6 +273,13 @@ testing {
       dependencies {
         implementation(testFixtures(project()))
         implementation(libs.testcontainers.junit.jupiter)
+        // Kafka integration ITs (docs/27 section 3.2): a real broker; the test (never the server)
+        // produces and consumes with kafka-clients.
+        implementation(libs.testcontainers.kafka)
+        implementation(libs.server.kafka.clients) {
+          exclude(group = "org.xerial.snappy", module = "snappy-java")
+          exclude(group = "com.github.luben", module = "zstd-jni")
+        }
         implementation(project(":test:storage:generator"))
       }
     }
@@ -242,6 +335,13 @@ tasks.named<Test>("test") {
     .file(layout.settingsDirectory.file("docs/agent-config.md"))
     .withPathSensitivity(PathSensitivity.RELATIVE)
     .withPropertyName("agentConfigReference")
+}
+
+tasks.named<Test>("archTest") {
+  // The rules import every server class and resolve what they reference from the class path
+  // (Kafka client, AWS SDK): Gradle's default 512 MiB ran out of heap once the Kafka integration
+  // (ADR-0011 C-335) was added.
+  maxHeapSize = "1g"
 }
 
 tasks.named<Test>("integrationTest") {

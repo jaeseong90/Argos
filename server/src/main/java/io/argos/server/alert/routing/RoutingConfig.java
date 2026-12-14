@@ -149,6 +149,25 @@ public record RoutingConfig(List<NotificationPolicy> policies, List<InhibitionRu
       String appGroup,
       Severity severity,
       Kind kind) {
+    return route(labels, ruleChannels, audience, appId, appGroup, Set.of(), severity, kind);
+  }
+
+  /**
+   * {@link #route(Map, List, Audience, Integer, String, Severity, Kind)} with more owning teams:
+   * the teams of the entities a {@code metric_query} unit names (ADR-0011 C-337), which receive it
+   * like the teams owning an application.
+   *
+   * @param entityTeams the teams of the unit's entities (empty: none)
+   */
+  public PeopleRoute route(
+      Map<String, String> labels,
+      List<UUID> ruleChannels,
+      Audience audience,
+      Integer appId,
+      String appGroup,
+      Set<UUID> entityTeams,
+      Severity severity,
+      Kind kind) {
     Audience people = audience == null ? Audience.EMPTY : audience;
     Collector c = new Collector();
     for (UUID ch : ruleChannels) {
@@ -178,6 +197,12 @@ public record RoutingConfig(List<NotificationPolicy> policies, List<InhibitionRu
     }
     for (Audience.Team t : people.owners(appId, appGroup)) {
       if (t.receives(severity, kind)) {
+        c.team(t, null);
+      }
+    }
+    for (UUID teamId : entityTeams) {
+      Audience.Team t = people.team(teamId);
+      if (t != null && t.receives(severity, kind)) {
         c.team(t, null);
       }
     }

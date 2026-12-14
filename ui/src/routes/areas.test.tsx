@@ -74,7 +74,7 @@ const VIEWER: Readonly<Partial<Record<Area, readonly string[]>>> = {
     'databases-analysis',
     'databases-recommendations',
   ],
-  // The network area (docs/26 §3, ADR-0011 C-327).
+  // The network area (docs/26 §3, ADR-0011 C-327), then hosts and Kafka (docs/27 §4, C-336, C-335).
   infrastructure: [
     'network',
     'network-devices',
@@ -83,6 +83,8 @@ const VIEWER: Readonly<Partial<Record<Area, readonly string[]>>> = {
     'network-events',
     'network-facility',
     'network-performance',
+    'hosts',
+    'kafka',
   ],
   logs: ['logs'],
   alerts: ['alerts', 'incidents', 'slos', 'alert-routing', 'alert-maintenance'],
@@ -137,7 +139,7 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
     expect(Object.keys(menuOf(role))).toEqual(AREAS.filter((area) => expected[area] !== undefined));
   });
 
-  it('T-UI-150 infrastructure is open with the network screens: the seven menu items of the network area (C-327), the rest without a menu line', () => {
+  it('T-UI-150 infrastructure is open with the network, host and Kafka screens: the seven menu items of the network area (C-327) and the host and Kafka lists (C-336, C-335), the rest without a menu line', () => {
     expect(HIDDEN_AREAS.has('infrastructure')).toBe(false);
     expect(SCREENS.filter((s) => s.area === 'infrastructure').map((s) => s.id)).toEqual([
       'network',
@@ -155,6 +157,11 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
       'network-facility-room',
       'network-facility-rack',
       'network-performance',
+      'hosts',
+      'host',
+      'kafka',
+      'kafka-cluster',
+      'kafka-group',
     ]);
     // Network administration is an administrator's item of the administration area.
     expect(menuOf('operator').admin).not.toContain('admin-network');
@@ -246,6 +253,11 @@ describe('T-UI-151 area and entity selector of every route', () => {
     'network-facility': 'infrastructure',
     'network-facility-room': 'infrastructure',
     'network-facility-rack': 'infrastructure',
+    hosts: 'infrastructure',
+    host: 'infrastructure',
+    kafka: 'infrastructure',
+    'kafka-cluster': 'infrastructure',
+    'kafka-group': 'infrastructure',
     logs: 'logs',
     alerts: 'alerts',
     incident: 'alerts',

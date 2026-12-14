@@ -4,7 +4,9 @@ Copyright 2026 Argos APM contributors
 Third-party source code adapted in this repository
 --------------------------------------------------
 
-None.
+server/src/main/proto/opentelemetry/  adapted from https://github.com/open-telemetry/opentelemetry-proto v1.9.0 (Apache-2.0)
+  Copyright 2019, OpenTelemetry Authors. The OTLP metrics protocol definitions; java_package
+  options changed and SPDX lines added (server/src/main/proto/opentelemetry/README.md).
 
 Third-party data derived in this repository
 -------------------------------------------

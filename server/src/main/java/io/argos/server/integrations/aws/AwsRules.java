@@ -89,6 +89,37 @@ public final class AwsRules {
    */
   public record Endpoints(URI monitoring, URI rds, URI sts, String signingRegion) {}
 
+  /**
+   * The regional endpoints the clients of an AWS account connection may call (docs/27 section
+   * 3.1.2): CloudWatch, EC2, MSK ({@code kafka}) and STS of one region.
+   *
+   * @param monitoring CloudWatch
+   * @param ec2 EC2
+   * @param kafka MSK
+   * @param sts STS (credential check, AssumeRole)
+   * @param signingRegion the region of the SigV4 scope
+   */
+  public record AccountEndpoints(
+      URI monitoring, URI ec2, URI kafka, URI sts, String signingRegion) {}
+
+  /**
+   * The endpoints of an account connection in a region, or of {@code override} (a development
+   * build's test endpoint, the same base for every service).
+   */
+  public static AccountEndpoints accountEndpoints(String region, @Nullable URI override) {
+    if (override != null) {
+      return new AccountEndpoints(override, override, override, override, region);
+    }
+    Partition p =
+        partition(region).orElseThrow(() -> new Invalid("aws_region", "partition_unsupported"));
+    return new AccountEndpoints(
+        URI.create("https://monitoring." + region + "." + p.domain()),
+        URI.create("https://ec2." + region + "." + p.domain()),
+        URI.create("https://kafka." + region + "." + p.domain()),
+        URI.create("https://sts." + region + "." + p.domain()),
+        region);
+  }
+
   /** The partition of a region, or empty for an isolated (unsupported) partition. */
   public static Optional<Partition> partition(String region) {
     if (region.contains("-iso")) {

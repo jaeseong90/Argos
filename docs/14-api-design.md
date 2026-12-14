@@ -108,7 +108,7 @@
 | 403 | 권한 부족·CSRF·객체 소유 | `forbidden`(앱 범위 `listed` 사용자가 앱 없는 전역 객체를 다루면 detail `app_access: all_required`, C-276), `csrf_invalid`, `not_owner`, `pii_view_required` |
 | 404 | 없음 | `not_found`(존재 여부를 권한으로 숨겨야 하면 403 대신 404. 앱 단위 권한(C-276)으로 볼 수 없는 앱과 그 앱의 인스턴스·트랜잭션·규칙·이벤트·리포트도 존재하지 않는 것과 같은 404) |
 | 409 | 상태 충돌 | `already_exists`, `invalid_state`(예: 이미 ACK), `instance_offline`(명령 대상에 세션 없음), `secret_unavailable`(마스터 키 없음·암호기 없음, C-226·C-231 (3)), `version_conflict`(낙관적 잠금: 요청의 `version`이 읽은 뒤 바뀜, detail `version: stale`. 다시 읽고 고쳐 보낸다. 토폴로지 지도·전산실 객체, ADR-0011 C-322) |
-| 422 | 의미 검증 실패 | `webhook_destination_blocked`, `password_policy`, `template_variable_forbidden`, `remote_key_not_allowed` |
+| 422 | 의미 검증 실패 | `webhook_destination_blocked`, `password_policy`, `template_variable_forbidden`, `remote_key_not_allowed`, `cost_limit`(AWS 계정 연결의 월 CloudWatch 추정이 상한 초과, C-334) |
 | 423 | 계정 잠금 | `account_locked` |
 | 429 | 레이트 리밋 | `rate_limited` + `Retry-After` |
 | 500 | 서버 오류 | `internal`(메시지 고정, 상세 없음) |
@@ -796,6 +796,53 @@ SNMP 장비·인터페이스 조회는 viewer 이상이고 장비를 볼 수 있
 |---|---|---|---|---|
 | `GET /ui/menu` | viewer | - | `UiMenu { hidden_areas: string[], hidden_screens: string[], beta_screens: string[] }` | 관리자가 숨긴 영역·화면 id와 서버가 정한 베타 화면 목록(고정, 15 화면 id: 네트워크 화면들·SLO). 저장 행이 없거나 읽을 수 없으면 빈 목록(읽을 수 없는 행은 WARN 1줄). 소스 PG `settings` 키 `ui.menu` |
 | `PUT /admin/ui/menu` (A: `UI_MENU_CHANGED`) | admin | `UiMenuUpdateRequest { hidden_areas: string[], hidden_screens: string[] }`(둘 다 필수, 전체 교체, 빈 배열 = 모두 표시) | `UiMenu`(저장 뒤 값) | id `^[a-z][a-z0-9-]{0,63}$`(아니면 400 `invalid_value`), 목록마다 ≤ 100(400 `limit_exceeded` `too_many_values`), 중복은 한 번. 숨길 수 없는 id는 400 `not_hideable`: 영역 `overview`·`admin`, 화면 `live`·`overview`·`admin`·`admin-*`. 모르는 id는 받는다(다른 버전 UI의 화면). 숨김은 표시만 바꾸고 권한이 아니다: 숨긴 화면의 라우트·API는 그대로 열린다(SEC-139). 감사는 before/after 목록, 대상 `setting`(`ui.menu`) |
+
+### 4.31 Kafka 통합 (ADR-0011 C-335, SEC-140·141, docs/27 3.2·4장)
+
+관리(`/admin/kafka-clusters`)는 관리자 전용, 쓰기와 시험은 감사(`KAFKA_CLUSTER_CREATED`·`UPDATED`·`DELETED`·`TESTED`, 비밀번호 없음). 비밀번호는 쓰기 전용(응답은 `password_set`만). 조회(`/kafka/*`)는 viewer 이상이고 엔터티 가시성(C-289)을 따른다: 클러스터는 배정 팀, 브로커·그룹은 클러스터를 따른다. 숨김·없음은 모두 404. 이름·주소·토픽·그룹 이름은 `x-argos-untrusted`.
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /admin/kafka-clusters` | admin | | `[ClusterView]` 이름순(`health { state pending·ok·warning·critical·unknown·disabled, reason, hint, detail(클래스 이름만), facts, last_run_at, last_ok_at, duration_ms, next_run_at }`, `entity_id`, `kafka_cluster_id`) | ≤ 50 |
+| `POST /admin/kafka-clusters` | admin | `ClusterRequest { name, env?, bootstrap_servers[](host:port ≤ 10), security_protocol(plaintext·ssl·sasl_plaintext·sasl_ssl), sasl_mechanism?(scram_sha_512·scram_sha_256·plain·aws_msk_iam), username?, password?, ca_bundle?, tls_verify_hostname?, msk_cluster_arn?, aws_role_arn?(aws_msk_iam만), interval_seconds?(15~300, 30), group_include?·group_exclude?·topic_include?·topic_exclude?(정규식 ≤ 256), watched_topics?[{ topic 또는 regex, max_idle_seconds?(기본 600) }], stall_window_seconds?(60 이상, 300), expected_brokers?, enabled?, team_ids?[] }` | 201 `ClusterView`(`entity_id`는 등록 때 만든 클러스터 엔터티: MSK ARN 또는 `kafka-reg:<id>`, docs/27 2.1) | 400 필드·코드, 409 이름 중복, 비밀번호는 SCRAM·PLAIN만(아니면 `not_applicable`) |
+| `GET /admin/kafka-clusters/{id}` | admin | id UUIDv4 | `ClusterView` | 404 |
+| `PUT /admin/kafka-clusters/{id}` | admin | `ClusterRequest`(전체 교체, `password` 없으면 같은 목적지일 때만 유지) | `ClusterView` | 목적지가 바뀌면 400 `password` `required_for_destination_change`. bootstrap·ARN이 바뀌면 학습한 cluster.id·브로커를 버림 |
+| `DELETE /admin/kafka-clusters/{id}` | admin | | 204 | 수집과 `kafka_cluster_up` 쓰기가 바로 멈춤, 엔터티·지표는 범용 규칙으로 남음 |
+| `POST /admin/kafka-clusters/test`, `POST /admin/kafka-clusters/{id}/test` | admin | 접속 설정(저장된 클러스터는 본문 없이도, 비밀번호 없으면 같은 목적지일 때 저장값) | `TestResult { status ok·warning·failed, reason, hint, duration_ms, steps[{ step connect·topics·offsets·groups·configs, status ok·warning·failed·skipped, reason, detail, duration_ms }], facts }` | heavy 레이트 리밋, 읽기 호출만 |
+| `GET /kafka/clusters` | viewer | | `ClusterList { clusters[ClusterRow { entity_id, name, env, sources[](admin_client·cloudwatch), state up·down·unknown·pending·disabled, reason, hint, msk_cluster_arn, kafka_cluster_id, brokers_up, brokers_expected, controller_present, partitions_offline·under_replicated·under_min_isr, topics, topics_inflow_stopped, consumer_groups, groups_stalled, groups_inactive_with_lag, max_lag_seconds, last_poll_at }], truncated }` | 보이는 `kafka_cluster` 엔터티 이름순 ≤ 500. Admin API 등록 클러스터는 마지막 수집, AWS 통합만 찾은 MSK 클러스터는 최근 15분 `aws_msk_*` 지표 |
+| `GET /kafka/clusters/{entityId}` | viewer | 엔터티 id(부호 없는 10진) | `ClusterDetail { cluster, controller_id, brokers[], topics[], groups[], limit_exceeded, snapshot_at }`(브로커: id·호스트·포트·rack·up·마지막 본 시각·`runs_on` host 엔터티·MSK CPU·디스크, 토픽: 파티션 상태·초당 유입·감시·정지 초, 그룹: 상태·멤버·지연·시간 지연·정체·멤버 없이 지연) | 토픽은 Admin API 출처만. 형식 오류 400, 숨김·없음 404 |
+| `GET /kafka/clusters/{entityId}/groups/{groupEntityId}` | viewer | | `GroupDetail { group, cluster_entity_id, cluster_name, sources, topics[{ topic, partitions, lag, lag_max, lag_seconds, lag_seconds_lower_bound, stalled }], snapshot_at }` | 그룹이 그 클러스터의 member_of가 아니면 404 |
+
+### 4.32 호스트 에이전트와 호스트 (ADR-0011 C-336, SEC-142·143, docs/27 3.3·4장)
+
+관리(`/admin/host-agents*`)는 관리자 전용이고 토큰 발급·폐기와 호스트 퇴역은 감사(`HOST_TOKEN_ISSUED`·`HOST_TOKEN_REVOKED`·`HOST_AGENT_RETIRED`, 토큰 원문 없음). 조회(`/hosts*`)는 viewer 이상이고 엔터티 가시성(C-289)을 따른다(숨김·없음 모두 404). 호스트 이름·태그·마운트 경로·프로세스 이름·nginx 라벨·에이전트 버전·os는 `x-argos-untrusted`. 에이전트의 보고 자체는 REST가 아니라 수집 포트의 OTLP `MetricsService/Export`(호스트 토큰, docs/27 3.3.2).
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /admin/host-agents/tokens` | admin | | `[HostTokenView { token_id, name, prefix(16자), state active·revoked·expired, created_by, created_at, expires_at, revoked_at, last_used_at }]` | 원문·해시 없음 |
+| `POST /admin/host-agents/tokens` | admin | `IssueHostTokenRequest { name(1~64자), expires_in_days?(1~3650, 기본 365) }` | 201 `IssuedHostTokenResponse { token_id, token(1회), prefix, name, expires_at, collector_address }`, `Cache-Control: no-store` | 400 필드 |
+| `DELETE /admin/host-agents/tokens/{tokenId}` | admin | `reason?`(≤ 512자), id UUIDv4 | 204 | 404, 폐기 후 5초 안 수신 거부 |
+| `GET /admin/host-agents` | admin | | `[HostAgentRow { entity_id, host, state active·retired, up, first_report, last_report, agent_version, os, token_id, retired_at, nginx[{ endpoint, last_seen }] }]` 호스트 이름순 | |
+| `PUT /admin/host-agents/{entityId}` | admin | `HostAgentStateRequest { state: active·retired }` | `HostAgentRow` | 400 상태·id, 404 보고한 적 없는 호스트. retired면 `host_agent_up`·`nginx_up`을 더 쓰지 않음, 다시 보고하면 active |
+| `GET /admin/host-agents/config` | admin | `server?`(기본 `argos.collector.public-address`), `env?`, `process?`(반복, `name` 또는 `name=regex`), `nginx_status_url?`(반복), `ca_file?`, `server_name?`, `ec2?`, `plaintext?` | `HostAgentConfigView { config(YAML, 토큰 없음), file_name, collector_version, install_command }` | 400 `detail`의 키 = 틀린 옵션(server·env·process·nginx_status_url·ca_file·server_name). `install.sh --print-config`와 같은 템플릿 |
+| `GET /hosts` | viewer | `q?`(이름·별칭 부분 일치), `tag?`(`key:value`, 반복 ≤ 20), `source?`(host_agent·ec2·java_agent), `sort?`(name·status·cpu·memory·disk·load), `limit?`(1~500, 기본 200) | `HostList { hosts[HostRow { entity_id, name, env, status up·down·retired·unknown, sources[], cpu_utilization, memory_utilization, disk_max_utilization, load_5m_per_cpu, tags, last_report, last_seen }], truncated }` | 최신값은 최근 5분의 마지막 값 |
+| `GET /hosts/{entityId}` | viewer | 엔터티 id(부호 없는 10진) | `HostDetail { host(HostRow), aliases[], agent(보고 사실 또는 null), cpu_count, memory_total_bytes, swap_utilization, uptime_seconds, filesystems[{ mountpoint, fs_device, fstype, utilization, inodes_utilization, size_bytes }], processes[{ process, count, cpu_percent, memory_rss_bytes }], nginx[], instances[{ entity_id, name, app_id, instance_id }] }` | 400 id, 404 숨김·없음·host 아닌 엔터티 |
+
+### 4.33 AWS 계정 연결 (ADR-0011 C-334, SEC-141, docs/27 3.1·4장)
+
+관리(`/admin/aws-accounts`)는 관리자 전용, 쓰기와 시험은 감사(`AWS_ACCOUNT_CREATED`·`UPDATED`·`DELETED`·`TESTED`, 액세스 키 id는 끝 4자만, 비밀 키·external id 없음). 비밀 액세스 키는 쓰기 전용(응답은 `secret_set`과 가린 키 id `****XXXX`만). 조회(`/aws/*`)는 viewer 이상이고 엔터티 가시성(C-289)을 따른다: EC2 호스트는 앱 또는 배정 팀(EC2 팀 태그가 처음 본 호스트에 배정), MSK 클러스터는 배정 팀. 숨김·없음은 모두 404. 계정 이름·태그 값·DNS 이름·ARN은 `x-argos-untrusted`.
+
+| 메서드·경로 | 역할 | 파라미터·본문 | 응답 | 제한·비고 |
+|---|---|---|---|---|
+| `GET /admin/aws-accounts` | admin | | `[AccountView]` 이름순(`estimate_usd`, `cost { status pending·ok·cost_limited, estimate_usd, requested_usd, limit_usd, metrics_per_poll, requested_per_poll, dropped_per_poll, dropped_targets, checked_at }`(docs/27 3.1.5: 실행기가 발견마다 상한에 비춰 줄인 CloudWatch 요청), `inventory { instances, burstable, clusters, brokers, consumer_lag_pairs, metrics_per_poll }`, `region_status[{ region, aws_account, serverless_clusters, inventory, items[{ item ec2·msk·cloudwatch, status pending·ok·warning·critical, reason, hint, detail, permission(실패한 IAM 동작), last_ok_at, checked_at }] }]`) | ≤ 50 |
+| `POST /admin/aws-accounts` | admin | `AccountRequest { name(1~64, 대소문자 무시 고유), enabled?, auth(access_key·instance_role), access_key_id?(AKIA…), secret_access_key?(40자, 쓰기 전용), role_arn?, external_id?, regions[](1~10, 한 파티션), services[](ec2·msk), ec2_tag_filters?{키: 값}(≤ 10, `aws:` 키 거부), env_tag?, team_tag?, name_tag?, flow_watch_clusters?[](≤ 50), status_interval_seconds?(60~3600, 60), cloudwatch_interval_seconds?(60~3600, 300), monthly_cost_limit_usd?(1~10000, 50) }` | 201 `AccountView` | 400 필드·코드, 409 `already_exists`(이름), 422 `cost_limit`(월 추정 > 상한, detail `cloudwatch_interval_seconds`). 켜진 연결은 시험과 같은 발견을 요청 안에서 돌려 추정(리전당 클러스터 200개까지), 발견이 실패하면 저장하고 `cost.status` = `pending`(과금 호출 없음) |
+| `GET /admin/aws-accounts/{id}` | admin | id UUIDv4 | `AccountView` | 404 |
+| `PUT /admin/aws-accounts/{id}` | admin | `AccountRequest`(전체 교체, `secret_access_key` 없으면 저장값 유지, 키 id가 바뀌면 필수) | `AccountView` | 422 `cost_limit`: 실행기가 같은 리전·서비스·필터로 찾은 인벤토리로 추정, 모르는 부분이 있으면 POST처럼 발견. 추정을 올리지도 상한을 내리지도 않는 저장은 받는다. 저장하면 즉시 다시 수집 |
+| `DELETE /admin/aws-accounts/{id}` | admin | | 204 | 봉투 삭제, 엔터티·지표는 범용 규칙으로 남음 |
+| `POST /admin/aws-accounts/test`, `POST /admin/aws-accounts/{id}/test` | admin | `TestRequest`(접속·리전·서비스·태그 필터·주기·상한, 저장된 계정은 `account_id`로 비밀 키 생략 가능) | `TestResult { ok, aws_account, steps[{ region, item sts·ec2·msk, status, reason, hint, detail, permission, found{ instances, running, clusters, serverless_unsupported, brokers, consumer_lag_pairs } }], inventory, estimate_usd, monthly_cost_limit_usd }` | heavy 레이트 리밋, 동시 2, 클러스터 10개까지, 읽기 호출만 |
+| `GET /aws/ec2/instances` | viewer | `account?`(UUIDv4), `region?`, `state?` | `[Ec2InstanceView { entity_id, account_id, region, instance_id, name, state(…·terminated·archived), instance_type, availability_zone, private_dns_name, launch_time, status_checks{ system, instance, ebs }, scheduled_events[{ code, not_before, description }], tags(계정이 매핑한 태그만), seen_at }]` 이름순 | ≤ 5,000, 보이는 것만 |
+| `GET /aws/ec2/instances/{entityId}` | viewer | 호스트 엔터티 id(부호 없는 10진) | `Ec2InstanceView` | 404(인스턴스 아님·숨김) |
+| `GET /aws/msk/clusters/{entityId}` | viewer | 클러스터 엔터티 id | `MskClusterView { entity_id, account_id, region, arn, name, cluster_type, state, kafka_version, broker_instance_type, broker_count, storage_gib, broker_ids[], consumer_groups, flow_watched, seen_at }` | 404(MSK 아님·숨김) |
 
 ## 5. WebSocket 프로토콜 (DSN-14-09, F-S03, SEC-44)
 

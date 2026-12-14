@@ -408,6 +408,20 @@ public final class SecretsRekeyService {
                 "secret_enc",
                 "UPDATE argos.integration_cloudwatch SET secret_enc = ? WHERE target_id = ?::uuid"
                     + " AND secret_enc = ?");
+        case KAFKA_PASSWORD ->
+            new Column(
+                field,
+                "id::text",
+                "password_enc",
+                "UPDATE argos.kafka_clusters SET password_enc = ? WHERE id = ?::uuid AND"
+                    + " password_enc = ?");
+        case AWS_ACCOUNT_SECRET_KEY ->
+            new Column(
+                field,
+                "id::text",
+                "secret_enc",
+                "UPDATE argos.aws_accounts SET secret_enc = ? WHERE id = ?::uuid AND"
+                    + " secret_enc = ?");
       };
     }
 

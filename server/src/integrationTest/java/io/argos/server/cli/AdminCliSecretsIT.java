@@ -153,6 +153,11 @@ class AdminCliSecretsIT {
           case INTEGRATION_AWS_SECRET ->
               assertThat(new String(plain, StandardCharsets.UTF_8))
                   .isEqualTo(rows.awsSecretAccessKey());
+          case KAFKA_PASSWORD ->
+              assertThat(new String(plain, StandardCharsets.UTF_8)).isEqualTo(rows.kafkaPassword());
+          case AWS_ACCOUNT_SECRET_KEY ->
+              assertThat(new String(plain, StandardCharsets.UTF_8))
+                  .isEqualTo(rows.awsAccountSecret());
         }
       }
     }
@@ -301,6 +306,8 @@ class AdminCliSecretsIT {
               case NDM_COMMUNITY -> "id = '" + other.ndmV2cCredentialId() + "'";
               case NDM_AUTH_KEY, NDM_PRIV_KEY -> "id = '" + other.ndmV3CredentialId() + "'";
               case INTEGRATION_AWS_SECRET -> "target_id = '" + other.integrationTargetId() + "'";
+              case KAFKA_PASSWORD -> "id = '" + other.kafkaClusterId() + "'";
+              case AWS_ACCOUNT_SECRET_KEY -> "id = '" + other.awsAccountId() + "'";
             };
         try (PreparedStatement ps =
             c.prepareStatement(

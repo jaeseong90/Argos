@@ -66,7 +66,12 @@ final class SdkAwsGateway implements AwsGateway {
   private final AutoCloseable http;
   private final StsClient sts;
   private final CloudWatchClient cloudWatch;
-  private final RdsClient rds;
+
+  /**
+   * Null for the CloudWatch and STS calls of an account connection ({@link SdkAwsAccountGateway}).
+   */
+  private final @Nullable RdsClient rds;
+
   private final AwsCredentialsProvider baseCredentials;
   private final AwsCredentialsProvider credentials;
 
@@ -74,7 +79,7 @@ final class SdkAwsGateway implements AwsGateway {
       AutoCloseable http,
       StsClient sts,
       CloudWatchClient cloudWatch,
-      RdsClient rds,
+      @Nullable RdsClient rds,
       AwsCredentialsProvider baseCredentials,
       AwsCredentialsProvider credentials) {
     this.http = http;
@@ -320,7 +325,7 @@ final class SdkAwsGateway implements AwsGateway {
     }
   }
 
-  private static <T> T call(String operation, Supplier<T> s) {
+  static <T> T call(String operation, Supplier<T> s) {
     try {
       return s.get();
     } catch (DbInstanceNotFoundException | DbClusterNotFoundException e) {

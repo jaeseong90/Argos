@@ -1422,6 +1422,72 @@ Argos read them from CloudWatch every minute, with the RDS events (Multi-AZ fail
 - Problems show on the database's collection status as the `cloudwatch` item with a reason and a
   hint, for example the missing IAM action.
 
+### AWS accounts: EC2 instances and MSK clusters
+
+An AWS account connection makes Argos find the EC2 instances and the provisioned MSK clusters of
+the regions you choose and watch them without an agent: EC2 status checks and scheduled events
+every minute (no CloudWatch cost), and CPU, network and disk from CloudWatch every 5 minutes; MSK
+cluster state, offline and under-replicated partitions, broker disk and CPU, and consumer lag per
+group and topic. The alert templates `ec2_*` and `msk_*` (Alerts > Templates) turn them into alerts,
+and the critical ones declare an incident for the team that owns the instance or cluster.
+
+1. Create a read-only IAM policy:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "ArgosAwsAccountRead",
+         "Effect": "Allow",
+         "Action": [
+           "ec2:DescribeInstances",
+           "ec2:DescribeInstanceStatus",
+           "kafka:ListClustersV2",
+           "kafka:DescribeClusterV2",
+           "kafka:ListNodes",
+           "cloudwatch:ListMetrics",
+           "cloudwatch:GetMetricData"
+         ],
+         "Resource": "*"
+       }
+     ]
+   }
+   ```
+
+2. Attach it to an IAM user and create an access key ("Access key of an IAM user"), or to the role
+   of the EC2 instance or ECS task Argos runs on ("Server's own role"). To assume a role, attach the
+   policy to that role, allow `sts:AssumeRole` on it, and give its ARN and external ID.
+3. Add the connection under Administration > Integrations > AWS accounts (or
+   `POST /api/v1/admin/aws-accounts`): regions, services (EC2, MSK), the EC2 tag filter (for
+   example `env=prod`), the EC2 tag keys whose values become the host's env, team and name, and the
+   MSK clusters whose total inflow should never stop. Press "Test" before saving: it shows the AWS
+   account, what was found, and the IAM action of any denied call.
+
+- The secret access key is write-only, stored encrypted with the master key and never shown again.
+- A host is named by its `Name` tag and identified by its private DNS name, with the alias
+  `ec2:<instance id>`, so a Java agent or host agent on the same instance joins the same host. The
+  team tag assigns a new host to the Argos team of that name (teams you assigned by hand are kept).
+- A terminated instance reports "not running" for 24 hours and is then archived.
+- `GetMetricData` is billed per metric (USD 0.01 per 1,000). The connection shows its monthly
+  estimate; a save whose estimate exceeds the account's cap (USD 50 by default) is refused with
+  `cost_limit`. A new connection, or a newly enabled region or service, is discovered during the
+  save (the same calls as the test) to check this; if that discovery fails, the connection is
+  saved but requests no CloudWatch metric until Argos has listed it and checked the cap
+  (`cost.status` `pending`).
+- A connection that grows past its cap keeps its status checks and requests only the CloudWatch
+  metrics the cap pays for: first those of the alerts that open incidents (MSK controller, offline
+  and under-min-ISR partitions, inflow of watched clusters), then those of the other alert
+  templates, then the rest, in a fixed order. The connection shows `cost.status`
+  `cost_limited` with the estimate, the cap and what was left out, the server log has one warning
+  per change, and the server meter `argos_aws_cost_limited{account}` is 1. Raise the cap or narrow
+  the tag filter to collect everything. The meter `argos_aws_cloudwatch_metrics_requested_total`
+  counts what was requested.
+- Argos calls only `ec2`, `kafka`, `monitoring` and `sts` of the chosen regions over HTTPS, through
+  the same proxy setting as the RDS CloudWatch metrics above. MSK Serverless is not supported.
+- Problems show per region and service (`ec2`, `msk`, `cloudwatch`) with a reason, a hint and the
+  missing IAM action.
+
 ## 17. Kiosk displays and alert sound
 
 A wall display opens a supported screen with `?kiosk=1` (overview, dashboard, active transactions).

@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,7 +39,9 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       {@code argos-grpc-exec-N} threads (12 §11)</td></tr>
  * </table>
  *
- * Only {@code argos.v1.AgentService} is registered (no reflection, no health service).
+ * Only {@code argos.v1.AgentService} is registered, plus the services of other components given to
+ * the constructor (the OTLP metrics intake of the host agent, ADR-0011 C-336); no reflection, no
+ * health service.
  */
 public final class GrpcCollectorServer {
 
@@ -70,6 +73,7 @@ public final class GrpcCollectorServer {
   private final int port;
   private final int maxMessageBytes;
   private final ServerServiceDefinition service;
+  private final List<ServerServiceDefinition> extraServices;
   private final SslContext sslContext;
   private final ServerStreamTracer.Factory tracer;
   private Server server;
@@ -92,10 +96,26 @@ public final class GrpcCollectorServer {
       ServerServiceDefinition service,
       SslContext sslContext,
       ServerStreamTracer.Factory tracer) {
+    this(bind, port, maxMessageBytes, service, List.of(), sslContext, tracer);
+  }
+
+  /**
+   * A listener that also serves {@code extraServices} (each with its own interceptors, ADR-0011
+   * C-336), under the same limits and TLS.
+   */
+  public GrpcCollectorServer(
+      String bind,
+      int port,
+      int maxMessageBytes,
+      ServerServiceDefinition service,
+      List<ServerServiceDefinition> extraServices,
+      SslContext sslContext,
+      ServerStreamTracer.Factory tracer) {
     this.bind = Objects.requireNonNull(bind, "bind");
     this.port = port;
     this.maxMessageBytes = maxMessageBytes;
     this.service = Objects.requireNonNull(service, "service");
+    this.extraServices = List.copyOf(extraServices);
     this.sslContext = sslContext;
     this.tracer = tracer;
   }
@@ -130,6 +150,9 @@ public final class GrpcCollectorServer {
             .handshakeTimeout(HANDSHAKE_TIMEOUT.toSeconds(), TimeUnit.SECONDS)
             .decompressorRegistry(BoundedGzipDecompressor.registry(maxMessageBytes))
             .addService(service);
+    for (ServerServiceDefinition extra : extraServices) {
+      builder.addService(extra);
+    }
     if (tracer != null) {
       builder.addStreamTracerFactory(tracer);
     }

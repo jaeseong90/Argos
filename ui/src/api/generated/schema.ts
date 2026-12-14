@@ -216,6 +216,70 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/aws-accounts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_accounts_list'];
+    put?: never;
+    post: operations['aws_accounts_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/aws-accounts/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['aws_accounts_test'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/aws-accounts/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_accounts_get'];
+    put: operations['aws_accounts_update'];
+    post?: never;
+    delete: operations['aws_accounts_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/aws-accounts/{id}/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['aws_accounts_test_saved'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/config/changes/{changeId}': {
     parameters: {
       query?: never;
@@ -360,6 +424,86 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/host-agents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['host_agents'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/config': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['host_agents_config'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/tokens': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['host_agents_tokens'];
+    put?: never;
+    post: operations['host_agents_issue'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/tokens/{tokenId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete: operations['host_agents_revoke'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put: operations['host_agents_state'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/integrations/drivers': {
     parameters: {
       query?: never;
@@ -486,6 +630,92 @@ export interface paths {
     get: operations['integrations_health'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/kafka-clusters': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Kafka clusters
+     * @description The registered Kafka and MSK clusters by name with the last poll's state. The SASL password is never returned (password_set only).
+     */
+    get: operations['admin_kafka_clusters_list'];
+    put?: never;
+    /**
+     * Register a Kafka cluster
+     * @description At most 50 clusters (limit_exceeded). The password of scram_* and plain is required and write-only; it is stored as a master key envelope (409 secret_unavailable without a master key).
+     */
+    post: operations['admin_kafka_clusters_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/kafka-clusters/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test Kafka connection settings
+     * @description Read-only Admin API calls with the given values (two tests at a time, 429 busy). The result carries reason codes and the client's error class names only.
+     */
+    post: operations['admin_kafka_clusters_test'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/kafka-clusters/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a Kafka cluster */
+    get: operations['admin_kafka_clusters_get'];
+    /**
+     * Change a Kafka cluster
+     * @description Absent password keeps the stored one for the same destination (bootstrap servers, mechanism, user, CA bundle, no weaker TLS); otherwise password required_for_destination_change.
+     */
+    put: operations['admin_kafka_clusters_update'];
+    post?: never;
+    /** Delete a Kafka cluster */
+    delete: operations['admin_kafka_clusters_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/kafka-clusters/{id}/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Test a saved Kafka cluster
+     * @description As POST /test; an absent password uses the stored one when the destination is the same. An absent body tests the saved values.
+     */
+    post: operations['admin_kafka_clusters_test_saved'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2817,6 +3047,54 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/aws/ec2/instances': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_inventory_instances'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/aws/ec2/instances/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_inventory_instance'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/aws/msk/clusters/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_inventory_cluster'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/commands/{commandId}': {
     parameters: {
       query?: never;
@@ -4217,6 +4495,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/hosts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['hosts_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/hosts/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['hosts_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/incidents': {
     parameters: {
       query?: never;
@@ -4736,6 +5046,66 @@ export interface paths {
      * @description Pushes temporary custom method rules (methods: 1 to 50 items <class glob>#<method glob>, no suffix; JDK, javax, jakarta, agent and ByteBuddy classes are 400 forbidden_pattern) with a TTL (ttl_minutes 1 to 30, default 10) to the instance's agent; the agent reverts them by itself when the TTL ends, also without the server. The session is starting until the agent answers (active, or failed with reject_code). 409 instance_offline without a live session, 409 invalid_state with details.instance_id profiling_not_allowed when the agent's remote-config.allow does not name instrumentation.profiling.*, profiling_running while another session of the instance runs. Audited CUSTOM_METHOD_CHANGED.
      */
     post: operations['profiling_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/kafka/clusters': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List Kafka clusters
+     * @description Every visible Kafka cluster entity by name: clusters registered for the Kafka integration (source admin_client: the last poll's brokers, partitions, topics and consumer groups) and MSK clusters of the AWS integration (source cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both.
+     */
+    get: operations['kafka_clusters_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/kafka/clusters/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a Kafka cluster
+     * @description Brokers (up, host, rack), topics (inflow, partition state, watched inflow) and consumer groups (state, members, lag, estimated time lag, stall). Topics need the Admin API (admin_client); an MSK-only cluster shows its brokers and groups with CloudWatch figures.
+     */
+    get: operations['kafka_clusters_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/kafka/clusters/{entityId}/groups/{groupEntityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get a Kafka consumer group
+     * @description Per topic: partitions, lag in messages, largest partition lag, estimated time lag (lag_seconds_lower_bound when older than the offsets kept) and stall.
+     */
+    get: operations['kafka_consumer_group_get'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -5985,6 +6355,96 @@ export interface components {
       /** @description The new address (at most 254 characters, checked for its form only); absent or empty clears it */
       email?: string;
     };
+    AccountRequest: {
+      /** @description access_key only: AKIA followed by 16 characters */
+      access_key_id?: string;
+      /**
+       * @description access_key: an IAM user's access key stored encrypted; instance_role: the server's own credentials (web identity, container or EC2 instance profile)
+       * @enum {string}
+       */
+      auth: 'access_key' | 'instance_role';
+      /**
+       * Format: int32
+       * @description CloudWatch interval, 60 to 3600 (default 300)
+       */
+      cloudwatch_interval_seconds?: number;
+      /** @description EC2 discovery: instances whose tags match every key=value (at most 10; keys starting aws: are refused) */
+      ec2_tag_filters?: {
+        [key: string]: string;
+      };
+      /** @description Poll this account (default true) */
+      enabled?: boolean;
+      /** @description The EC2 tag key whose value becomes the host's env tag */
+      env_tag?: string;
+      /** @description The external id of the role (needs role_arn) */
+      external_id?: string;
+      /** @description MSK cluster names whose total inflow is watched (msk_inflow_stopped), at most 50 */
+      flow_watch_clusters?: string[];
+      /**
+       * Format: double
+       * @description The monthly CloudWatch cost cap in USD, 1 to 10000 (default 50); a save whose estimate exceeds it is refused (422 cost_limit), and a connection that grows past it requests only the metrics it pays for (cost_limited)
+       */
+      monthly_cost_limit_usd?: number;
+      /** @description 1 to 64 characters, unique */
+      name: string;
+      /** @description The EC2 tag key whose value names the host (default: private DNS) */
+      name_tag?: string;
+      /** @description 1 to 10 regions of one partition, e.g. ap-northeast-2 */
+      regions: string[];
+      /** @description A role to assume with these credentials (same partition) */
+      role_arn?: string;
+      /** @description Write-only (40 characters). Required on create and when the access key id changes; absent keeps the stored one */
+      secret_access_key?: string;
+      /** @description ec2, msk or both */
+      services: ('ec2' | 'msk')[];
+      /**
+       * Format: int32
+       * @description EC2 status and discovery interval, 60 to 3600 (default 60)
+       */
+      status_interval_seconds?: number;
+      /** @description The EC2 tag key whose value names the Argos team of a new host (unknown team names are ignored) */
+      team_tag?: string;
+    };
+    AccountView: {
+      /** @description The last four characters, the rest masked */
+      access_key_id: string | null;
+      /** @enum {string} */
+      auth: 'access_key' | 'instance_role';
+      /** Format: int32 */
+      cloudwatch_interval_seconds: number;
+      cost: components['schemas']['CostView'];
+      /** Format: date-time */
+      created_at: string;
+      ec2_tag_filters: {
+        [key: string]: Untrusted;
+      };
+      enabled: boolean;
+      env_tag: Untrusted | null;
+      /**
+       * Format: double
+       * @description The monthly CloudWatch estimate in USD of what the runner found (USD 0.01 per 1,000 metrics requested)
+       */
+      estimate_usd: number;
+      external_id: Untrusted | null;
+      flow_watch_clusters: Untrusted[];
+      id: string;
+      inventory: components['schemas']['InventoryView'];
+      /** Format: double */
+      monthly_cost_limit_usd: number;
+      name: Untrusted;
+      name_tag: Untrusted | null;
+      region_status: components['schemas']['RegionView'][];
+      regions: string[];
+      role_arn: Untrusted | null;
+      /** @description Whether a secret access key is stored (it is write-only) */
+      secret_set: boolean;
+      services: string[];
+      /** Format: int32 */
+      status_interval_seconds: number;
+      team_tag: Untrusted | null;
+      /** Format: date-time */
+      updated_at: string;
+    };
     ActiveInstance: {
       buckets: number[];
       /** Format: int64 */
@@ -6157,6 +6617,17 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
       username: Untrusted;
+    };
+    AgentFacts: {
+      agent_version: Untrusted | null;
+      /** Format: date-time */
+      first_report: string;
+      /** Format: date-time */
+      last_report: string;
+      os: Untrusted | null;
+      /** @enum {string} */
+      state: 'active' | 'retired';
+      up: boolean;
     };
     AgentTokenView: {
       /** Format: int32 */
@@ -7523,6 +7994,91 @@ export interface components {
       name: Untrusted | null;
       type: string | null;
     };
+    AwsAccountItemHealth: {
+      /** Format: date-time */
+      checked_at: string | null;
+      /** @description The AWS error code and HTTP status, scrubbed */
+      detail: Untrusted | null;
+      hint: string | null;
+      /** @enum {string} */
+      item: 'ec2' | 'msk' | 'cloudwatch';
+      /** Format: date-time */
+      last_ok_at: string | null;
+      /** @description The IAM action of the failed call, e.g. ec2:DescribeInstances */
+      permission: string | null;
+      reason: string | null;
+      /** @enum {string} */
+      status: 'ok' | 'warning' | 'critical' | 'pending';
+    };
+    AwsAccountTestRequest: {
+      access_key_id?: string;
+      /** @description A saved connection: an absent secret_access_key uses its stored secret (UUID) */
+      account_id?: string;
+      /** @enum {string} */
+      auth: 'access_key' | 'instance_role';
+      /** Format: int32 */
+      cloudwatch_interval_seconds?: number;
+      ec2_tag_filters?: {
+        [key: string]: string;
+      };
+      external_id?: string;
+      /** Format: double */
+      monthly_cost_limit_usd?: number;
+      name: string;
+      regions: string[];
+      role_arn?: string;
+      /** @description Write-only */
+      secret_access_key?: string;
+      services: ('ec2' | 'msk')[];
+    };
+    AwsAccountTestResult: {
+      aws_account: string | null;
+      /** Format: double */
+      estimate_usd: number;
+      inventory: components['schemas']['InventoryView'];
+      /** Format: double */
+      monthly_cost_limit_usd: number;
+      ok: boolean;
+      steps: components['schemas']['AwsAccountTestStep'][];
+    };
+    AwsAccountTestStep: {
+      detail: Untrusted | null;
+      /** @description What was found: instances, running; clusters, serverless_unsupported, brokers, consumer_lag_pairs */
+      found: {
+        [key: string]: number;
+      };
+      hint: string | null;
+      /** @enum {string} */
+      item: 'sts' | 'ec2' | 'msk';
+      permission: string | null;
+      reason: string | null;
+      region: string;
+      /** @enum {string} */
+      status: 'ok' | 'warning' | 'critical';
+    };
+    BrokerRow: {
+      broker_id: Untrusted;
+      /**
+       * Format: double
+       * @description MSK (CloudWatch) only
+       */
+      cpu_user_percent: number | null;
+      /**
+       * Format: double
+       * @description MSK (CloudWatch) only
+       */
+      disk_used_percent: number | null;
+      entity_id: string | null;
+      host: Untrusted | null;
+      /** @description The host entity the broker runs on, when known */
+      host_entity_id: string | null;
+      /** Format: date-time */
+      last_seen: string | null;
+      /** Format: int32 */
+      port: number | null;
+      rack: Untrusted | null;
+      up: boolean | null;
+    };
     CaBundleView: {
       /** Format: int32 */
       certificates: number;
@@ -7702,6 +8258,158 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    ClusterDetail: {
+      brokers: components['schemas']['BrokerRow'][];
+      cluster: components['schemas']['ClusterRow'];
+      /** Format: int32 */
+      controller_id: number | null;
+      groups: components['schemas']['GroupRow'][];
+      /** @description The cluster passed a collection limit (2,000 topics, 500 groups, 50,000 partitions): only the first part is shown */
+      limit_exceeded: boolean;
+      /** Format: date-time */
+      snapshot_at: string | null;
+      topics: components['schemas']['TopicRow'][];
+    };
+    ClusterList: {
+      clusters: components['schemas']['ClusterRow'][];
+      truncated: boolean;
+    };
+    ClusterRequest: {
+      /** @description aws_msk_iam only: the IAM role to assume; absent signs in with the server's default AWS credentials */
+      aws_role_arn?: string;
+      /** @description 1 to 10 host:port entries (an IPv6 address in brackets) */
+      bootstrap_servers: string[];
+      /** @description PEM CA bundle TLS trusts instead of the JDK's (ssl and sasl_ssl only). On update: absent keeps it, an empty text removes it */
+      ca_bundle?: string;
+      /** @description Default true */
+      enabled?: boolean;
+      /** @description The environment of the cluster entity */
+      env?: string;
+      /**
+       * Format: int32
+       * @description 1 to 1000; absent: the brokers seen in the last 24 hours
+       */
+      expected_brokers?: number;
+      group_exclude?: string;
+      /** @description Regular expression on the whole consumer group id */
+      group_include?: string;
+      /**
+       * Format: int32
+       * @description 15 to 300, default 30
+       */
+      interval_seconds?: number;
+      /** @description The AWS MSK cluster ARN: the identity of the cluster entity, shared with the AWS integration's MSK discovery */
+      msk_cluster_arn?: string;
+      name: string;
+      /** @description Write-only SASL password of scram_* and plain. Required on create, and on update when the destination (bootstrap servers, mechanism, user, CA bundle) changes or TLS gets weaker */
+      password?: string;
+      /**
+       * @description sasl_* only; aws_msk_iam only with sasl_ssl
+       * @enum {string}
+       */
+      sasl_mechanism?: 'scram_sha_512' | 'scram_sha_256' | 'plain' | 'aws_msk_iam';
+      /** @enum {string} */
+      security_protocol: 'plaintext' | 'ssl' | 'sasl_plaintext' | 'sasl_ssl';
+      /**
+       * Format: int32
+       * @description 60 to 3600, default 300
+       */
+      stall_window_seconds?: number;
+      /** @description Team ids (at most 16); on update absent keeps the stored ones */
+      team_ids?: string[];
+      /** @description Default true; false only with TLS */
+      tls_verify_hostname?: boolean;
+      topic_exclude?: string;
+      /** @description Regular expression on the whole topic name */
+      topic_include?: string;
+      /** @description The SASL user of scram_sha_512, scram_sha_256 and plain */
+      username?: string;
+      /** @description At most 50 entries */
+      watched_topics?: components['schemas']['WatchedTopicRequest'][];
+    };
+    ClusterRow: {
+      /** Format: int32 */
+      brokers_expected: number | null;
+      /** Format: int32 */
+      brokers_up: number | null;
+      /** Format: int32 */
+      consumer_groups: number | null;
+      controller_present: boolean | null;
+      entity_id: string;
+      env: Untrusted | null;
+      /** Format: int32 */
+      groups_inactive_with_lag: number | null;
+      /** Format: int32 */
+      groups_stalled: number | null;
+      hint: string | null;
+      kafka_cluster_id: Untrusted | null;
+      /** Format: date-time */
+      last_poll_at: string | null;
+      /**
+       * Format: double
+       * @description The largest estimated time lag of a consumer group, seconds
+       */
+      max_lag_seconds: number | null;
+      msk_cluster_arn: Untrusted | null;
+      name: Untrusted;
+      /** Format: int32 */
+      partitions_offline: number | null;
+      /** Format: int32 */
+      partitions_under_min_isr: number | null;
+      /** Format: int32 */
+      partitions_under_replicated: number | null;
+      /** @description The reason code of the last failed poll */
+      reason: string | null;
+      /** @description admin_client: a cluster registered for the Kafka integration (Admin API); cloudwatch: AWS MSK metrics of the AWS integration */
+      sources: string[];
+      /** @enum {string} */
+      state: 'up' | 'down' | 'unknown' | 'pending' | 'disabled';
+      /** Format: int32 */
+      topics: number | null;
+      /**
+       * Format: int32
+       * @description Watched topics whose inflow stopped (idle beyond their allowance)
+       */
+      topics_inflow_stopped: number | null;
+    };
+    ClusterView: {
+      aws_role_arn: Untrusted | null;
+      bootstrap_servers: Untrusted[];
+      ca_bundle: Untrusted | null;
+      ca_bundle_sha256: string | null;
+      /** Format: date-time */
+      created_at: string;
+      created_by: Untrusted | null;
+      enabled: boolean;
+      /** @description The kafka_cluster entity once the first poll found the cluster */
+      entity_id: string | null;
+      env: Untrusted | null;
+      /** Format: int32 */
+      expected_brokers: number | null;
+      group_exclude: Untrusted | null;
+      group_include: Untrusted | null;
+      health: components['schemas']['KafkaClusterHealth'];
+      id: string;
+      /** Format: int32 */
+      interval_seconds: number;
+      kafka_cluster_id: Untrusted | null;
+      msk_cluster_arn: Untrusted | null;
+      name: Untrusted;
+      password_set: boolean;
+      sasl_mechanism: string | null;
+      security_protocol: string;
+      /** Format: int32 */
+      stall_window_seconds: number;
+      team_ids: string[];
+      tls_verify_hostname: boolean;
+      topic_exclude: Untrusted | null;
+      topic_include: Untrusted | null;
+      /** Format: date-time */
+      updated_at: string;
+      updated_by: Untrusted | null;
+      username: Untrusted | null;
+      watched_topics: components['schemas']['WatchedTopicView'][];
+    };
     CollectionHealth: {
       agent_drops: components['schemas']['HealthSeries'];
       clock_skew: components['schemas']['ClockSkew'][] | null;
@@ -7880,6 +8588,47 @@ export interface components {
     ConfigTargetsView: {
       all: boolean;
       instance_ids: number[];
+    };
+    CostView: {
+      /** Format: date-time */
+      checked_at: string | null;
+      /**
+       * Format: int64
+       * @description Metrics per poll left out by the cap
+       */
+      dropped_per_poll: number;
+      /**
+       * Format: int32
+       * @description Instances, clusters, brokers and consumer group and topic pairs that lost at least one metric
+       */
+      dropped_targets: number;
+      /**
+       * Format: double
+       * @description The monthly CloudWatch estimate in USD of everything discovered
+       */
+      estimate_usd: number;
+      /** Format: double */
+      limit_usd: number;
+      /**
+       * Format: int64
+       * @description Metrics per poll of everything discovered
+       */
+      metrics_per_poll: number;
+      /**
+       * Format: int64
+       * @description Metrics per poll requested
+       */
+      requested_per_poll: number;
+      /**
+       * Format: double
+       * @description The monthly CloudWatch estimate in USD of what is requested
+       */
+      requested_usd: number;
+      /**
+       * @description pending: nothing discovered yet, nothing billable requested; ok: everything discovered is polled; cost_limited: the requests are trimmed to fit the cap (the series of the incident-declaring templates kept first)
+       * @enum {string}
+       */
+      status: 'pending' | 'ok' | 'cost_limited';
     };
     CrashReport: {
       /** Format: int32 */
@@ -9914,6 +10663,28 @@ export interface components {
       scanned_at: string;
       vendors: components['schemas']['VendorDriversView'][];
     };
+    Ec2InstanceView: {
+      account_id: string;
+      availability_zone: string | null;
+      entity_id: string;
+      instance_id: string;
+      instance_type: string | null;
+      /** Format: date-time */
+      launch_time: string | null;
+      name: Untrusted;
+      private_dns_name: Untrusted | null;
+      region: string;
+      scheduled_events: components['schemas']['ScheduledEventView'][];
+      /** Format: date-time */
+      seen_at: string;
+      /** @description pending, running, stopping, stopped, shutting-down, terminated; archived 24 hours after it terminated */
+      state: string;
+      status_checks: components['schemas']['StatusChecksView'];
+      /** @description The account's mapped tags only (env, team and name tag keys) */
+      tags: {
+        [key: string]: Untrusted;
+      };
+    };
     EffectiveConfigEntry: {
       key: string;
       remote_allowed: boolean;
@@ -10066,6 +10837,10 @@ export interface components {
       data: components['schemas']['AccountEmail'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAccountView: {
+      data: components['schemas']['AccountView'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeAdminTeamDetail: {
       data: components['schemas']['AdminTeamDetail'];
       meta: components['schemas']['QueryMeta'];
@@ -10146,12 +10921,28 @@ export interface components {
       data: components['schemas']['ApprovedRegistration'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAwsAccountTestResult: {
+      data: components['schemas']['AwsAccountTestResult'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeChannelView: {
       data: components['schemas']['ChannelView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeCloudWatchTestResultView: {
       data: components['schemas']['CloudWatchTestResultView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeClusterDetail: {
+      data: components['schemas']['ClusterDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeClusterList: {
+      data: components['schemas']['ClusterList'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeClusterView: {
+      data: components['schemas']['ClusterView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeCommandCooldowns: {
@@ -10234,6 +11025,10 @@ export interface components {
       data: components['schemas']['DriversView'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeEc2InstanceView: {
+      data: components['schemas']['Ec2InstanceView'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeErrorIssueStatus: {
       data: components['schemas']['ErrorIssueStatus'];
       meta: components['schemas']['QueryMeta'];
@@ -10274,6 +11069,10 @@ export interface components {
       data: components['schemas']['FacilityStructure'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeGroupDetail: {
+      data: components['schemas']['GroupDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeHealthView: {
       data: components['schemas']['HealthView'];
       meta: components['schemas']['QueryMeta'];
@@ -10284,6 +11083,22 @@ export interface components {
     };
     EnvelopeHeapDumpList: {
       data: components['schemas']['HeapDumpList'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHostAgentConfigView: {
+      data: components['schemas']['HostAgentConfigView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHostAgentRow: {
+      data: components['schemas']['HostAgentRow'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHostDetail: {
+      data: components['schemas']['HostDetail'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHostList: {
+      data: components['schemas']['HostList'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeIncident: {
@@ -10306,8 +11121,20 @@ export interface components {
       data: components['schemas']['IncidentTimelineEntry'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeIssuedHostTokenResponse: {
+      data: components['schemas']['IssuedHostTokenResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeIssuedTokenResponse: {
       data: components['schemas']['IssuedTokenResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeKafkaClusterTestResult: {
+      data: components['schemas']['KafkaClusterTestResult'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListAccountView: {
+      data: components['schemas']['AccountView'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListAdminTeam: {
@@ -10358,6 +11185,10 @@ export interface components {
       data: components['schemas']['ChannelView'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListClusterView: {
+      data: components['schemas']['ClusterView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListCommandView: {
       data: components['schemas']['CommandView'][];
       meta: components['schemas']['QueryMeta'];
@@ -10386,6 +11217,10 @@ export interface components {
       data: components['schemas']['DbmSqlLink'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListEc2InstanceView: {
+      data: components['schemas']['Ec2InstanceView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListEffectiveConfigEntry: {
       data: components['schemas']['EffectiveConfigEntry'][];
       meta: components['schemas']['QueryMeta'];
@@ -10400,6 +11235,14 @@ export interface components {
     };
     EnvelopeListFacilitySite: {
       data: components['schemas']['FacilitySite'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListHostAgentRow: {
+      data: components['schemas']['HostAgentRow'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListHostTokenView: {
+      data: components['schemas']['HostTokenView'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListIncidentCommander: {
@@ -10504,6 +11347,10 @@ export interface components {
     };
     EnvelopeMonitoringView: {
       data: components['schemas']['MonitoringView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeMskClusterView: {
+      data: components['schemas']['MskClusterView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeNetworkCapacity: {
@@ -11503,6 +12350,17 @@ export interface components {
       /** @enum {string} */
       status: 'down' | 'warning' | 'unknown' | 'ok';
     };
+    FilesystemRow: {
+      /** Format: double */
+      inodes_utilization: number | null;
+      mountpoint: Untrusted;
+      /** Format: double */
+      size_bytes: number | null;
+      /** Format: double */
+      used_bytes: number | null;
+      /** Format: double */
+      utilization: number | null;
+    };
     FiringCounts: {
       /** Format: int32 */
       critical: number;
@@ -11553,6 +12411,47 @@ export interface components {
       /** Format: int64 */
       before_bytes: number;
       name: Untrusted;
+    };
+    GroupDetail: {
+      cluster_entity_id: string;
+      cluster_name: Untrusted;
+      group: components['schemas']['GroupRow'];
+      /** Format: date-time */
+      snapshot_at: string | null;
+      sources: string[];
+      topics: components['schemas']['GroupTopicRow'][];
+    };
+    GroupRow: {
+      entity_id: string | null;
+      group_id: Untrusted;
+      inactive_with_lag: boolean | null;
+      /** Format: int64 */
+      lag: number | null;
+      /** Format: double */
+      lag_seconds: number | null;
+      /** Format: int32 */
+      members: number | null;
+      /** @description The group's committed offsets could not be read */
+      offsets_unavailable: boolean;
+      stalled: boolean | null;
+      /** @description Stable, Empty, Dead, PreparingRebalance, ... (Admin API only) */
+      state: Untrusted | null;
+      /** Format: int32 */
+      topics: number | null;
+    };
+    GroupTopicRow: {
+      /** Format: int64 */
+      lag: number | null;
+      /** Format: int64 */
+      lag_max: number | null;
+      /** Format: double */
+      lag_seconds: number | null;
+      /** @description The lag is older than the end offsets kept (60 polls): lag_seconds is a lower bound */
+      lag_seconds_lower_bound: boolean;
+      /** Format: int32 */
+      partitions: number | null;
+      stalled: boolean | null;
+      topic: Untrusted;
     };
     HealthSeries: {
       ts: string[];
@@ -11611,7 +12510,124 @@ export interface components {
       /** Format: int64 */
       used_bytes: number;
     };
+    HostAgentConfigView: {
+      /** @description The otelcol-contrib version the configuration and installer use */
+      collector_version: string;
+      /** @description The configuration file (YAML) for /etc/argos-host-agent/config.yaml; the host token is not in it */
+      config: string;
+      /** @example config.yaml */
+      file_name: string;
+      /** @description The install.sh command line with the same choices (no token) */
+      install_command: string;
+    };
+    HostAgentRow: {
+      agent_version: Untrusted | null;
+      /** @description The host entity */
+      entity_id: string;
+      /** Format: date-time */
+      first_report: string;
+      /** @description Host name of the last report */
+      host: Untrusted;
+      /** Format: date-time */
+      last_report: string;
+      nginx: components['schemas']['NginxEndpointView'][];
+      os: Untrusted | null;
+      /** Format: date-time */
+      retired_at: string | null;
+      /** @enum {string} */
+      state: 'active' | 'retired';
+      /**
+       * Format: uuid
+       * @description The host token of the last report
+       */
+      token_id: string | null;
+      /** @description Whether the last report is within 60 seconds */
+      up: boolean;
+    };
+    HostAgentStateRequest: {
+      /** @enum {string} */
+      state: 'active' | 'retired';
+    };
+    HostDetail: {
+      /** @description null when no host agent reports this host */
+      agent: components['schemas']['AgentFacts'] | null;
+      aliases: Untrusted[];
+      /** Format: double */
+      cpu_count: number | null;
+      filesystems: components['schemas']['FilesystemRow'][];
+      host: components['schemas']['HostRow'];
+      instances: components['schemas']['InstanceRef'][];
+      /** Format: double */
+      memory_total_bytes: number | null;
+      nginx: components['schemas']['NginxRow'][];
+      processes: components['schemas']['ProcessRow'][];
+      /** Format: double */
+      swap_utilization: number | null;
+      /** Format: double */
+      uptime_seconds: number | null;
+    };
+    HostList: {
+      hosts: components['schemas']['HostRow'][];
+      truncated: boolean;
+    };
+    HostRow: {
+      /** Format: double */
+      cpu_utilization: number | null;
+      /**
+       * Format: double
+       * @description The fullest filesystem's utilization
+       */
+      disk_max_utilization: number | null;
+      entity_id: string;
+      env: Untrusted | null;
+      /**
+       * Format: date-time
+       * @description The last host agent report
+       */
+      last_report: string | null;
+      /** Format: date-time */
+      last_seen: string;
+      /** Format: double */
+      load_5m_per_cpu: number | null;
+      /** Format: double */
+      memory_utilization: number | null;
+      name: Untrusted;
+      /** @description Who reports the host: host_agent, ec2, java_agent */
+      sources: string[];
+      /**
+       * @description The host agent's view: up or down (host_agent_up), retired, or unknown when no host agent reports this host
+       * @enum {string}
+       */
+      status: 'up' | 'down' | 'retired' | 'unknown';
+      tags: {
+        [key: string]: Untrusted;
+      };
+    };
+    HostTokenView: {
+      /** Format: date-time */
+      created_at: string;
+      /** @description Name of the issuing user */
+      created_by: Untrusted | null;
+      /**
+       * Format: date-time
+       * @description null: the token does not expire
+       */
+      expires_at: string | null;
+      /** Format: date-time */
+      last_used_at: string | null;
+      name: Untrusted;
+      /** @description argos_h_ and the next 8 characters of the token */
+      prefix: string;
+      /** Format: date-time */
+      revoked_at: string | null;
+      /** @enum {string} */
+      state: 'active' | 'revoked' | 'expired';
+      /** Format: uuid */
+      token_id: string;
+    };
     Incident: {
+      /** @description The entities the linked alerts without an application name (a host, a Kafka cluster, broker or consumer group, ...), the ones the caller may see */
+      affected_entities: components['schemas']['IncidentAffectedEntity'][];
       /** Format: int32 */
       alert_count: number;
       apps: components['schemas']['IncidentApp'][];
@@ -11660,10 +12676,19 @@ export interface components {
       /** @enum {string} */
       status: 'active' | 'stable' | 'resolved';
       summary: string | null;
+      /** @description The incident's teams: for an incident without an application, the teams the alert was sent to; their members see it */
+      teams: components['schemas']['IncidentTeam'][];
       title: string;
       /** Format: date-time */
       updated_at: string;
       updated_by_name: string | null;
+    };
+    IncidentAffectedEntity: {
+      /** @description The entity id, unsigned decimal */
+      entity_id: string;
+      /** @description The entity kind (host, kafka_cluster, kafka_broker, ...) */
+      kind: string;
+      name: Untrusted;
     };
     IncidentApp: {
       /** Format: int32 */
@@ -11837,6 +12862,10 @@ export interface components {
       /** Format: date-time */
       updated_at: string;
     };
+    IncidentTeam: {
+      name: Untrusted;
+      team_id: string;
+    };
     IncidentTimelineEntry: {
       /** @description The user's name; null for the server */
       actor: Untrusted | null;
@@ -12007,6 +13036,14 @@ export interface components {
       error_rate: boolean | null;
       p95: boolean | null;
     };
+    InstanceRef: {
+      /** Format: int32 */
+      app_id: number | null;
+      entity_id: string;
+      /** Format: int32 */
+      instance_id: number | null;
+      name: Untrusted;
+    };
     InstanceView: {
       enabled: boolean;
       /** @description The DATABASE entity of the instance (unsigned decimal) */
@@ -12028,12 +13065,53 @@ export interface components {
       variant: string;
       vendor: string;
     };
+    InventoryView: {
+      /** Format: int32 */
+      brokers: number;
+      /**
+       * Format: int32
+       * @description t-family instances (one more metric each)
+       */
+      burstable: number;
+      /** Format: int32 */
+      clusters: number;
+      /** Format: int32 */
+      consumer_lag_pairs: number;
+      /** Format: int32 */
+      instances: number;
+      /** Format: int64 */
+      metrics_per_poll: number;
+    };
+    IssueHostTokenRequest: {
+      /**
+       * Format: int32
+       * @description Days until the token expires. Optional; no expiry when omitted.
+       */
+      expires_in_days?: number;
+      /** @description A label for the token, for example the environment or host group */
+      name: string;
+    };
     IssueTokenRequest: {
       /**
        * Format: int32
        * @description Days until the token expires. Optional; the server uses 365 when omitted.
        */
       expires_in_days?: number;
+    };
+    IssuedHostTokenResponse: {
+      /** @description The collector address (host:port) host agents should use, from the server setting argos.collector.public-address; null when it is not set */
+      collector_address: string | null;
+      /**
+       * Format: date-time
+       * @description null: the token does not expire
+       */
+      expires_at: string | null;
+      name: Untrusted;
+      prefix: string;
+      /** @description Shown once, never again */
+      token: string;
+      /** Format: uuid */
+      token_id: string;
     };
     IssuedTokenResponse: {
       /** Format: int32 */
@@ -12198,6 +13276,53 @@ export interface components {
       name: 'xlog' | 'profile_step';
       /** @description UTC day yyyy-MM-dd */
       partition: string;
+    };
+    KafkaClusterHealth: {
+      /** @description The client's error class names only */
+      detail: Untrusted | null;
+      /** Format: int64 */
+      duration_ms: number;
+      /** @description cluster_id, brokers, topics, groups, partitions, ... */
+      facts: {
+        [key: string]: Untrusted;
+      };
+      hint: string | null;
+      /** Format: date-time */
+      last_ok_at: string | null;
+      /** Format: date-time */
+      last_run_at: string | null;
+      /** Format: date-time */
+      next_run_at: string | null;
+      reason: string | null;
+      /** @enum {string} */
+      state: 'pending' | 'ok' | 'warning' | 'critical' | 'unknown' | 'disabled';
+    };
+    KafkaClusterTestRequest: {
+      cluster: components['schemas']['ClusterRequest'];
+    };
+    KafkaClusterTestResult: {
+      /** Format: int64 */
+      duration_ms: number;
+      /** @description cluster_id, brokers, controller, topics, groups */
+      facts: {
+        [key: string]: Untrusted;
+      };
+      hint: string | null;
+      reason: string | null;
+      /** @enum {string} */
+      status: 'ok' | 'warning' | 'failed';
+      steps: components['schemas']['KafkaClusterTestStep'][];
+    };
+    KafkaClusterTestStep: {
+      /** @description What was found, or the client's error class names */
+      detail: Untrusted | null;
+      /** Format: int64 */
+      duration_ms: number;
+      reason: string | null;
+      /** @enum {string} */
+      status: 'ok' | 'warning' | 'failed' | 'skipped';
+      /** @enum {string} */
+      step: 'connect' | 'topics' | 'offsets' | 'groups' | 'configs';
     };
     KillSwitchRequest: {
       enabled: boolean;
@@ -12574,6 +13699,36 @@ export interface components {
        */
       overall: 'ok' | 'warning' | 'critical' | 'unknown';
       reason: string | null;
+    };
+    MskClusterView: {
+      account_id: string;
+      arn: Untrusted;
+      /** Format: int32 */
+      broker_count: number | null;
+      broker_ids: number[];
+      broker_instance_type: string | null;
+      /** @description PROVISIONED (Serverless is not supported) */
+      cluster_type: string;
+      /**
+       * Format: int32
+       * @description Consumer groups with lag metrics in CloudWatch
+       */
+      consumer_groups: number;
+      entity_id: string;
+      /** @description Whether its total inflow is watched (msk_inflow_stopped) */
+      flow_watched: boolean;
+      kafka_version: string | null;
+      name: Untrusted;
+      region: string;
+      /** Format: date-time */
+      seen_at: string;
+      /** @description ACTIVE, CREATING, DELETING, FAILED, HEALING, MAINTENANCE, REBOOTING_BROKER, UPDATING */
+      state: string;
+      /**
+       * Format: int32
+       * @description EBS volume size per broker in GiB
+       */
+      storage_gib: number | null;
     };
     NetworkAvailability: {
       /**
@@ -13843,6 +14998,28 @@ export interface components {
       /** @description Text of the value, masked; '****' for a sensitive varbind */
       value: Untrusted;
     };
+    NginxEndpointView: {
+      /** @description host:port of the status page */
+      endpoint: Untrusted;
+      /**
+       * Format: date-time
+       * @description Last points of the endpoint
+       */
+      last_seen: string;
+    };
+    NginxRow: {
+      /** Format: double */
+      connections_active: number | null;
+      /** @description host:port of the status page */
+      endpoint: Untrusted;
+      /** Format: date-time */
+      last_seen: string;
+      /**
+       * Format: double
+       * @description 1 up, 0 down (nginx_up), null without data
+       */
+      up: number | null;
+    };
     Outage: {
       /** Format: date-time */
       from: string;
@@ -14002,6 +15179,18 @@ export interface components {
        * @enum {string}
        */
       default_ip_mode_source: 'settings' | 'config';
+    };
+    ProcessRow: {
+      /**
+       * Format: double
+       * @description Running processes of the name; 0: the watched process is missing
+       */
+      count: number | null;
+      /** Format: double */
+      cpu_percent: number | null;
+      /** Format: double */
+      memory_rss_bytes: number | null;
+      process: Untrusted;
     };
     ProfilingMethodSummary: {
       /** Format: double */
@@ -14183,6 +15372,18 @@ export interface components {
     RefreshResponse: {
       /** Format: date-time */
       session_expires_at: string;
+    };
+    RegionView: {
+      /** @description The 12-digit AWS account id the credentials belong to */
+      aws_account: string | null;
+      inventory: components['schemas']['InventoryView'];
+      items: components['schemas']['AwsAccountItemHealth'][];
+      region: string;
+      /**
+       * Format: int32
+       * @description MSK Serverless clusters seen (not supported)
+       */
+      serverless_clusters: number;
     };
     RelatedTransaction: {
       /** Format: int64 */
@@ -15044,6 +16245,13 @@ export interface components {
       name: string;
       query: string;
     };
+    ScheduledEventView: {
+      /** @description e.g. instance-retirement, system-reboot */
+      code: string;
+      description: Untrusted | null;
+      /** Format: date-time */
+      not_before: string | null;
+    };
     SearchMatch: {
       label: Untrusted;
       /** Format: double */
@@ -15394,6 +16602,12 @@ export interface components {
       p99_ms?: (number | null)[];
       timeouts?: (number | null)[];
       ts: string[];
+    };
+    StatusChecksView: {
+      ebs: Untrusted | null;
+      instance: Untrusted | null;
+      /** @description ok, impaired, insufficient-data, not-applicable, initializing; null before the first status call */
+      system: Untrusted | null;
     };
     StatusGrid: {
       /** Format: date-time */
@@ -15748,6 +16962,29 @@ export interface components {
       reloaded: boolean;
       /** @description Serial number of the certificate, lower-case hex */
       serial: string | null;
+    };
+    TopicRow: {
+      /** Format: double */
+      idle_seconds: number | null;
+      inflow_stopped: boolean;
+      internal: boolean;
+      /** Format: int32 */
+      max_idle_seconds: number | null;
+      /** Format: double */
+      messages_in_per_sec: number | null;
+      name: Untrusted;
+      /** Format: int32 */
+      partitions: number;
+      /** Format: int32 */
+      partitions_offline: number;
+      /**
+       * Format: int32
+       * @description Null when min.insync.replicas could not be read
+       */
+      partitions_under_min_isr: number | null;
+      /** Format: int32 */
+      partitions_under_replicated: number;
+      watched: boolean;
     };
     TopologyAnnotations: {
       /** @description At most 50 */
@@ -16743,6 +17980,23 @@ export interface components {
       version: Untrusted | null;
       version_id: string;
     };
+    WatchedTopicRequest: {
+      /**
+       * Format: int32
+       * @description Seconds the topic may receive nothing before its inflow counts as stopped: 60 to 86400, default 600
+       */
+      max_idle_seconds?: number;
+      /** @description A regular expression on the whole topic name; exactly one of topic and regex */
+      regex?: string;
+      /** @description A topic name; exactly one of topic and regex */
+      topic?: string;
+    };
+    WatchedTopicView: {
+      /** Format: int32 */
+      max_idle_seconds: number;
+      pattern: Untrusted;
+      regex: boolean;
+    };
     XlogDictionary: {
       instance: {
         [key: string]: Untrusted;
@@ -17224,6 +18478,164 @@ export interface operations {
       };
     };
   };
+  aws_accounts_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAccountView'];
+        };
+      };
+    };
+  };
+  aws_accounts_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AccountRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAccountView'];
+        };
+      };
+    };
+  };
+  aws_accounts_test: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AwsAccountTestRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAwsAccountTestResult'];
+        };
+      };
+    };
+  };
+  aws_accounts_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAccountView'];
+        };
+      };
+    };
+  };
+  aws_accounts_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AccountRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAccountView'];
+        };
+      };
+    };
+  };
+  aws_accounts_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  aws_accounts_test_saved: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAwsAccountTestResult'];
+        };
+      };
+    };
+  };
   admin_config_changes_get: {
     parameters: {
       query?: never;
@@ -17410,6 +18822,147 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeEntityDetail'];
+        };
+      };
+    };
+  };
+  host_agents: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListHostAgentRow'];
+        };
+      };
+    };
+  };
+  host_agents_config: {
+    parameters: {
+      query?: {
+        server?: string | null;
+        env?: string | null;
+        process?: string[] | null;
+        nginx_status_url?: string[] | null;
+        ca_file?: string | null;
+        server_name?: string | null;
+        ec2?: boolean | null;
+        plaintext?: boolean | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostAgentConfigView'];
+        };
+      };
+    };
+  };
+  host_agents_tokens: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListHostTokenView'];
+        };
+      };
+    };
+  };
+  host_agents_issue: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['IssueHostTokenRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeIssuedHostTokenResponse'];
+        };
+      };
+    };
+  };
+  host_agents_revoke: {
+    parameters: {
+      query?: {
+        reason?: string | null;
+      };
+      header?: never;
+      path: {
+        tokenId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  host_agents_state: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['HostAgentStateRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostAgentRow'];
         };
       };
     };
@@ -17659,6 +19212,168 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeHealthView'];
+        };
+      };
+    };
+  };
+  admin_kafka_clusters_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListClusterView'];
+        };
+      };
+    };
+  };
+  admin_kafka_clusters_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ClusterRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeClusterView'];
+        };
+      };
+    };
+  };
+  admin_kafka_clusters_test: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['KafkaClusterTestRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeKafkaClusterTestResult'];
+        };
+      };
+    };
+  };
+  admin_kafka_clusters_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeClusterView'];
+        };
+      };
+    };
+  };
+  admin_kafka_clusters_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['ClusterRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeClusterView'];
+        };
+      };
+    };
+  };
+  admin_kafka_clusters_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  admin_kafka_clusters_test_saved: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['KafkaClusterTestRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeKafkaClusterTestResult'];
         };
       };
     };
@@ -21423,6 +23138,74 @@ export interface operations {
       };
     };
   };
+  aws_inventory_instances: {
+    parameters: {
+      query?: {
+        account?: string | null;
+        region?: string | null;
+        state?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListEc2InstanceView'];
+        };
+      };
+    };
+  };
+  aws_inventory_instance: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeEc2InstanceView'];
+        };
+      };
+    };
+  };
+  aws_inventory_cluster: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeMskClusterView'];
+        };
+      };
+    };
+  };
   commands_get: {
     parameters: {
       query?: never;
@@ -23489,6 +25272,54 @@ export interface operations {
       };
     };
   };
+  hosts_list: {
+    parameters: {
+      query?: {
+        q?: string | null;
+        tag?: string[] | null;
+        source?: string | null;
+        sort?: string | null;
+        limit?: number | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostList'];
+        };
+      };
+    };
+  };
+  hosts_detail: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostDetail'];
+        };
+      };
+    };
+  };
   incidents_list: {
     parameters: {
       query?: {
@@ -24238,6 +26069,71 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeProfilingSession'];
+        };
+      };
+    };
+  };
+  kafka_clusters_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeClusterList'];
+        };
+      };
+    };
+  };
+  kafka_clusters_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeClusterDetail'];
+        };
+      };
+    };
+  };
+  kafka_consumer_group_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+        groupEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeGroupDetail'];
         };
       };
     };

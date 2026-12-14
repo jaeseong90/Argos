@@ -129,7 +129,18 @@ class MigrationStartupIT {
           // V043: stored Database Monitoring recommendations (ADR-0011 C-326, docs/26 2.6).
           "043",
           // V044: manual topology links and saved map annotations (ADR-0011 C-327, docs/26 3.4).
-          "044");
+          "044",
+          // V045: the Kafka cluster, broker and consumer group entity kinds (ADR-0011
+          // C-333).
+          "045",
+          // V046: the teams and affected entities of an incident (ADR-0011 C-337).
+          "046",
+          // V047: AWS account connections for EC2 and MSK (ADR-0011 C-334).
+          "047",
+          // V048: Kafka clusters of the Kafka integration and their teams (ADR-0011 C-335).
+          "048",
+          // V049: host agents and host tokens (ADR-0011 C-336).
+          "049");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -175,6 +186,8 @@ class MigrationStartupIT {
           "app_config",
           "apps",
           "audit_logs",
+          // V047 (ADR-0011 C-334): AWS account connections for EC2 and MSK.
+          "aws_accounts",
           "ch_schema_history",
           "command_results",
           "commands",
@@ -217,9 +230,16 @@ class MigrationStartupIT {
           "facility_sites",
           "facility_structures",
           "heap_dumps",
+          // V049 (ADR-0011 C-336): host agents and host tokens.
+          "host_agents",
+          "host_tokens",
           "incident_alerts",
           "incident_apps",
           "incident_channels",
+          // V046 (ADR-0011 C-337): the affected entities of an incident.
+          "incident_entities",
+          // V046 (ADR-0011 C-337): the teams of an incident.
+          "incident_teams",
           "incident_timeline",
           "incidents",
           "inhibition_rules",
@@ -228,6 +248,9 @@ class MigrationStartupIT {
           // V042 (docs/21 section 5.4): the CloudWatch settings of AWS-hosted targets.
           "integration_cloudwatch",
           "integration_targets",
+          // V048 (ADR-0011 C-335): Kafka clusters of the Kafka integration and their teams.
+          "kafka_cluster_teams",
+          "kafka_clusters",
           "login_failures_unknown",
           // V025 (C-285 (2)): maintenance windows; the V007 mutes table moved into it.
           "maintenance_windows",
@@ -502,9 +525,13 @@ class MigrationStartupIT {
             // V022 (C-282 (3)): heap dumps per instance and the open ones.
             "ix_heap_dumps_instance",
             "ix_heap_dumps_open",
+            // V049 (ADR-0011 C-336): revoked host tokens.
+            "ix_host_tokens_revoked",
             // V026 (C-285 (8)): incidents, their applications, alerts and timeline.
             "ix_incident_alerts_event",
             "ix_incident_apps_app",
+            // V046 (ADR-0011 C-337): the incidents of a team.
+            "ix_incident_teams_team",
             "ix_incident_timeline_incident",
             "ix_incidents_open",
             "ix_incidents_started",

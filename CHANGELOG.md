@@ -13,6 +13,74 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Host agent for Linux hosts (docs/27 section 3.3, ADR-0011 C-336). `deploy/host-agent/install.sh`
+  installs the upstream OpenTelemetry Collector contrib 0.166.0 (pinned SHA-256, from a local
+  package or `--download`) on Rocky Linux 8 and 9 or Amazon Linux 2023 as the systemd service
+  `argos-host-agent` with an Argos configuration, a host token (`argos_h_...`, issued under
+  `/api/v1/admin/host-agents/tokens`, application tokens are refused) and optional watched
+  processes (`--process`) and local nginx status pages (`--nginx-status-url`). The server takes
+  OTLP metrics on the collector port 9100 with the same TLS, writes `host_*` and `nginx_*` metrics
+  on the host entity (EC2 hosts get the `ec2:<instance id>` alias and cloud tags, so the AWS
+  integration and Java agents land on the same host), never stores process command lines,
+  arguments, owners or pids, and computes `host_agent_up` and `nginx_up` every 15 seconds.
+  `/api/v1/hosts` lists hosts with their latest CPU, memory, disk and load; eleven alert templates
+  (host not reporting, CPU, memory, disk, inodes, swap, load, missing process, network errors,
+  nginx down, nginx dropping connections) feed alerts and incidents, and `host_down` mutes the same
+  host's other alerts. Retire a decommissioned host with `PUT /api/v1/admin/host-agents/{id}`.
+- Kafka and Amazon MSK monitoring (docs/27 section 3.2, ADR-0011 C-335). Admins register a cluster
+  under `/api/v1/admin/kafka-clusters` (bootstrap servers, PLAINTEXT, SSL, SASL SCRAM or PLAIN with
+  a write-only password, or AWS MSK IAM over the server default credential chain with an optional
+  role to assume) and test it before saving. The server polls each cluster with the Kafka Admin
+  API only (no consumer, no producer, no call that changes offsets or data) and writes
+  `kafka_*` metrics for clusters, brokers, topics and consumer groups: brokers up against those
+  seen in the last 24 hours, controller, offline, under-replicated and under-min-ISR partitions,
+  topic inflow, consumer lag in messages and estimated seconds, stalled groups, groups without
+  members that still have lag, and topics on the watch list that stopped receiving messages.
+  `/api/v1/kafka/clusters` lists these clusters together with MSK clusters found by the AWS
+  integration, and ten alert templates (cluster unreachable, broker down, no controller, offline,
+  under-replicated and under-min-ISR partitions, lag, stalled or memberless consumers, stopped
+  inflow past each watched topic's own idle limit) feed alerts and incidents. A cluster appears
+  from its registration on, so one that never answers still alerts as unreachable. Disable
+  collection with `argos.integrations.kafka.enabled=false`.
+- AWS account connections for EC2 and Amazon MSK, and incidents from alerts without an application
+  (docs/27 sections 3.1 and 3.4, ADR-0011 C-334 and C-337). Admins add an AWS account under
+  `/api/v1/admin/aws-accounts` (an IAM user's access key with a write-only secret, or the server's
+  own role, optionally assuming a role; regions, EC2 tag filter, env, team and name tag keys) and
+  test it before saving; the test names the IAM action of any denied call. The server finds the
+  EC2 instances and provisioned MSK clusters with read-only calls, registers hosts (alias
+  `ec2:<instance id>`, team from the team tag), MSK clusters, brokers and consumer groups, writes
+  EC2 status checks, scheduled events and running state every minute and CloudWatch metrics every
+  5 minutes (`aws_ec2_*`, `aws_msk_*`, consumer lag per group and topic), archives instances 24
+  hours after they terminate, shows a monthly CloudWatch cost estimate and refuses a save over the
+  account's cap (`cost_limit`, default USD 50, discovering a new connection during the save); a
+  connection that grows past its cap keeps its status checks and requests only the CloudWatch
+  metrics the cap pays for, incident alert metrics first (`cost.status` `cost_limited`, meter
+  `argos_aws_cost_limited`). `/api/v1/aws/ec2/instances` and
+  `/api/v1/aws/msk/clusters/{id}` show the facts, and fourteen alert templates (status check
+  failed, not running, scheduled event, CPU, CPU credit, MSK not active, no controller, offline,
+  under-replicated and under-min-ISR partitions, disk, CPU, consumer lag, stopped inflow) feed
+  alerts. A critical alert without an application (an EC2 instance, an MSK cluster, a host, a
+  network device) now declares or joins an incident like application alerts do: the incident
+  names the teams that received the alert and owned the affected entities, notifies them, and is
+  visible only to their members and to users of every application.
+- Hosts and Kafka screens (docs/27 section 4, ADR-0011 C-333 to C-337, beta). The area formerly
+  named Network is now Infrastructure and adds Hosts (`/hosts`: Rocky Linux, Amazon Linux and EC2
+  hosts with status, source, CPU, memory, disk and open alerts, problems first; a host page with
+  facts, filesystems, watched processes, nginx, Java instances, EC2 status checks and scheduled
+  events, and host agent charts) and Kafka clusters (`/kafka`: self-managed and MSK clusters, an
+  unreachable cluster first with its reason; a cluster page with brokers, topics with stopped
+  inflow and consumer groups; a consumer group page with lag per topic). Administration >
+  Integrations (formerly DB monitoring) gets tabs for database targets, AWS accounts (status,
+  what was found, the CloudWatch cost against the cap, a connection test that names the reason
+  and the IAM action, a write-only secret), Kafka clusters (connection test by step, watched
+  topics, teams, a write-only password) and host agents (a token shown once, revoke, retire, and
+  the install command and configuration for the chosen options). An incident page lists the
+  affected hosts, clusters, brokers, consumer groups, devices and databases with links to their
+  screens and names its teams; the incident list marks incidents without an application as
+  infrastructure. The alert template drawer groups templates by kind (application, database,
+  host and nginx, EC2, Kafka, MSK, network), and the audit log names the host token, Kafka
+  cluster and AWS account events.
+
 - Database area screens (docs/26, ADR-0011 C-326). Databases (`/databases`) becomes the area's
   overview: a status band (critical, warning, collection failed, ok, not monitored) that filters
   the list, a shortcut to the longest blocking lock, the ten busiest databases by database or wait

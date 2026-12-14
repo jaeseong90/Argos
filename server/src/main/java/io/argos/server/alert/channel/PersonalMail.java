@@ -136,6 +136,19 @@ public class PersonalMail {
    * users are counted by reason; nothing is recorded for them.
    */
   public List<Mail> plan(AlertNotification n, Instant now) {
+    return plan(n, now, false);
+  }
+
+  /**
+   * {@link #plan} for the members of the teams of an incident without an application (ADR-0011
+   * C-337, SEC-144): a member sees such an incident through the team, so membership is the access
+   * check; a user target without a team still needs every application.
+   */
+  public List<Mail> planTeamIncident(AlertNotification n, Instant now) {
+    return plan(n, now, true);
+  }
+
+  private List<Mail> plan(AlertNotification n, Instant now, boolean teamIncident) {
     List<UserTarget> users = n.recipients().users();
     if (users.isEmpty()) {
       return List.of();
@@ -160,7 +173,7 @@ public class PersonalMail {
     List<Mail> out = new ArrayList<>();
     for (UserTarget u : users) {
       Contact c = contacts.get(u.userId());
-      String reason = check(u, c, members, appId);
+      String reason = check(u, c, members, appId, teamIncident);
       if (reason != null) {
         skipped(reason, 1);
         continue;
@@ -195,7 +208,8 @@ public class PersonalMail {
   }
 
   /** The skip reason of a user, or null when it may get the mail (the address is not read here). */
-  private String check(UserTarget u, Contact c, Set<Membership> members, Integer appId) {
+  private String check(
+      UserTarget u, Contact c, Set<Membership> members, Integer appId, boolean teamIncident) {
     if (c == null || !c.active()) {
       return "user_inactive";
     }
@@ -205,7 +219,10 @@ public class PersonalMail {
     if (u.teamId() != null && !members.contains(new Membership(u.teamId(), u.userId()))) {
       return "not_member";
     }
-    boolean visible = appId == null ? c.seesAll() : access.canUserSeeApp(u.userId(), appId);
+    boolean visible =
+        appId == null
+            ? c.seesAll() || (teamIncident && u.teamId() != null)
+            : access.canUserSeeApp(u.userId(), appId);
     return visible ? null : "no_access";
   }
 

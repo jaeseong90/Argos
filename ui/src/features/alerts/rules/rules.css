@@ -422,6 +422,20 @@
   text-align: left;
 }
 
+/* The template groups (application, databases, hosts, EC2, Kafka, MSK, network: ADR-0011 C-337). */
+.alert-rule-templates__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.alert-rule-templates__group-title {
+  margin: var(--space-2) 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
 .alert-rule-templates {
   display: flex;
   flex-direction: column;

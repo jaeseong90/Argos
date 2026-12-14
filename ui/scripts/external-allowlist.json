@@ -52,6 +52,10 @@
     {
       "url": "http://json-schema.org/draft-04/schema#",
       "reason": "zod: JSON Schema draft-04 dialect identifier for the $schema field of z.toJSONSchema(); an identifier, never requested."
+    },
+    {
+      "url": "http://127.0.0.1:8080/nginx_status",
+      "reason": "Argos: placeholder example of the nginx status URL field of the host agent install form (Administration > Integrations > Host agents). It names a loopback page the host agent reads on the monitored host; text only, the UI never requests it."
     }
   ]
 }

@@ -655,7 +655,16 @@
       "use": "Use this template",
       "usePart": "Use rule {{part}}",
       "partSummary": "{{metric}} {{operator}} {{threshold}} for {{for}}",
-      "changed": "Differs from the template"
+      "changed": "Differs from the template",
+      "group": {
+        "application": "Applications and Argos",
+        "database": "Databases",
+        "host": "Hosts and nginx",
+        "ec2": "Amazon EC2",
+        "kafka": "Kafka",
+        "msk": "Amazon MSK",
+        "network": "Network devices"
+      }
     },
     "preview": {
       "description": "What the warning (or critical) threshold would have fired over the last 7 days. Nothing is sent.",

@@ -126,6 +126,10 @@ management:
 logging:
   level:
     root: ${ARGOS_LOG_LEVEL:INFO}
+    # docs/27 section 3.2 (SEC-140, SEC-141): the Kafka and MSK IAM clients stay at WARN even when
+    # the root level is DEBUG (their INFO dumps the whole client configuration at every start).
+    org.apache.kafka: WARN
+    software.amazon.msk: WARN
 
 # WO-24: the runtime OpenAPI document (14 §8), served to viewer sessions only
 # (io.argos.server.api.openapi): JSON at /api/v1/openapi, YAML at /api/v1/openapi.yaml. Only the

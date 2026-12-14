@@ -11,6 +11,7 @@ import io.grpc.Status;
 import io.netty.handler.ssl.SslContext;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 import org.slf4j.Logger;
@@ -55,6 +56,7 @@ public final class CollectorLifecycle implements SmartLifecycle, DisposableBean 
   private final Supplier<SslContext> tlsContext;
   private final boolean allowPlaintext;
   private final ServerServiceDefinition service;
+  private final List<ServerServiceDefinition> extraServices;
   private final ServerStreamTracer.Factory tracer;
   private final SessionRegistry registry;
   private final CollectorState state;
@@ -87,6 +89,40 @@ public final class CollectorLifecycle implements SmartLifecycle, DisposableBean 
       SessionRegistry registry,
       CollectorState state,
       Duration drain) {
+    this(
+        bind,
+        port,
+        maxMessageBytes,
+        tlsEnabled,
+        tlsContext,
+        allowPlaintext,
+        service,
+        List.of(),
+        tracer,
+        registry,
+        state,
+        drain);
+  }
+
+  /**
+   * A lifecycle whose listener also serves {@code extraServices} (other components' services on the
+   * collector port, each intercepted by its owner: the OTLP metrics intake of the host agent,
+   * ADR-0011 C-336).
+   */
+  public CollectorLifecycle(
+      String bind,
+      int port,
+      int maxMessageBytes,
+      boolean tlsEnabled,
+      Supplier<SslContext> tlsContext,
+      boolean allowPlaintext,
+      ServerServiceDefinition service,
+      List<ServerServiceDefinition> extraServices,
+      ServerStreamTracer.Factory tracer,
+      SessionRegistry registry,
+      CollectorState state,
+      Duration drain) {
+    this.extraServices = List.copyOf(extraServices);
     this.bind = Objects.requireNonNull(bind, "bind");
     this.port = port;
     this.maxMessageBytes = maxMessageBytes;
@@ -112,7 +148,7 @@ public final class CollectorLifecycle implements SmartLifecycle, DisposableBean 
     }
     SslContext ssl = tlsEnabled ? tlsContext.get() : null;
     GrpcCollectorServer created =
-        new GrpcCollectorServer(bind, port, maxMessageBytes, service, ssl, tracer);
+        new GrpcCollectorServer(bind, port, maxMessageBytes, service, extraServices, ssl, tracer);
     created.start();
     server = created;
   }

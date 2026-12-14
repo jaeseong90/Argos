@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { SeedManifest } from '../stack/manifest';
 
-import { AREA_MENU, NETWORK_AREA_CHECKS, OVERVIEW_TILES } from './networkAreaChecks';
+import { INFRA_AREA_MENU, NETWORK_AREA_CHECKS, OVERVIEW_TILES } from './networkAreaChecks';
 import {
   fillTemplate,
   parseRequiredFile,
@@ -106,6 +106,6 @@ describe('required/network-area.yaml (docs/26 §3, ADR-0011 C-327)', () => {
     const menu = [...registry.matchAll(entry)]
       .filter((m) => m[2] === 'infrastructure' && m[3] === 'true')
       .map((m) => m[1]);
-    expect(menu).toEqual([...AREA_MENU]);
+    expect(menu).toEqual([...INFRA_AREA_MENU]);
   });
 });

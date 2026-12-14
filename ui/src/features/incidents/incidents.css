@@ -181,6 +181,25 @@
   min-width: 0;
 }
 
+/* The affected entities of an infrastructure incident (ADR-0011 C-337): one row per entity. */
+.incident-summary__item--wide {
+  grid-column: 1 / -1;
+}
+
+.incident-affected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.incident-affected li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .incident-summary__status {
   display: flex;
   flex-wrap: wrap;

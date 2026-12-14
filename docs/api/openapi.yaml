@@ -442,6 +442,136 @@ paths:
       x-argos-role: admin
       x-argos-source:
       - postgres:audit_logs
+  /api/v1/admin/aws-accounts:
+    get:
+      operationId: aws_accounts_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAccountView'
+          description: OK
+      tags:
+      - aws-accounts-controller
+      x-argos-limits:
+        rows_max: 50
+      x-argos-role: admin
+    post:
+      operationId: aws_accounts_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAccountView'
+          description: Created
+      tags:
+      - aws-accounts-controller
+      x-argos-audit: AWS_ACCOUNT_CREATED
+      x-argos-role: admin
+  /api/v1/admin/aws-accounts/test:
+    post:
+      operationId: aws_accounts_test
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AwsAccountTestRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAwsAccountTestResult'
+          description: OK
+      tags:
+      - aws-accounts-controller
+      x-argos-audit: AWS_ACCOUNT_TESTED
+      x-argos-role: admin
+  /api/v1/admin/aws-accounts/{id}:
+    delete:
+      operationId: aws_accounts_delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      tags:
+      - aws-accounts-controller
+      x-argos-audit: AWS_ACCOUNT_DELETED
+      x-argos-role: admin
+    get:
+      operationId: aws_accounts_get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAccountView'
+          description: OK
+      tags:
+      - aws-accounts-controller
+      x-argos-role: admin
+    put:
+      operationId: aws_accounts_update
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AccountRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAccountView'
+          description: OK
+      tags:
+      - aws-accounts-controller
+      x-argos-audit: AWS_ACCOUNT_UPDATED
+      x-argos-role: admin
+  /api/v1/admin/aws-accounts/{id}/test:
+    post:
+      operationId: aws_accounts_test_saved
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAwsAccountTestResult'
+          description: OK
+      tags:
+      - aws-accounts-controller
+      x-argos-audit: AWS_ACCOUNT_TESTED
+      x-argos-role: admin
   /api/v1/admin/config/changes/{changeId}:
     get:
       description: 'The change (status previewed, applying, applied, superseded) with its diff and, per target, status applied, partial, rejected (with rejected keys: by server = outside its remote-config.allow, never pushed; by agent = the agent''s ConfigApplyResult), offline or pending.'
@@ -648,6 +778,172 @@ paths:
       tags:
       - admin-entities-controller
       x-argos-audit: ENTITY_TAGS_CHANGED
+      x-argos-role: admin
+  /api/v1/admin/host-agents:
+    get:
+      operationId: host_agents
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListHostAgentRow'
+          description: OK
+      tags:
+      - host-agents-controller
+      x-argos-role: admin
+  /api/v1/admin/host-agents/config:
+    get:
+      operationId: host_agents_config
+      parameters:
+      - in: query
+        name: server
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: env
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: process
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: nginx_status_url
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: ca_file
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: server_name
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: ec2
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      - in: query
+        name: plaintext
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostAgentConfigView'
+          description: OK
+      tags:
+      - host-agents-controller
+      x-argos-role: admin
+  /api/v1/admin/host-agents/tokens:
+    get:
+      operationId: host_agents_tokens
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListHostTokenView'
+          description: OK
+      tags:
+      - host-agents-controller
+      x-argos-role: admin
+    post:
+      operationId: host_agents_issue
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueHostTokenRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeIssuedHostTokenResponse'
+          description: Created
+      tags:
+      - host-agents-controller
+      x-argos-audit: HOST_TOKEN_ISSUED
+      x-argos-role: admin
+  /api/v1/admin/host-agents/tokens/{tokenId}:
+    delete:
+      operationId: host_agents_revoke
+      parameters:
+      - in: path
+        name: tokenId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: reason
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '204':
+          description: No Content
+      tags:
+      - host-agents-controller
+      x-argos-audit: HOST_TOKEN_REVOKED
+      x-argos-role: admin
+  /api/v1/admin/host-agents/{entityId}:
+    put:
+      operationId: host_agents_state
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostAgentStateRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostAgentRow'
+          description: OK
+      tags:
+      - host-agents-controller
+      x-argos-audit: HOST_AGENT_RETIRED
       x-argos-role: admin
   /api/v1/admin/integrations/drivers:
     get:
@@ -866,6 +1162,153 @@ paths:
           description: OK
       tags:
       - integrations-controller
+      x-argos-role: admin
+  /api/v1/admin/kafka-clusters:
+    get:
+      description: The registered Kafka and MSK clusters by name with the last poll's state. The SASL password is never returned (password_set only).
+      operationId: admin_kafka_clusters_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListClusterView'
+          description: OK
+      summary: List Kafka clusters
+      tags:
+      - kafka-clusters-controller
+      x-argos-limits:
+        rows_max: 50
+      x-argos-role: admin
+    post:
+      description: At most 50 clusters (limit_exceeded). The password of scram_* and plain is required and write-only; it is stored as a master key envelope (409 secret_unavailable without a master key).
+      operationId: admin_kafka_clusters_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeClusterView'
+          description: Created
+      summary: Register a Kafka cluster
+      tags:
+      - kafka-clusters-controller
+      x-argos-audit: KAFKA_CLUSTER_CREATED
+      x-argos-role: admin
+  /api/v1/admin/kafka-clusters/test:
+    post:
+      description: Read-only Admin API calls with the given values (two tests at a time, 429 busy). The result carries reason codes and the client's error class names only.
+      operationId: admin_kafka_clusters_test
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KafkaClusterTestRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeKafkaClusterTestResult'
+          description: OK
+      summary: Test Kafka connection settings
+      tags:
+      - kafka-clusters-controller
+      x-argos-audit: KAFKA_CLUSTER_TESTED
+      x-argos-role: admin
+  /api/v1/admin/kafka-clusters/{id}:
+    delete:
+      operationId: admin_kafka_clusters_delete
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a Kafka cluster
+      tags:
+      - kafka-clusters-controller
+      x-argos-audit: KAFKA_CLUSTER_DELETED
+      x-argos-role: admin
+    get:
+      operationId: admin_kafka_clusters_get
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeClusterView'
+          description: OK
+      summary: Get a Kafka cluster
+      tags:
+      - kafka-clusters-controller
+      x-argos-role: admin
+    put:
+      description: Absent password keeps the stored one for the same destination (bootstrap servers, mechanism, user, CA bundle, no weaker TLS); otherwise password required_for_destination_change.
+      operationId: admin_kafka_clusters_update
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeClusterView'
+          description: OK
+      summary: Change a Kafka cluster
+      tags:
+      - kafka-clusters-controller
+      x-argos-audit: KAFKA_CLUSTER_UPDATED
+      x-argos-role: admin
+  /api/v1/admin/kafka-clusters/{id}/test:
+    post:
+      description: As POST /test; an absent password uses the stored one when the destination is the same. An absent body tests the saved values.
+      operationId: admin_kafka_clusters_test_saved
+      parameters:
+      - in: path
+        name: id
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KafkaClusterTestRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeKafkaClusterTestResult'
+          description: OK
+      summary: Test a saved Kafka cluster
+      tags:
+      - kafka-clusters-controller
+      x-argos-audit: KAFKA_CLUSTER_TESTED
       x-argos-role: admin
   /api/v1/admin/network/credentials:
     get:
@@ -5387,6 +5830,81 @@ paths:
       - auth-controller
       x-argos-audit: SESSION_REVOKED
       x-argos-role: viewer
+  /api/v1/aws/ec2/instances:
+    get:
+      operationId: aws_inventory_instances
+      parameters:
+      - in: query
+        name: account
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: region
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: state
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListEc2InstanceView'
+          description: OK
+      tags:
+      - aws-inventory-controller
+      x-argos-limits:
+        rows_max: 5000
+      x-argos-role: viewer
+  /api/v1/aws/ec2/instances/{entityId}:
+    get:
+      operationId: aws_inventory_instance
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeEc2InstanceView'
+          description: OK
+      tags:
+      - aws-inventory-controller
+      x-argos-role: viewer
+  /api/v1/aws/msk/clusters/{entityId}:
+    get:
+      operationId: aws_inventory_cluster
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeMskClusterView'
+          description: OK
+      tags:
+      - aws-inventory-controller
+      x-argos-role: viewer
   /api/v1/commands/{commandId}:
     get:
       description: 'The requester''s own command, or any command for an administrator (403 not_owner otherwise, 404 when it does not exist). status: queued, sent, done, failed, expired.'
@@ -8632,6 +9150,77 @@ paths:
       x-argos-source:
       - postgres:heap_dumps
       - file:artifacts
+  /api/v1/hosts:
+    get:
+      operationId: hosts_list
+      parameters:
+      - in: query
+        name: q
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: tag
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: source
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: sort
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: limit
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostList'
+          description: OK
+      tags:
+      - hosts-controller
+      x-argos-role: viewer
+  /api/v1/hosts/{entityId}:
+    get:
+      operationId: hosts_detail
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostDetail'
+          description: OK
+      tags:
+      - hosts-controller
+      x-argos-role: viewer
   /api/v1/incidents:
     get:
       description: The incidents the caller may see (one of their applications visible; incidents without an application for the all scope only), newest start first. status is a comma list of active, stable, resolved and open (active and stable). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.
@@ -9593,6 +10182,70 @@ paths:
       x-argos-source:
       - postgres:profiling_sessions
       - memory:sessions
+  /api/v1/kafka/clusters:
+    get:
+      description: 'Every visible Kafka cluster entity by name: clusters registered for the Kafka integration (source admin_client: the last poll''s brokers, partitions, topics and consumer groups) and MSK clusters of the AWS integration (source cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both.'
+      operationId: kafka_clusters_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeClusterList'
+          description: OK
+      summary: List Kafka clusters
+      tags:
+      - kafka-controller
+      x-argos-limits:
+        rows_max: 500
+      x-argos-role: viewer
+  /api/v1/kafka/clusters/{entityId}:
+    get:
+      description: Brokers (up, host, rack), topics (inflow, partition state, watched inflow) and consumer groups (state, members, lag, estimated time lag, stall). Topics need the Admin API (admin_client); an MSK-only cluster shows its brokers and groups with CloudWatch figures.
+      operationId: kafka_clusters_get
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeClusterDetail'
+          description: OK
+      summary: Get a Kafka cluster
+      tags:
+      - kafka-controller
+      x-argos-role: viewer
+  /api/v1/kafka/clusters/{entityId}/groups/{groupEntityId}:
+    get:
+      description: 'Per topic: partitions, lag in messages, largest partition lag, estimated time lag (lag_seconds_lower_bound when older than the offsets kept) and stall.'
+      operationId: kafka_consumer_group_get
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      - in: path
+        name: groupEntityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeGroupDetail'
+          description: OK
+      summary: Get a Kafka consumer group
+      tags:
+      - kafka-controller
+      x-argos-role: viewer
   /api/v1/live/pulse:
     get:
       description: 'The pulse windows (the data of the WebSocket topic pulse) of the applications that the server holds in memory: per application the newest 600 one-second windows, oldest first; a window lists the requested applications that have it, in the order requested. Every kind of transaction counts; ids only, no names. Elapsed lists are kept for the newest 10 windows only (older windows have active_elapsed_ms [] and active_truncated true when active > 0). After a server start the history begins then: meta.since is the start of the first window the server closed (absent before the first). An application out of the user''s scope or unknown is 404.'
@@ -12352,6 +13005,204 @@ components:
       required:
       - current
       type: object
+    AccountRequest:
+      properties:
+        access_key_id:
+          description: 'access_key only: AKIA followed by 16 characters'
+          maxLength: 20
+          type: string
+        auth:
+          description: 'access_key: an IAM user''s access key stored encrypted; instance_role: the server''s own credentials (web identity, container or EC2 instance profile)'
+          enum:
+          - access_key
+          - instance_role
+          type: string
+        cloudwatch_interval_seconds:
+          description: CloudWatch interval, 60 to 3600 (default 300)
+          format: int32
+          type: integer
+        ec2_tag_filters:
+          additionalProperties:
+            type: string
+          description: 'EC2 discovery: instances whose tags match every key=value (at most 10; keys starting aws: are refused)'
+          type: object
+        enabled:
+          description: Poll this account (default true)
+          type: boolean
+        env_tag:
+          description: The EC2 tag key whose value becomes the host's env tag
+          type: string
+        external_id:
+          description: The external id of the role (needs role_arn)
+          type: string
+        flow_watch_clusters:
+          description: MSK cluster names whose total inflow is watched (msk_inflow_stopped), at most 50
+          items:
+            type: string
+          type: array
+        monthly_cost_limit_usd:
+          description: The monthly CloudWatch cost cap in USD, 1 to 10000 (default 50); a save whose estimate exceeds it is refused (422 cost_limit), and a connection that grows past it requests only the metrics it pays for (cost_limited)
+          format: double
+          type: number
+        name:
+          description: 1 to 64 characters, unique
+          type: string
+        name_tag:
+          description: 'The EC2 tag key whose value names the host (default: private DNS)'
+          type: string
+        regions:
+          description: 1 to 10 regions of one partition, e.g. ap-northeast-2
+          items:
+            type: string
+          type: array
+        role_arn:
+          description: A role to assume with these credentials (same partition)
+          type: string
+        secret_access_key:
+          description: Write-only (40 characters). Required on create and when the access key id changes; absent keeps the stored one
+          maxLength: 40
+          type: string
+        services:
+          description: ec2, msk or both
+          items:
+            enum:
+            - ec2
+            - msk
+            type: string
+          type: array
+        status_interval_seconds:
+          description: EC2 status and discovery interval, 60 to 3600 (default 60)
+          format: int32
+          type: integer
+        team_tag:
+          description: The EC2 tag key whose value names the Argos team of a new host (unknown team names are ignored)
+          type: string
+      required:
+      - auth
+      - name
+      - regions
+      - services
+      type: object
+    AccountView:
+      properties:
+        access_key_id:
+          description: The last four characters, the rest masked
+          type:
+          - string
+          - 'null'
+        auth:
+          enum:
+          - access_key
+          - instance_role
+          type: string
+        cloudwatch_interval_seconds:
+          format: int32
+          type: integer
+        cost:
+          $ref: '#/components/schemas/CostView'
+        created_at:
+          format: date-time
+          type: string
+        ec2_tag_filters:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        enabled:
+          type: boolean
+        env_tag:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        estimate_usd:
+          description: The monthly CloudWatch estimate in USD of what the runner found (USD 0.01 per 1,000 metrics requested)
+          format: double
+          type: number
+        external_id:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        flow_watch_clusters:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        id:
+          type: string
+        inventory:
+          $ref: '#/components/schemas/InventoryView'
+        monthly_cost_limit_usd:
+          format: double
+          type: number
+        name:
+          type: string
+          x-argos-untrusted: true
+        name_tag:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        region_status:
+          items:
+            $ref: '#/components/schemas/RegionView'
+          type: array
+        regions:
+          items:
+            type: string
+          type: array
+        role_arn:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        secret_set:
+          description: Whether a secret access key is stored (it is write-only)
+          type: boolean
+        services:
+          items:
+            type: string
+          type: array
+        status_interval_seconds:
+          format: int32
+          type: integer
+        team_tag:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        updated_at:
+          format: date-time
+          type: string
+      required:
+      - access_key_id
+      - auth
+      - cloudwatch_interval_seconds
+      - cost
+      - created_at
+      - ec2_tag_filters
+      - enabled
+      - env_tag
+      - estimate_usd
+      - external_id
+      - flow_watch_clusters
+      - id
+      - inventory
+      - monthly_cost_limit_usd
+      - name
+      - name_tag
+      - region_status
+      - regions
+      - role_arn
+      - secret_set
+      - services
+      - status_interval_seconds
+      - team_tag
+      - updated_at
+      type: object
     ActiveInstance:
       properties:
         buckets:
@@ -12858,6 +13709,39 @@ components:
       - team_ids
       - updated_at
       - username
+      type: object
+    AgentFacts:
+      properties:
+        agent_version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        first_report:
+          format: date-time
+          type: string
+        last_report:
+          format: date-time
+          type: string
+        os:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        state:
+          enum:
+          - active
+          - retired
+          type: string
+        up:
+          type: boolean
+      required:
+      - agent_version
+      - first_report
+      - last_report
+      - os
+      - state
+      - up
       type: object
     AgentTokenView:
       properties:
@@ -16264,6 +17148,247 @@ components:
       - name
       - type
       type: object
+    AwsAccountItemHealth:
+      properties:
+        checked_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        detail:
+          description: The AWS error code and HTTP status, scrubbed
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        hint:
+          type:
+          - string
+          - 'null'
+        item:
+          enum:
+          - ec2
+          - msk
+          - cloudwatch
+          type: string
+        last_ok_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        permission:
+          description: The IAM action of the failed call, e.g. ec2:DescribeInstances
+          type:
+          - string
+          - 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        status:
+          enum:
+          - ok
+          - warning
+          - critical
+          - pending
+          type: string
+      required:
+      - checked_at
+      - detail
+      - hint
+      - item
+      - last_ok_at
+      - permission
+      - reason
+      - status
+      type: object
+    AwsAccountTestRequest:
+      properties:
+        access_key_id:
+          type: string
+        account_id:
+          description: 'A saved connection: an absent secret_access_key uses its stored secret (UUID)'
+          type: string
+        auth:
+          enum:
+          - access_key
+          - instance_role
+          type: string
+        cloudwatch_interval_seconds:
+          format: int32
+          type: integer
+        ec2_tag_filters:
+          additionalProperties:
+            type: string
+          type: object
+        external_id:
+          type: string
+        monthly_cost_limit_usd:
+          format: double
+          type: number
+        name:
+          type: string
+        regions:
+          items:
+            type: string
+          type: array
+        role_arn:
+          type: string
+        secret_access_key:
+          description: Write-only
+          type: string
+        services:
+          items:
+            enum:
+            - ec2
+            - msk
+            type: string
+          type: array
+      required:
+      - auth
+      - name
+      - regions
+      - services
+      type: object
+    AwsAccountTestResult:
+      properties:
+        aws_account:
+          type:
+          - string
+          - 'null'
+        estimate_usd:
+          format: double
+          type: number
+        inventory:
+          $ref: '#/components/schemas/InventoryView'
+        monthly_cost_limit_usd:
+          format: double
+          type: number
+        ok:
+          type: boolean
+        steps:
+          items:
+            $ref: '#/components/schemas/AwsAccountTestStep'
+          type: array
+      required:
+      - aws_account
+      - estimate_usd
+      - inventory
+      - monthly_cost_limit_usd
+      - ok
+      - steps
+      type: object
+    AwsAccountTestStep:
+      properties:
+        detail:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        found:
+          additionalProperties:
+            format: int32
+            type: integer
+          description: 'What was found: instances, running; clusters, serverless_unsupported, brokers, consumer_lag_pairs'
+          type: object
+        hint:
+          type:
+          - string
+          - 'null'
+        item:
+          enum:
+          - sts
+          - ec2
+          - msk
+          type: string
+        permission:
+          type:
+          - string
+          - 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        region:
+          type: string
+        status:
+          enum:
+          - ok
+          - warning
+          - critical
+          type: string
+      required:
+      - detail
+      - found
+      - hint
+      - item
+      - permission
+      - reason
+      - region
+      - status
+      type: object
+    BrokerRow:
+      properties:
+        broker_id:
+          type: string
+          x-argos-untrusted: true
+        cpu_user_percent:
+          description: MSK (CloudWatch) only
+          format: double
+          type:
+          - number
+          - 'null'
+        disk_used_percent:
+          description: MSK (CloudWatch) only
+          format: double
+          type:
+          - number
+          - 'null'
+        entity_id:
+          type:
+          - string
+          - 'null'
+        host:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        host_entity_id:
+          description: The host entity the broker runs on, when known
+          type:
+          - string
+          - 'null'
+        last_seen:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        port:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        rack:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        up:
+          type:
+          - boolean
+          - 'null'
+      required:
+      - broker_id
+      - cpu_user_percent
+      - disk_used_percent
+      - entity_id
+      - host
+      - host_entity_id
+      - last_seen
+      - port
+      - rack
+      - up
+      type: object
     CaBundleView:
       properties:
         certificates:
@@ -16737,6 +17862,438 @@ components:
       - role_arn
       - secret_set
       - updated_at
+      type: object
+    ClusterDetail:
+      properties:
+        brokers:
+          items:
+            $ref: '#/components/schemas/BrokerRow'
+          type: array
+        cluster:
+          $ref: '#/components/schemas/ClusterRow'
+        controller_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        groups:
+          items:
+            $ref: '#/components/schemas/GroupRow'
+          type: array
+        limit_exceeded:
+          description: 'The cluster passed a collection limit (2,000 topics, 500 groups, 50,000 partitions): only the first part is shown'
+          type: boolean
+        snapshot_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        topics:
+          items:
+            $ref: '#/components/schemas/TopicRow'
+          type: array
+      required:
+      - brokers
+      - cluster
+      - controller_id
+      - groups
+      - limit_exceeded
+      - snapshot_at
+      - topics
+      type: object
+    ClusterList:
+      properties:
+        clusters:
+          items:
+            $ref: '#/components/schemas/ClusterRow'
+          type: array
+        truncated:
+          type: boolean
+      required:
+      - clusters
+      - truncated
+      type: object
+    ClusterRequest:
+      properties:
+        aws_role_arn:
+          description: 'aws_msk_iam only: the IAM role to assume; absent signs in with the server''s default AWS credentials'
+          maxLength: 2048
+          type: string
+        bootstrap_servers:
+          description: 1 to 10 host:port entries (an IPv6 address in brackets)
+          items:
+            type: string
+          type: array
+        ca_bundle:
+          description: 'PEM CA bundle TLS trusts instead of the JDK''s (ssl and sasl_ssl only). On update: absent keeps it, an empty text removes it'
+          type: string
+        enabled:
+          description: Default true
+          type: boolean
+        env:
+          description: The environment of the cluster entity
+          maxLength: 64
+          type: string
+        expected_brokers:
+          description: '1 to 1000; absent: the brokers seen in the last 24 hours'
+          format: int32
+          type: integer
+        group_exclude:
+          maxLength: 256
+          type: string
+        group_include:
+          description: Regular expression on the whole consumer group id
+          maxLength: 256
+          type: string
+        interval_seconds:
+          description: 15 to 300, default 30
+          format: int32
+          type: integer
+        msk_cluster_arn:
+          description: 'The AWS MSK cluster ARN: the identity of the cluster entity, shared with the AWS integration''s MSK discovery'
+          maxLength: 256
+          type: string
+        name:
+          maxLength: 64
+          type: string
+        password:
+          description: Write-only SASL password of scram_* and plain. Required on create, and on update when the destination (bootstrap servers, mechanism, user, CA bundle) changes or TLS gets weaker
+          maxLength: 256
+          type: string
+        sasl_mechanism:
+          description: sasl_* only; aws_msk_iam only with sasl_ssl
+          enum:
+          - scram_sha_512
+          - scram_sha_256
+          - plain
+          - aws_msk_iam
+          type: string
+        security_protocol:
+          enum:
+          - plaintext
+          - ssl
+          - sasl_plaintext
+          - sasl_ssl
+          type: string
+        stall_window_seconds:
+          description: 60 to 3600, default 300
+          format: int32
+          type: integer
+        team_ids:
+          description: Team ids (at most 16); on update absent keeps the stored ones
+          items:
+            type: string
+          type: array
+        tls_verify_hostname:
+          description: Default true; false only with TLS
+          type: boolean
+        topic_exclude:
+          maxLength: 256
+          type: string
+        topic_include:
+          description: Regular expression on the whole topic name
+          maxLength: 256
+          type: string
+        username:
+          description: The SASL user of scram_sha_512, scram_sha_256 and plain
+          maxLength: 256
+          type: string
+        watched_topics:
+          description: At most 50 entries
+          items:
+            $ref: '#/components/schemas/WatchedTopicRequest'
+          type: array
+      required:
+      - bootstrap_servers
+      - name
+      - security_protocol
+      type: object
+    ClusterRow:
+      properties:
+        brokers_expected:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        brokers_up:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        consumer_groups:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        controller_present:
+          type:
+          - boolean
+          - 'null'
+        entity_id:
+          type: string
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        groups_inactive_with_lag:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        groups_stalled:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        hint:
+          type:
+          - string
+          - 'null'
+        kafka_cluster_id:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        last_poll_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        max_lag_seconds:
+          description: The largest estimated time lag of a consumer group, seconds
+          format: double
+          type:
+          - number
+          - 'null'
+        msk_cluster_arn:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        name:
+          type: string
+          x-argos-untrusted: true
+        partitions_offline:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        partitions_under_min_isr:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        partitions_under_replicated:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        reason:
+          description: The reason code of the last failed poll
+          type:
+          - string
+          - 'null'
+        sources:
+          description: 'admin_client: a cluster registered for the Kafka integration (Admin API); cloudwatch: AWS MSK metrics of the AWS integration'
+          items:
+            type: string
+          type: array
+        state:
+          enum:
+          - up
+          - down
+          - unknown
+          - pending
+          - disabled
+          type: string
+        topics:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        topics_inflow_stopped:
+          description: Watched topics whose inflow stopped (idle beyond their allowance)
+          format: int32
+          type:
+          - integer
+          - 'null'
+      required:
+      - brokers_expected
+      - brokers_up
+      - consumer_groups
+      - controller_present
+      - entity_id
+      - env
+      - groups_inactive_with_lag
+      - groups_stalled
+      - hint
+      - kafka_cluster_id
+      - last_poll_at
+      - max_lag_seconds
+      - msk_cluster_arn
+      - name
+      - partitions_offline
+      - partitions_under_min_isr
+      - partitions_under_replicated
+      - reason
+      - sources
+      - state
+      - topics
+      - topics_inflow_stopped
+      type: object
+    ClusterView:
+      properties:
+        aws_role_arn:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        bootstrap_servers:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        ca_bundle:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        ca_bundle_sha256:
+          type:
+          - string
+          - 'null'
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        enabled:
+          type: boolean
+        entity_id:
+          description: The kafka_cluster entity once the first poll found the cluster
+          type:
+          - string
+          - 'null'
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        expected_brokers:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        group_exclude:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        group_include:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        health:
+          $ref: '#/components/schemas/KafkaClusterHealth'
+        id:
+          type: string
+        interval_seconds:
+          format: int32
+          type: integer
+        kafka_cluster_id:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        msk_cluster_arn:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        name:
+          type: string
+          x-argos-untrusted: true
+        password_set:
+          type: boolean
+        sasl_mechanism:
+          type:
+          - string
+          - 'null'
+        security_protocol:
+          type: string
+        stall_window_seconds:
+          format: int32
+          type: integer
+        team_ids:
+          items:
+            type: string
+          type: array
+        tls_verify_hostname:
+          type: boolean
+        topic_exclude:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        topic_include:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        updated_at:
+          format: date-time
+          type: string
+        updated_by:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        username:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        watched_topics:
+          items:
+            $ref: '#/components/schemas/WatchedTopicView'
+          type: array
+      required:
+      - aws_role_arn
+      - bootstrap_servers
+      - ca_bundle
+      - ca_bundle_sha256
+      - created_at
+      - created_by
+      - enabled
+      - entity_id
+      - env
+      - expected_brokers
+      - group_exclude
+      - group_include
+      - health
+      - id
+      - interval_seconds
+      - kafka_cluster_id
+      - msk_cluster_arn
+      - name
+      - password_set
+      - sasl_mechanism
+      - security_protocol
+      - stall_window_seconds
+      - team_ids
+      - tls_verify_hostname
+      - topic_exclude
+      - topic_include
+      - updated_at
+      - updated_by
+      - username
+      - watched_topics
       type: object
     CollectionHealth:
       properties:
@@ -17268,6 +18825,58 @@ components:
       required:
       - all
       - instance_ids
+      type: object
+    CostView:
+      properties:
+        checked_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        dropped_per_poll:
+          description: Metrics per poll left out by the cap
+          format: int64
+          type: integer
+        dropped_targets:
+          description: Instances, clusters, brokers and consumer group and topic pairs that lost at least one metric
+          format: int32
+          type: integer
+        estimate_usd:
+          description: The monthly CloudWatch estimate in USD of everything discovered
+          format: double
+          type: number
+        limit_usd:
+          format: double
+          type: number
+        metrics_per_poll:
+          description: Metrics per poll of everything discovered
+          format: int64
+          type: integer
+        requested_per_poll:
+          description: Metrics per poll requested
+          format: int64
+          type: integer
+        requested_usd:
+          description: The monthly CloudWatch estimate in USD of what is requested
+          format: double
+          type: number
+        status:
+          description: 'pending: nothing discovered yet, nothing billable requested; ok: everything discovered is polled; cost_limited: the requests are trimmed to fit the cap (the series of the incident-declaring templates kept first)'
+          enum:
+          - pending
+          - ok
+          - cost_limited
+          type: string
+      required:
+      - checked_at
+      - dropped_per_poll
+      - dropped_targets
+      - estimate_usd
+      - limit_usd
+      - metrics_per_poll
+      - requested_per_poll
+      - requested_usd
+      - status
       type: object
     CrashReport:
       properties:
@@ -22552,6 +24161,72 @@ components:
       - scanned_at
       - vendors
       type: object
+    Ec2InstanceView:
+      properties:
+        account_id:
+          type: string
+        availability_zone:
+          type:
+          - string
+          - 'null'
+        entity_id:
+          type: string
+        instance_id:
+          type: string
+        instance_type:
+          type:
+          - string
+          - 'null'
+        launch_time:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        private_dns_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        region:
+          type: string
+        scheduled_events:
+          items:
+            $ref: '#/components/schemas/ScheduledEventView'
+          type: array
+        seen_at:
+          format: date-time
+          type: string
+        state:
+          description: pending, running, stopping, stopped, shutting-down, terminated; archived 24 hours after it terminated
+          type: string
+        status_checks:
+          $ref: '#/components/schemas/StatusChecksView'
+        tags:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: The account's mapped tags only (env, team and name tag keys)
+          type: object
+          x-argos-untrusted: true
+      required:
+      - account_id
+      - availability_zone
+      - entity_id
+      - instance_id
+      - instance_type
+      - launch_time
+      - name
+      - private_dns_name
+      - region
+      - scheduled_events
+      - seen_at
+      - state
+      - status_checks
+      - tags
+      type: object
     EffectiveConfigEntry:
       properties:
         key:
@@ -22964,6 +24639,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAccountView:
+      properties:
+        data:
+          $ref: '#/components/schemas/AccountView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeAdminTeamDetail:
       properties:
         data:
@@ -23164,6 +24849,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAwsAccountTestResult:
+      properties:
+        data:
+          $ref: '#/components/schemas/AwsAccountTestResult'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeChannelView:
       properties:
         data:
@@ -23178,6 +24873,36 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/CloudWatchTestResultView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeClusterDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/ClusterDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeClusterList:
+      properties:
+        data:
+          $ref: '#/components/schemas/ClusterList'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeClusterView:
+      properties:
+        data:
+          $ref: '#/components/schemas/ClusterView'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -23384,6 +25109,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeEc2InstanceView:
+      properties:
+        data:
+          $ref: '#/components/schemas/Ec2InstanceView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeErrorIssueStatus:
       properties:
         data:
@@ -23484,6 +25219,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeGroupDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/GroupDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeHealthView:
       properties:
         data:
@@ -23508,6 +25253,46 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/HeapDumpList'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeHostAgentConfigView:
+      properties:
+        data:
+          $ref: '#/components/schemas/HostAgentConfigView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeHostAgentRow:
+      properties:
+        data:
+          $ref: '#/components/schemas/HostAgentRow'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeHostDetail:
+      properties:
+        data:
+          $ref: '#/components/schemas/HostDetail'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeHostList:
+      properties:
+        data:
+          $ref: '#/components/schemas/HostList'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -23564,10 +25349,42 @@ components:
       - data
       - meta
       type: object
+    EnvelopeIssuedHostTokenResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/IssuedHostTokenResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeIssuedTokenResponse:
       properties:
         data:
           $ref: '#/components/schemas/IssuedTokenResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeKafkaClusterTestResult:
+      properties:
+        data:
+          $ref: '#/components/schemas/KafkaClusterTestResult'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListAccountView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AccountView'
+          type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -23718,6 +25535,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListClusterView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ClusterView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListCommandView:
       properties:
         data:
@@ -23802,6 +25631,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListEc2InstanceView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/Ec2InstanceView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListEffectiveConfigEntry:
       properties:
         data:
@@ -23843,6 +25684,30 @@ components:
         data:
           items:
             $ref: '#/components/schemas/FacilitySite'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListHostAgentRow:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/HostAgentRow'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListHostTokenView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/HostTokenView'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -24148,6 +26013,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/MonitoringView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeMskClusterView:
+      properties:
+        data:
+          $ref: '#/components/schemas/MskClusterView'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -26385,6 +28260,38 @@ components:
       - entity
       - status
       type: object
+    FilesystemRow:
+      properties:
+        inodes_utilization:
+          format: double
+          type:
+          - number
+          - 'null'
+        mountpoint:
+          type: string
+          x-argos-untrusted: true
+        size_bytes:
+          format: double
+          type:
+          - number
+          - 'null'
+        used_bytes:
+          format: double
+          type:
+          - number
+          - 'null'
+        utilization:
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - inodes_utilization
+      - mountpoint
+      - size_bytes
+      - used_bytes
+      - utilization
+      type: object
     FiringCounts:
       properties:
         critical:
@@ -26507,6 +28414,136 @@ components:
       - after_bytes
       - before_bytes
       - name
+      type: object
+    GroupDetail:
+      properties:
+        cluster_entity_id:
+          type: string
+        cluster_name:
+          type: string
+          x-argos-untrusted: true
+        group:
+          $ref: '#/components/schemas/GroupRow'
+        snapshot_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        sources:
+          items:
+            type: string
+          type: array
+        topics:
+          items:
+            $ref: '#/components/schemas/GroupTopicRow'
+          type: array
+      required:
+      - cluster_entity_id
+      - cluster_name
+      - group
+      - snapshot_at
+      - sources
+      - topics
+      type: object
+    GroupRow:
+      properties:
+        entity_id:
+          type:
+          - string
+          - 'null'
+        group_id:
+          pattern: ^[0-9]{1,20}$
+          type: string
+          x-argos-untrusted: true
+        inactive_with_lag:
+          type:
+          - boolean
+          - 'null'
+        lag:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        lag_seconds:
+          format: double
+          type:
+          - number
+          - 'null'
+        members:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        offsets_unavailable:
+          description: The group's committed offsets could not be read
+          type: boolean
+        stalled:
+          type:
+          - boolean
+          - 'null'
+        state:
+          description: Stable, Empty, Dead, PreparingRebalance, ... (Admin API only)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        topics:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      required:
+      - entity_id
+      - group_id
+      - inactive_with_lag
+      - lag
+      - lag_seconds
+      - members
+      - offsets_unavailable
+      - stalled
+      - state
+      - topics
+      type: object
+    GroupTopicRow:
+      properties:
+        lag:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        lag_max:
+          format: int64
+          type:
+          - integer
+          - 'null'
+        lag_seconds:
+          format: double
+          type:
+          - number
+          - 'null'
+        lag_seconds_lower_bound:
+          description: 'The lag is older than the end offsets kept (60 polls): lag_seconds is a lower bound'
+          type: boolean
+        partitions:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        stalled:
+          type:
+          - boolean
+          - 'null'
+        topic:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - lag
+      - lag_max
+      - lag_seconds
+      - lag_seconds_lower_bound
+      - partitions
+      - stalled
+      - topic
       type: object
     HealthSeries:
       properties:
@@ -26693,8 +28730,308 @@ components:
       - retention_days
       - used_bytes
       type: object
+    HostAgentConfigView:
+      properties:
+        collector_version:
+          description: The otelcol-contrib version the configuration and installer use
+          type: string
+        config:
+          description: The configuration file (YAML) for /etc/argos-host-agent/config.yaml; the host token is not in it
+          type: string
+        file_name:
+          example: config.yaml
+          type: string
+        install_command:
+          description: The install.sh command line with the same choices (no token)
+          type: string
+      required:
+      - collector_version
+      - config
+      - file_name
+      - install_command
+      type: object
+    HostAgentRow:
+      properties:
+        agent_version:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        entity_id:
+          description: The host entity
+          type: string
+        first_report:
+          format: date-time
+          type: string
+        host:
+          description: Host name of the last report
+          type: string
+          x-argos-untrusted: true
+        last_report:
+          format: date-time
+          type: string
+        nginx:
+          items:
+            $ref: '#/components/schemas/NginxEndpointView'
+          type: array
+        os:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        retired_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        state:
+          enum:
+          - active
+          - retired
+          type: string
+        token_id:
+          description: The host token of the last report
+          format: uuid
+          type:
+          - string
+          - 'null'
+        up:
+          description: Whether the last report is within 60 seconds
+          type: boolean
+      required:
+      - agent_version
+      - entity_id
+      - first_report
+      - host
+      - last_report
+      - nginx
+      - os
+      - retired_at
+      - state
+      - token_id
+      - up
+      type: object
+    HostAgentStateRequest:
+      properties:
+        state:
+          enum:
+          - active
+          - retired
+          type: string
+      required:
+      - state
+      type: object
+    HostDetail:
+      properties:
+        agent:
+          anyOf:
+          - $ref: '#/components/schemas/AgentFacts'
+          - type: 'null'
+          description: null when no host agent reports this host
+        aliases:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
+        cpu_count:
+          format: double
+          type:
+          - number
+          - 'null'
+        filesystems:
+          items:
+            $ref: '#/components/schemas/FilesystemRow'
+          type: array
+        host:
+          $ref: '#/components/schemas/HostRow'
+        instances:
+          items:
+            $ref: '#/components/schemas/InstanceRef'
+          type: array
+        memory_total_bytes:
+          format: double
+          type:
+          - number
+          - 'null'
+        nginx:
+          items:
+            $ref: '#/components/schemas/NginxRow'
+          type: array
+        processes:
+          items:
+            $ref: '#/components/schemas/ProcessRow'
+          type: array
+        swap_utilization:
+          format: double
+          type:
+          - number
+          - 'null'
+        uptime_seconds:
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - agent
+      - aliases
+      - cpu_count
+      - filesystems
+      - host
+      - instances
+      - memory_total_bytes
+      - nginx
+      - processes
+      - swap_utilization
+      - uptime_seconds
+      type: object
+    HostList:
+      properties:
+        hosts:
+          items:
+            $ref: '#/components/schemas/HostRow'
+          type: array
+        truncated:
+          type: boolean
+      required:
+      - hosts
+      - truncated
+      type: object
+    HostRow:
+      properties:
+        cpu_utilization:
+          format: double
+          type:
+          - number
+          - 'null'
+        disk_max_utilization:
+          description: The fullest filesystem's utilization
+          format: double
+          type:
+          - number
+          - 'null'
+        entity_id:
+          type: string
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        last_report:
+          description: The last host agent report
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_seen:
+          format: date-time
+          type: string
+        load_5m_per_cpu:
+          format: double
+          type:
+          - number
+          - 'null'
+        memory_utilization:
+          format: double
+          type:
+          - number
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        sources:
+          description: 'Who reports the host: host_agent, ec2, java_agent'
+          items:
+            type: string
+          type: array
+        status:
+          description: 'The host agent''s view: up or down (host_agent_up), retired, or unknown when no host agent reports this host'
+          enum:
+          - up
+          - down
+          - retired
+          - unknown
+          type: string
+        tags:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+      required:
+      - cpu_utilization
+      - disk_max_utilization
+      - entity_id
+      - env
+      - last_report
+      - last_seen
+      - load_5m_per_cpu
+      - memory_utilization
+      - name
+      - sources
+      - status
+      - tags
+      type: object
+    HostTokenView:
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          description: Name of the issuing user
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        expires_at:
+          description: 'null: the token does not expire'
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_used_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        prefix:
+          description: argos_h_ and the next 8 characters of the token
+          type: string
+        revoked_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        state:
+          enum:
+          - active
+          - revoked
+          - expired
+          type: string
+        token_id:
+          format: uuid
+          type: string
+      required:
+      - created_at
+      - created_by
+      - expires_at
+      - last_used_at
+      - name
+      - prefix
+      - revoked_at
+      - state
+      - token_id
+      type: object
     Incident:
       properties:
+        affected_entities:
+          description: The entities the linked alerts without an application name (a host, a Kafka cluster, broker or consumer group, ...), the ones the caller may see
+          items:
+            $ref: '#/components/schemas/IncidentAffectedEntity'
+          type: array
         alert_count:
           format: int32
           type: integer
@@ -26808,6 +29145,11 @@ components:
           type:
           - string
           - 'null'
+        teams:
+          description: 'The incident''s teams: for an incident without an application, the teams the alert was sent to; their members see it'
+          items:
+            $ref: '#/components/schemas/IncidentTeam'
+          type: array
         title:
           type: string
         updated_at:
@@ -26818,6 +29160,7 @@ components:
           - string
           - 'null'
       required:
+      - affected_entities
       - alert_count
       - apps
       - channels
@@ -26845,9 +29188,26 @@ components:
       - started_at
       - status
       - summary
+      - teams
       - title
       - updated_at
       - updated_by_name
+      type: object
+    IncidentAffectedEntity:
+      properties:
+        entity_id:
+          description: The entity id, unsigned decimal
+          type: string
+        kind:
+          description: The entity kind (host, kafka_cluster, kafka_broker, ...)
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - entity_id
+      - kind
+      - name
       type: object
     IncidentApp:
       properties:
@@ -27275,6 +29635,17 @@ components:
       - status
       - title
       - updated_at
+      type: object
+    IncidentTeam:
+      properties:
+        name:
+          type: string
+          x-argos-untrusted: true
+        team_id:
+          type: string
+      required:
+      - name
+      - team_id
       type: object
     IncidentTimelineEntry:
       properties:
@@ -27817,6 +30188,29 @@ components:
       - error_rate
       - p95
       type: object
+    InstanceRef:
+      properties:
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        entity_id:
+          type: string
+        instance_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - app_id
+      - entity_id
+      - instance_id
+      - name
+      type: object
     InstanceView:
       properties:
         enabled:
@@ -27886,6 +30280,50 @@ components:
       - variant
       - vendor
       type: object
+    InventoryView:
+      properties:
+        brokers:
+          format: int32
+          type: integer
+        burstable:
+          description: t-family instances (one more metric each)
+          format: int32
+          type: integer
+        clusters:
+          format: int32
+          type: integer
+        consumer_lag_pairs:
+          format: int32
+          type: integer
+        instances:
+          format: int32
+          type: integer
+        metrics_per_poll:
+          format: int64
+          type: integer
+      required:
+      - brokers
+      - burstable
+      - clusters
+      - consumer_lag_pairs
+      - instances
+      - metrics_per_poll
+      type: object
+    IssueHostTokenRequest:
+      properties:
+        expires_in_days:
+          description: Days until the token expires. Optional; no expiry when omitted.
+          format: int32
+          maximum: 3650
+          minimum: 1
+          type: integer
+        name:
+          description: A label for the token, for example the environment or host group
+          maxLength: 64
+          type: string
+      required:
+      - name
+      type: object
     IssueTokenRequest:
       properties:
         expires_in_days:
@@ -27894,6 +30332,38 @@ components:
           maximum: 3650
           minimum: 1
           type: integer
+      type: object
+    IssuedHostTokenResponse:
+      properties:
+        collector_address:
+          description: The collector address (host:port) host agents should use, from the server setting argos.collector.public-address; null when it is not set
+          type:
+          - string
+          - 'null'
+        expires_at:
+          description: 'null: the token does not expire'
+          format: date-time
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        prefix:
+          type: string
+        token:
+          description: Shown once, never again
+          type: string
+        token_id:
+          format: uuid
+          type: string
+      required:
+      - collector_address
+      - expires_at
+      - name
+      - prefix
+      - token
+      - token_id
       type: object
     IssuedTokenResponse:
       properties:
@@ -28278,6 +30748,149 @@ components:
       - mutation_id
       - name
       - partition
+      type: object
+    KafkaClusterHealth:
+      properties:
+        detail:
+          description: The client's error class names only
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        duration_ms:
+          format: int64
+          type: integer
+        facts:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: cluster_id, brokers, topics, groups, partitions, ...
+          type: object
+          x-argos-untrusted: true
+        hint:
+          type:
+          - string
+          - 'null'
+        last_ok_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_run_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        next_run_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        state:
+          enum:
+          - pending
+          - ok
+          - warning
+          - critical
+          - unknown
+          - disabled
+          type: string
+      required:
+      - detail
+      - duration_ms
+      - facts
+      - hint
+      - last_ok_at
+      - last_run_at
+      - next_run_at
+      - reason
+      - state
+      type: object
+    KafkaClusterTestRequest:
+      properties:
+        cluster:
+          $ref: '#/components/schemas/ClusterRequest'
+      required:
+      - cluster
+      type: object
+    KafkaClusterTestResult:
+      properties:
+        duration_ms:
+          format: int64
+          type: integer
+        facts:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: cluster_id, brokers, controller, topics, groups
+          type: object
+          x-argos-untrusted: true
+        hint:
+          type:
+          - string
+          - 'null'
+        reason:
+          type:
+          - string
+          - 'null'
+        status:
+          enum:
+          - ok
+          - warning
+          - failed
+          type: string
+        steps:
+          items:
+            $ref: '#/components/schemas/KafkaClusterTestStep'
+          type: array
+      required:
+      - duration_ms
+      - facts
+      - hint
+      - reason
+      - status
+      - steps
+      type: object
+    KafkaClusterTestStep:
+      properties:
+        detail:
+          description: What was found, or the client's error class names
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        duration_ms:
+          format: int64
+          type: integer
+        reason:
+          type:
+          - string
+          - 'null'
+        status:
+          enum:
+          - ok
+          - warning
+          - failed
+          - skipped
+          type: string
+        step:
+          enum:
+          - connect
+          - topics
+          - offsets
+          - groups
+          - configs
+          type: string
+      required:
+      - detail
+      - duration_ms
+      - reason
+      - status
+      - step
       type: object
     KillSwitchRequest:
       properties:
@@ -29284,6 +31897,77 @@ components:
       - monitored
       - overall
       - reason
+      type: object
+    MskClusterView:
+      properties:
+        account_id:
+          type: string
+        arn:
+          type: string
+          x-argos-untrusted: true
+        broker_count:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        broker_ids:
+          items:
+            format: int32
+            type: integer
+          type: array
+        broker_instance_type:
+          type:
+          - string
+          - 'null'
+        cluster_type:
+          description: PROVISIONED (Serverless is not supported)
+          type: string
+        consumer_groups:
+          description: Consumer groups with lag metrics in CloudWatch
+          format: int32
+          type: integer
+        entity_id:
+          type: string
+        flow_watched:
+          description: Whether its total inflow is watched (msk_inflow_stopped)
+          type: boolean
+        kafka_version:
+          type:
+          - string
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        region:
+          type: string
+        seen_at:
+          format: date-time
+          type: string
+        state:
+          description: ACTIVE, CREATING, DELETING, FAILED, HEALING, MAINTENANCE, REBOOTING_BROKER, UPDATING
+          type: string
+        storage_gib:
+          description: EBS volume size per broker in GiB
+          format: int32
+          type:
+          - integer
+          - 'null'
+      required:
+      - account_id
+      - arn
+      - broker_count
+      - broker_ids
+      - broker_instance_type
+      - cluster_type
+      - consumer_groups
+      - entity_id
+      - flow_watched
+      - kafka_version
+      - name
+      - region
+      - seen_at
+      - state
+      - storage_gib
       type: object
     NetworkAvailability:
       properties:
@@ -32273,6 +34957,46 @@ components:
       - type
       - value
       type: object
+    NginxEndpointView:
+      properties:
+        endpoint:
+          description: host:port of the status page
+          type: string
+          x-argos-untrusted: true
+        last_seen:
+          description: Last points of the endpoint
+          format: date-time
+          type: string
+      required:
+      - endpoint
+      - last_seen
+      type: object
+    NginxRow:
+      properties:
+        connections_active:
+          format: double
+          type:
+          - number
+          - 'null'
+        endpoint:
+          description: host:port of the status page
+          type: string
+          x-argos-untrusted: true
+        last_seen:
+          format: date-time
+          type: string
+        up:
+          description: 1 up, 0 down (nginx_up), null without data
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - connections_active
+      - endpoint
+      - last_seen
+      - up
+      type: object
     Outage:
       properties:
         from:
@@ -32710,6 +35434,33 @@ components:
       - default_ip_mode
       - default_ip_mode_source
       type: object
+    ProcessRow:
+      properties:
+        count:
+          description: 'Running processes of the name; 0: the watched process is missing'
+          format: double
+          type:
+          - number
+          - 'null'
+        cpu_percent:
+          format: double
+          type:
+          - number
+          - 'null'
+        memory_rss_bytes:
+          format: double
+          type:
+          - number
+          - 'null'
+        process:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - count
+      - cpu_percent
+      - memory_rss_bytes
+      - process
+      type: object
     ProfilingMethodSummary:
       properties:
         avg_ms:
@@ -33115,6 +35866,32 @@ components:
           type: string
       required:
       - session_expires_at
+      type: object
+    RegionView:
+      properties:
+        aws_account:
+          description: The 12-digit AWS account id the credentials belong to
+          type:
+          - string
+          - 'null'
+        inventory:
+          $ref: '#/components/schemas/InventoryView'
+        items:
+          items:
+            $ref: '#/components/schemas/AwsAccountItemHealth'
+          type: array
+        region:
+          type: string
+        serverless_clusters:
+          description: MSK Serverless clusters seen (not supported)
+          format: int32
+          type: integer
+      required:
+      - aws_account
+      - inventory
+      - items
+      - region
+      - serverless_clusters
       type: object
     RelatedTransaction:
       properties:
@@ -35427,6 +38204,26 @@ components:
       - name
       - query
       type: object
+    ScheduledEventView:
+      properties:
+        code:
+          description: e.g. instance-retirement, system-reboot
+          type: string
+        description:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        not_before:
+          format: date-time
+          type:
+          - string
+          - 'null'
+      required:
+      - code
+      - description
+      - not_before
+      type: object
     SearchMatch:
       properties:
         label:
@@ -36395,6 +39192,29 @@ components:
       - p95_ms
       - ts
       type: object
+    StatusChecksView:
+      properties:
+        ebs:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        instance:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        system:
+          description: ok, impaired, insufficient-data, not-applicable, initializing; null before the first status call
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - ebs
+      - instance
+      - system
+      type: object
     StatusGrid:
       properties:
         as_of:
@@ -37301,6 +40121,60 @@ components:
       - not_after
       - reloaded
       - serial
+      type: object
+    TopicRow:
+      properties:
+        idle_seconds:
+          format: double
+          type:
+          - number
+          - 'null'
+        inflow_stopped:
+          type: boolean
+        internal:
+          type: boolean
+        max_idle_seconds:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        messages_in_per_sec:
+          format: double
+          type:
+          - number
+          - 'null'
+        name:
+          type: string
+          x-argos-untrusted: true
+        partitions:
+          format: int32
+          type: integer
+        partitions_offline:
+          format: int32
+          type: integer
+        partitions_under_min_isr:
+          description: Null when min.insync.replicas could not be read
+          format: int32
+          type:
+          - integer
+          - 'null'
+        partitions_under_replicated:
+          format: int32
+          type: integer
+        watched:
+          type: boolean
+      required:
+      - idle_seconds
+      - inflow_stopped
+      - internal
+      - max_idle_seconds
+      - messages_in_per_sec
+      - name
+      - partitions
+      - partitions_offline
+      - partitions_under_min_isr
+      - partitions_under_replicated
+      - watched
       type: object
     TopologyAnnotations:
       properties:
@@ -39712,6 +42586,36 @@ components:
       required:
       - version
       - version_id
+      type: object
+    WatchedTopicRequest:
+      properties:
+        max_idle_seconds:
+          description: 'Seconds the topic may receive nothing before its inflow counts as stopped: 60 to 86400, default 600'
+          format: int32
+          type: integer
+        regex:
+          description: A regular expression on the whole topic name; exactly one of topic and regex
+          maxLength: 256
+          type: string
+        topic:
+          description: A topic name; exactly one of topic and regex
+          maxLength: 249
+          type: string
+      type: object
+    WatchedTopicView:
+      properties:
+        max_idle_seconds:
+          format: int32
+          type: integer
+        pattern:
+          type: string
+          x-argos-untrusted: true
+        regex:
+          type: boolean
+      required:
+      - max_idle_seconds
+      - pattern
+      - regex
       type: object
     XlogDictionary:
       properties:

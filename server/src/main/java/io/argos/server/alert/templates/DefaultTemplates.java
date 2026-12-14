@@ -363,6 +363,10 @@ public final class DefaultTemplates {
     // Network device monitoring (ADR-0011 C-307 (8)): 17 manual templates after the others.
     List<Template> all = new java.util.ArrayList<>(apmAndDatabaseTemplates());
     all.addAll(NetworkTemplates.all());
+    // Hosts, EC2, MSK and Kafka (ADR-0011 C-333, docs/27 section 2.3): manual templates last.
+    all.addAll(HostTemplates.all());
+    all.addAll(AwsTemplates.all());
+    all.addAll(KafkaTemplates.all());
     return List.copyOf(all);
   }
 

@@ -1315,6 +1315,45 @@ Argos는 PostgreSQL·MySQL·SQL Server·Oracle(자체 운영, Amazon RDS·Aurora
 - `GetMetricData`는 지표 수로 과금된다. 인스턴스 하나를 1분마다 읽으면 하루 약 30,000개다. Argos는 DB 하나가 하루 50,000개, 서버 전체가 1,000,000개를 넘으면 멈춘다(`argos.integrations.cloudwatch.max-metrics-per-target-per-day`·`.max-metrics-per-day`). 폼에서 간격을 늘리면 비용이 준다.
 - 문제는 DB의 수집 상태에 `cloudwatch` 항목으로 이유와 힌트(예: 빠진 IAM 작업)와 함께 보인다.
 
+### AWS 계정: EC2 인스턴스와 MSK 클러스터
+
+AWS 계정 연결을 만들면 Argos가 고른 리전의 EC2 인스턴스와 프로비저닝된 MSK 클러스터를 찾아 에이전트 없이 지켜본다. EC2 상태 검사와 예정 이벤트는 1분마다(CloudWatch 비용 없음), CPU·네트워크·디스크는 CloudWatch에서 5분마다 읽는다. MSK는 클러스터 상태, 오프라인·복제 부족 파티션, 브로커 디스크·CPU, 그룹·토픽별 컨슈머 지연을 읽는다. 알림 템플릿 `ec2_*`·`msk_*`(알림 > 템플릿)로 알림을 만들면 심각한 것은 그 인스턴스·클러스터를 맡은 팀의 장애를 선언한다.
+
+1. 읽기 전용 IAM 정책을 만든다.
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "ArgosAwsAccountRead",
+         "Effect": "Allow",
+         "Action": [
+           "ec2:DescribeInstances",
+           "ec2:DescribeInstanceStatus",
+           "kafka:ListClustersV2",
+           "kafka:DescribeClusterV2",
+           "kafka:ListNodes",
+           "cloudwatch:ListMetrics",
+           "cloudwatch:GetMetricData"
+         ],
+         "Resource": "*"
+       }
+     ]
+   }
+   ```
+
+2. IAM 사용자에 붙이고 액세스 키를 만들거나("IAM 사용자의 액세스 키"), Argos가 도는 EC2 인스턴스·ECS 작업의 역할에 붙인다("서버 자체 역할"). 역할을 맡으려면 그 역할에 정책을 붙이고 `sts:AssumeRole`을 허용한 뒤 ARN과 external ID를 넣는다.
+3. 관리 > 통합 > AWS 계정(또는 `POST /api/v1/admin/aws-accounts`)에서 연결을 더한다. 리전, 서비스(EC2, MSK), EC2 태그 필터(예: `env=prod`), 값이 호스트의 env·팀·이름이 될 EC2 태그 키, 전체 유입이 멈추면 안 되는 MSK 클러스터를 넣는다. 저장하기 전에 "시험"을 누르면 AWS 계정, 찾은 것, 거부된 호출의 IAM 작업을 보여 준다.
+
+- 비밀 액세스 키는 쓰기 전용이다. 마스터 키로 암호화해 저장하고 다시 보여 주지 않는다.
+- 호스트 이름은 `Name` 태그, 정체성은 사설 DNS 이름이고 별칭 `ec2:<인스턴스 id>`를 둔다. 그래서 같은 인스턴스의 자바 에이전트·호스트 에이전트는 같은 호스트로 합쳐진다. 팀 태그는 새 호스트를 그 이름의 Argos 팀에 배정한다(손으로 배정한 팀은 유지).
+- 종료된 인스턴스는 24시간 동안 "실행 중 아님"으로 보이고 그 뒤 보관된다.
+- `GetMetricData`는 지표 수로 과금된다(1,000개에 USD 0.01). 연결은 월 추정을 보여 주고, 추정이 계정 상한(기본 USD 50)을 넘는 저장은 `cost_limit`으로 거부한다. 새 연결이나 새로 켠 리전·서비스는 이를 확인하려고 저장 중에 발견한다(시험과 같은 호출). 그 발견이 실패하면 저장은 되지만 Argos가 목록을 읽고 상한을 확인하기 전까지 CloudWatch 지표를 요청하지 않는다(`cost.status` `pending`).
+- 수집 중에 상한을 넘게 된 연결은 상태 검사는 계속하고 CloudWatch 지표는 상한이 감당하는 만큼만 요청한다. 장애를 여는 알림의 지표(MSK 컨트롤러, 오프라인·min ISR 미달 파티션, 감시 클러스터 유입)가 먼저, 다른 알림 템플릿의 지표가 다음, 나머지가 마지막이며 순서는 고정이다. 연결은 `cost.status` `cost_limited`와 추정·상한·빠진 수를 보여 주고, 서버 로그에 변경마다 경고 1줄, 서버 지표 `argos_aws_cost_limited{account}`가 1이 된다. 전부 수집하려면 상한을 올리거나 태그 필터를 좁힌다. 서버 지표 `argos_aws_cloudwatch_metrics_requested_total`이 요청한 수를 센다.
+- Argos는 고른 리전의 `ec2`·`kafka`·`monitoring`·`sts`만 HTTPS로 부르고, 프록시는 위 RDS CloudWatch 지표와 같은 설정을 따른다. MSK Serverless는 지원하지 않는다.
+- 문제는 리전·서비스(`ec2`·`msk`·`cloudwatch`)마다 이유, 힌트, 빠진 IAM 작업과 함께 보인다.
+
 ## 17. 상황판 화면과 알림 소리
 
 벽면 화면은 지원하는 화면(전체 현황, 대시보드, 액티브 트랜잭션)을 `?kiosk=1`로 연다. 로그인한 계정의 알림 소리 설정(내 계정 > 알림 소리·데스크톱 알림)을 따르며, URL에 `alert_sound=on` 또는 `alert_sound=off`를 붙이면 그 화면만 소리 켜기를 바꾼다. 예: `https://argos.example.com/overview?kiosk=1&alert_sound=on`. 확인 안 한 심각 알림은 누군가 확인할 때까지 계정의 반복 간격마다 다시 울린다.

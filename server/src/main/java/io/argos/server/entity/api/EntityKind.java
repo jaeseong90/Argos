@@ -23,7 +23,17 @@ public enum EntityKind {
    * {@code <device identity>#<basis>} (ifName, ifDescr or {@code idx:<ifIndex>}, docs/24 section
    * 5.6).
    */
-  NETWORK_INTERFACE("network_interface");
+  NETWORK_INTERFACE("network_interface"),
+  /**
+   * A Kafka cluster (ADR-0011 C-333, docs/27 section 2.1): identity the AWS MSK cluster ARN, or
+   * {@code kafka:<cluster.id>} of a self-run cluster (an MSK cluster registered for the Kafka
+   * integration too gets that key as an alias).
+   */
+  KAFKA_CLUSTER("kafka_cluster"),
+  /** A broker of a Kafka cluster: identity {@code <cluster identity>/<broker id>}. */
+  KAFKA_BROKER("kafka_broker"),
+  /** A consumer group of a Kafka cluster: identity {@code <cluster identity>/<group id>}. */
+  KAFKA_CONSUMER_GROUP("kafka_consumer_group");
 
   private final String key;
 

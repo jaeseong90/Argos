@@ -75,7 +75,7 @@
       "overview": "전체 현황",
       "apm": "APM",
       "databases": "데이터베이스",
-      "infrastructure": "네트워크",
+      "infrastructure": "인프라",
       "logs": "로그",
       "alerts": "알림",
       "dashboards": "대시보드",
@@ -89,7 +89,7 @@
     "hiddenNote": "관리자가 이 화면을 메뉴에서 숨겼습니다. 링크로는 계속 열립니다."
   },
   "menuLabel": {
-    "networkOverview": "현황",
+    "networkOverview": "네트워크 현황",
     "networkDevices": "장비",
     "networkInterfaces": "인터페이스",
     "networkTopology": "토폴로지",
@@ -98,7 +98,7 @@
     "networkPerformance": "성능 분석",
     "adminPending": "승인 대기",
     "adminInstances": "인스턴스 관리",
-    "adminIntegrations": "DB 모니터링",
+    "adminIntegrations": "통합 연동",
     "alertRouting": "알림 라우팅",
     "alertChannels": "알림 채널",
     "alertMaintenance": "점검 시간",
@@ -107,7 +107,9 @@
     "databaseQueries": "쿼리",
     "databaseEvents": "변경·이벤트",
     "databaseAnalysis": "분석·비교",
-    "databaseRecommendations": "권장 사항"
+    "databaseRecommendations": "권장 사항",
+    "hosts": "호스트",
+    "kafka": "Kafka"
   },
   "screen": {
     "live": "실시간 관제",
@@ -164,7 +166,7 @@
     "databaseQuery": "DB 쿼리",
     "databaseSample": "활동 샘플",
     "metrics": "메트릭 탐색",
-    "adminIntegrations": "데이터베이스 모니터링",
+    "adminIntegrations": "통합 연동",
     "network": "네트워크",
     "networkOverview": "네트워크 현황",
     "networkDevices": "네트워크 장비",
@@ -182,6 +184,11 @@
     "networkFacilityRack": "랙",
     "tvDashboards": "관제 화면",
     "adminNetwork": "네트워크 장비",
+    "hosts": "호스트",
+    "host": "호스트",
+    "kafka": "Kafka 클러스터",
+    "kafkaCluster": "Kafka 클러스터",
+    "kafkaGroup": "컨슈머 그룹",
     "databaseLive": "DB 실시간 세션",
     "databaseQueries": "DB 쿼리",
     "databaseEvents": "DB 변경·이벤트",

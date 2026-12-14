@@ -160,7 +160,7 @@ public final class SdkAwsGatewayFactory implements AwsGatewayFactory {
     }
   }
 
-  private SdkHttpClient httpClient() {
+  SdkHttpClient httpClient() {
     URI proxy = options.proxy();
     ProxyConfiguration.Builder p =
         ProxyConfiguration.builder().useEnvironmentVariablesValues(false);
@@ -176,7 +176,7 @@ public final class SdkAwsGatewayFactory implements AwsGatewayFactory {
         .build();
   }
 
-  private ClientOverrideConfiguration override() {
+  ClientOverrideConfiguration override() {
     return ClientOverrideConfiguration.builder()
         .apiCallTimeout(options.callTimeout())
         .apiCallAttemptTimeout(options.socketTimeout().plus(options.connectTimeout()))
@@ -186,7 +186,7 @@ public final class SdkAwsGatewayFactory implements AwsGatewayFactory {
         .build();
   }
 
-  private static AwsCredentialsProvider baseCredentials(Access access) {
+  static AwsCredentialsProvider baseCredentials(Access access) {
     if (access.auth() == AwsAuth.ACCESS_KEY) {
       String id = access.accessKeyId();
       String secret = access.secretAccessKey();

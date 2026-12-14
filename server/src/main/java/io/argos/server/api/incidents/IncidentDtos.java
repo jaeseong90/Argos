@@ -52,6 +52,18 @@ final class IncidentDtos {
   @Schema(name = "IncidentChannel")
   record Channel(@JsonProperty("channel_id") String channelId, String name) {}
 
+  /** A team of the incident (ADR-0011 C-337). */
+  @Schema(name = "IncidentTeam")
+  record Team(@JsonProperty("team_id") String teamId, @ArgosUntrusted String name) {}
+
+  /** An affected entity (ADR-0011 C-337, docs/27 section 3.4). */
+  @Schema(name = "IncidentAffectedEntity")
+  record AffectedEntity(
+      @Schema(description = "The entity id, unsigned decimal") @JsonProperty("entity_id")
+          String entityId,
+      @Schema(description = "The entity kind (host, kafka_cluster, kafka_broker, ...)") String kind,
+      @ArgosUntrusted String name) {}
+
   /** One incident of the list. */
   @Schema(name = "IncidentSummary")
   record Summary(
@@ -138,7 +150,18 @@ final class IncidentDtos {
       @JsonProperty("note_count") int noteCount,
       @JsonProperty("created_at") Instant createdAt,
       @JsonProperty("updated_at") Instant updatedAt,
-      @JsonProperty("updated_by_name") @Nullable String updatedByName) {
+      @JsonProperty("updated_by_name") @Nullable String updatedByName,
+      @Schema(
+              description =
+                  "The incident's teams: for an incident without an application, the teams the"
+                      + " alert was sent to; their members see it")
+          List<Team> teams,
+      @Schema(
+              description =
+                  "The entities the linked alerts without an application name (a host, a Kafka"
+                      + " cluster, broker or consumer group, ...), the ones the caller may see")
+          @JsonProperty("affected_entities")
+          List<AffectedEntity> affectedEntities) {
 
     static Detail of(IncidentService.View v) {
       IncidentRow r = v.row();
@@ -179,7 +202,13 @@ final class IncidentDtos {
           r.noteCount(),
           r.createdAt(),
           r.updatedAt(),
-          r.updatedByName());
+          r.updatedByName(),
+          v.teams().entrySet().stream()
+              .map(e -> new Team(e.getKey().toString(), e.getValue()))
+              .toList(),
+          v.entities().stream()
+              .map(e -> new AffectedEntity(Long.toUnsignedString(e.entityId()), e.kind(), e.name()))
+              .toList());
     }
   }
 

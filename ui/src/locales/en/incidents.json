@@ -35,6 +35,7 @@
     "emptyOpen": "No open incidents.",
     "more": "Load more",
     "noApps": "All of Argos",
+    "noAppsInfra": "Infrastructure (no application)",
     "restricted_one": "+{{count}} restricted",
     "restricted_other": "+{{count}} restricted"
   },
@@ -249,5 +250,22 @@
     "body": "Postmortem",
     "empty": "Not written yet.",
     "saved": "Saved."
+  },
+  "affected": {
+    "title": "Affected",
+    "teams": "Teams",
+    "none": "No entity named",
+    "noTeams": "No team",
+    "kind": {
+      "host": "Host",
+      "kafka_cluster": "Kafka cluster",
+      "kafka_broker": "Kafka broker",
+      "kafka_consumer_group": "Consumer group",
+      "network_device": "Network device",
+      "network_interface": "Network interface",
+      "database": "Database",
+      "service": "Service",
+      "instance": "Instance"
+    }
   }
 }

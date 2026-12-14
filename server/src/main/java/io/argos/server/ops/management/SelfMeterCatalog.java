@@ -516,7 +516,20 @@ public final class SelfMeterCatalog {
               "argos.ndm.trap.queue.depth",
               Meter.Type.GAUGE,
               Appears.AT_START,
-              "C-307"));
+              "C-307"),
+          meter(
+              "argos_aws_cloudwatch_metrics_requested_total",
+              "argos.aws.cloudwatch.metrics.requested",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-334"),
+          // One per AWS account connection with a cost plan (docs/27 section 3.1.5).
+          meter(
+              "argos_aws_cost_limited",
+              "argos.aws.cost.limited",
+              Meter.Type.GAUGE,
+              Appears.ON_EVENT,
+              "C-334"));
 
   /** The meters WO-28 adds beyond 12 §9.4 (plan 2.2 contract). */
   public static final List<Entry> ADDED =

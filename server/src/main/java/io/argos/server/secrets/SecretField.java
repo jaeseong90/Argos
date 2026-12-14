@@ -65,7 +65,19 @@ public enum SecretField {
    * {@code integration_cloudwatch.secret_enc}: the AWS secret access key of a monitored database's
    * CloudWatch collection (docs/21 section 5.4, SEC-100); row id the target id (UUID).
    */
-  INTEGRATION_AWS_SECRET("integration_cloudwatch", "secret_enc");
+  INTEGRATION_AWS_SECRET("integration_cloudwatch", "secret_enc"),
+
+  /**
+   * {@code kafka_clusters.password_enc}: the SASL password (SCRAM, PLAIN) of a Kafka cluster of the
+   * Kafka integration (docs/27 section 3.2.1, SEC-141); row id the cluster id (UUID).
+   */
+  KAFKA_PASSWORD("kafka_clusters", "password_enc"),
+
+  /**
+   * {@code aws_accounts.secret_enc}: the secret access key of an AWS account connection of the EC2
+   * and MSK collection (docs/27 section 3.1.1, SEC-141); row id the account id (UUID).
+   */
+  AWS_ACCOUNT_SECRET_KEY("aws_accounts", "secret_enc");
 
   private final String table;
   private final String column;

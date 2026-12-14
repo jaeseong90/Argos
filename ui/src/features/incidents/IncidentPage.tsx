@@ -41,6 +41,7 @@ import { useAuthStore } from '../../state/authStore';
 import { useCan } from '../../state/permissions';
 import { AlertDialog } from '../alerts/common/AlertDialog';
 
+import { AffectedEntities, IncidentTeams } from './AffectedEntities';
 import { SeverityBadge, StatusBadge } from './badges';
 import { EditIncidentDialog } from './EditIncidentDialog';
 import { AppNames } from './IncidentsPage';
@@ -432,6 +433,22 @@ function Summary({ incident }: { readonly incident: Incident }) {
             <AppNames apps={incident.apps} restricted={incident.restricted_apps} />
           </dd>
         </div>
+        {incident.teams.length === 0 && incident.affected_entities.length === 0 ? null : (
+          <>
+            <div className="incident-summary__item">
+              <dt>{t('incidents:affected.teams')}</dt>
+              <dd data-testid="incident-teams">
+                <IncidentTeams teams={incident.teams} />
+              </dd>
+            </div>
+            <div className="incident-summary__item incident-summary__item--wide">
+              <dt>{t('incidents:affected.title')}</dt>
+              <dd data-testid="incident-affected">
+                <AffectedEntities entities={incident.affected_entities} />
+              </dd>
+            </div>
+          </>
+        )}
         <div className="incident-summary__item">
           <dt>{t('incidents:detail.started')}</dt>
           <dd>

@@ -54,6 +54,12 @@ import java.util.zip.GZIPOutputStream;
  * @param ndmPrivKey the v3 privacy passphrase
  * @param awsSecretAccessKey the AWS secret access key of the CloudWatch settings of {@link
  *     #integrationTargetId} (docs/21 section 5.4)
+ * @param kafkaClusterId the Kafka cluster whose SASL password is {@link #kafkaPassword} (docs/27
+ *     section 3.2.1)
+ * @param kafkaPassword the Kafka cluster SASL password
+ * @param awsAccountId the AWS account connection whose secret key is {@link #awsAccountSecret}
+ *     (docs/27 section 3.1.1)
+ * @param awsAccountSecret the AWS account connection's secret access key
  */
 public record SecretRows(
     int appId,
@@ -76,7 +82,11 @@ public record SecretRows(
     UUID ndmV3CredentialId,
     String ndmAuthKey,
     String ndmPrivKey,
-    String awsSecretAccessKey) {
+    String awsSecretAccessKey,
+    UUID kafkaClusterId,
+    String kafkaPassword,
+    UUID awsAccountId,
+    String awsAccountSecret) {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -261,6 +271,33 @@ public record SecretRows(
         SecretField.stored(
             SecretField.INTEGRATION_AWS_SECRET.encryptString(
                 cipher, awsSecret, integrationTargetId.toString())));
+    UUID kafkaClusterId = UUID.randomUUID();
+    String kafkaPassword = "rekey-kafka-" + token();
+    update(
+        app,
+        "INSERT INTO argos.kafka_clusters (id, name, bootstrap_servers, security_protocol,"
+            + " sasl_mechanism, username, password_enc) VALUES (?, ?,"
+            + " '[\"rekey.example.invalid:9096\"]'::jsonb, 'sasl_ssl', 'scram_sha_512',"
+            + " 'argos-monitor', ?)",
+        kafkaClusterId,
+        "rekey-" + kafkaClusterId.toString().substring(0, 8),
+        SecretField.stored(
+            SecretField.KAFKA_PASSWORD.encryptString(
+                cipher, kafkaPassword, kafkaClusterId.toString())));
+    UUID awsAccountId = UUID.randomUUID();
+    String awsAccountSecret = (token() + token() + token()).replace('-', '+').replace('_', '/');
+    awsAccountSecret = awsAccountSecret.substring(0, 40);
+    update(
+        app,
+        "INSERT INTO argos.aws_accounts (id, name, auth, access_key_id, secret_enc, settings)"
+            + " VALUES (?, ?, 'access_key', ?, ?, '{\"regions\": [\"ap-northeast-2\"],"
+            + " \"services\": [\"ec2\"]}'::jsonb)",
+        awsAccountId,
+        "rekey-" + awsAccountId.toString().substring(0, 8),
+        awsKeyId,
+        SecretField.stored(
+            SecretField.AWS_ACCOUNT_SECRET_KEY.encryptString(
+                cipher, awsAccountSecret, awsAccountId.toString())));
     return new SecretRows(
         appId,
         instanceId,
@@ -282,7 +319,11 @@ public record SecretRows(
         ndmV3,
         authKey,
         privKey,
-        awsSecret);
+        awsSecret,
+        kafkaClusterId,
+        kafkaPassword,
+        awsAccountId,
+        awsAccountSecret);
   }
 
   /** The application's salt. */
@@ -303,6 +344,8 @@ public record SecretRows(
         ndmAuthKey,
         ndmPrivKey,
         awsSecretAccessKey,
+        kafkaPassword,
+        awsAccountSecret,
         saltHex,
         Base64.getEncoder().encodeToString(salt()),
         Base64.getUrlEncoder().withoutPadding().encodeToString(salt()));
@@ -355,6 +398,12 @@ public record SecretRows(
             c,
             "SELECT secret_enc FROM argos.integration_cloudwatch WHERE target_id = ?",
             integrationTargetId));
+    out.put(
+        SecretField.KAFKA_PASSWORD,
+        text(c, "SELECT password_enc FROM argos.kafka_clusters WHERE id = ?", kafkaClusterId));
+    out.put(
+        SecretField.AWS_ACCOUNT_SECRET_KEY,
+        text(c, "SELECT secret_enc FROM argos.aws_accounts WHERE id = ?", awsAccountId));
     return out;
   }
 
@@ -371,6 +420,8 @@ public record SecretRows(
       case NDM_COMMUNITY -> ndmV2cCredentialId.toString();
       case NDM_AUTH_KEY, NDM_PRIV_KEY -> ndmV3CredentialId.toString();
       case INTEGRATION_AWS_SECRET -> integrationTargetId.toString();
+      case KAFKA_PASSWORD -> kafkaClusterId.toString();
+      case AWS_ACCOUNT_SECRET_KEY -> awsAccountId.toString();
     };
   }
 

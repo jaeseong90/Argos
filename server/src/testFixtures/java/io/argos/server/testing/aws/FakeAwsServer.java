@@ -38,10 +38,13 @@ import org.jspecify.annotations.Nullable;
  * An in-process fake of the AWS endpoints the CloudWatch collection calls (docs/21 section 5.4):
  * CloudWatch {@code GetMetricData} (Smithy RPC v2 CBOR), RDS {@code DescribeDBInstances}, {@code
  * DescribeDBClusters}, {@code DescribeEvents} and STS {@code GetCallerIdentity}, {@code AssumeRole}
- * (AWS Query, XML). A JDK {@code HttpServer} on 127.0.0.1 and a free port; no request leaves the
- * machine. Every request's Signature Version 4 is verified with {@link SigV4} against the
- * registered keys, and its credential scope region and service are recorded, so tests can prove the
- * collector signs correctly, talks to its own region only and never sends the secret.
+ * (AWS Query, XML); for the AWS account connection (docs/27 section 3.1) EC2 {@code
+ * DescribeInstances}, {@code DescribeInstanceStatus} (EC2 Query, XML), MSK {@code ListClustersV2},
+ * {@code ListNodes} (REST JSON) and CloudWatch {@code ListMetrics} (CBOR). A JDK {@code HttpServer}
+ * on 127.0.0.1 and a free port; no request leaves the machine. Every request's Signature Version 4
+ * is verified with {@link SigV4} against the registered keys, and its credential scope region and
+ * service are recorded, so tests can prove the collector signs correctly, talks to its own region
+ * only and never sends the secret.
  *
  * <p>The server's own region is {@link #REGION} unless given. Point the server under test at it
  * with {@code argos.testing.aws-endpoint=}{@link #endpoint()}.
@@ -169,7 +172,158 @@ public final class FakeAwsServer implements AutoCloseable {
       List<String> categories,
       String message) {}
 
+  /**
+   * An EC2 instance with its status checks.
+   *
+   * @param instanceId {@code i-...}
+   * @param state pending, running, stopping, stopped, shutting-down, terminated
+   * @param instanceType e.g. {@code m6i.large}
+   * @param availabilityZone e.g. {@code ap-northeast-2a}
+   * @param privateDnsName e.g. {@code ip-10-0-1-5.ap-northeast-2.compute.internal}
+   * @param tags its tags
+   * @param system the system status check: ok, impaired, insufficient-data, ...; null: none
+   * @param instance the instance status check
+   * @param ebs the attached EBS status check
+   * @param events scheduled events
+   */
+  public record Ec2Instance(
+      String instanceId,
+      String state,
+      String instanceType,
+      String availabilityZone,
+      @Nullable String privateDnsName,
+      Map<String, String> tags,
+      @Nullable String system,
+      @Nullable String instance,
+      @Nullable String ebs,
+      List<Ec2Event> events) {
+
+    /** A running instance with every check ok. */
+    public static Ec2Instance running(String id, String type, Map<String, String> tags) {
+      return new Ec2Instance(
+          id,
+          "running",
+          type,
+          REGION + "a",
+          "ip-10-0-" + Math.floorMod(id.hashCode(), 250) + "-5." + REGION + ".compute.internal",
+          tags,
+          "ok",
+          "ok",
+          "ok",
+          List.of());
+    }
+
+    /** This instance with other status checks. */
+    public Ec2Instance checks(
+        @Nullable String system, @Nullable String instance, @Nullable String ebs) {
+      return new Ec2Instance(
+          instanceId,
+          state,
+          instanceType,
+          availabilityZone,
+          privateDnsName,
+          tags,
+          system,
+          instance,
+          ebs,
+          events);
+    }
+
+    /** This instance in another state. */
+    public Ec2Instance state(String newState) {
+      return new Ec2Instance(
+          instanceId,
+          newState,
+          instanceType,
+          availabilityZone,
+          privateDnsName,
+          tags,
+          system,
+          instance,
+          ebs,
+          events);
+    }
+
+    /** This instance with scheduled events. */
+    public Ec2Instance events(List<Ec2Event> newEvents) {
+      return new Ec2Instance(
+          instanceId,
+          state,
+          instanceType,
+          availabilityZone,
+          privateDnsName,
+          tags,
+          system,
+          instance,
+          ebs,
+          newEvents);
+    }
+  }
+
+  /** A scheduled event of an EC2 instance. */
+  public record Ec2Event(String code, Instant notBefore, String description) {}
+
+  /**
+   * A provisioned (or Serverless) MSK cluster.
+   *
+   * @param arn its ARN
+   * @param name its name
+   * @param type PROVISIONED or SERVERLESS
+   * @param state ACTIVE, CREATING, ...
+   * @param kafkaVersion e.g. {@code 3.6.0}
+   * @param brokerType e.g. {@code kafka.m5.large}
+   * @param brokers its broker ids
+   * @param storageGib the EBS volume size per broker
+   */
+  public record MskCluster(
+      String arn,
+      String name,
+      String type,
+      String state,
+      String kafkaVersion,
+      String brokerType,
+      List<Integer> brokers,
+      int storageGib) {
+
+    /** A provisioned ACTIVE cluster of {@link #ACCOUNT} in {@link #REGION}. */
+    public static MskCluster provisioned(String name, int brokers) {
+      List<Integer> ids = new ArrayList<>();
+      for (int i = 1; i <= brokers; i++) {
+        ids.add(i);
+      }
+      return new MskCluster(
+          "arn:aws:kafka:"
+              + REGION
+              + ":"
+              + ACCOUNT
+              + ":cluster/"
+              + name
+              + "/"
+              + UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8))
+              + "-1",
+          name,
+          "PROVISIONED",
+          "ACTIVE",
+          "3.6.0",
+          "kafka.m5.large",
+          ids,
+          1000);
+    }
+
+    /** This cluster in another state. */
+    public MskCluster state(String newState) {
+      return new MskCluster(
+          arn, name, type, newState, kafkaVersion, brokerType, brokers, storageGib);
+    }
+  }
+
+  /** A metric {@code ListMetrics} lists. */
+  public record ListedMetric(String namespace, String name, Map<String, String> dimensions) {}
+
   private record Key(String secret, String account, String arn, @Nullable String sessionToken) {}
+
+  private static final Set<String> EC2_OPERATIONS =
+      Set.of("DescribeInstances", "DescribeInstanceStatus");
 
   private final HttpServer server;
   private final ExecutorService executor;
@@ -182,6 +336,10 @@ public final class FakeAwsServer implements AutoCloseable {
   private final Map<String, Map<String, Boolean>> clusters = new ConcurrentHashMap<>();
   private final List<Event> events = new CopyOnWriteArrayList<>();
   private final Map<String, Double> metricValues = new ConcurrentHashMap<>();
+  private final Map<String, Double> dimensionValues = new ConcurrentHashMap<>();
+  private final Map<String, Ec2Instance> ec2 = new ConcurrentHashMap<>();
+  private final Map<String, MskCluster> msk = new ConcurrentHashMap<>();
+  private final List<ListedMetric> listed = new CopyOnWriteArrayList<>();
   private final Set<String> denied = ConcurrentHashMap.newKeySet();
   private final Map<String, Deque<Fault>> faults = new ConcurrentHashMap<>();
   private final List<Request> requests = new CopyOnWriteArrayList<>();
@@ -299,6 +457,39 @@ public final class FakeAwsServer implements AutoCloseable {
     return this;
   }
 
+  /** Adds or replaces an EC2 instance. */
+  public FakeAwsServer ec2(Ec2Instance i) {
+    ec2.put(i.instanceId(), i);
+    return this;
+  }
+
+  /** Removes an EC2 instance (as if it was gone from the account). */
+  public FakeAwsServer removeEc2(String instanceId) {
+    ec2.remove(instanceId);
+    return this;
+  }
+
+  /** Adds or replaces an MSK cluster. */
+  public FakeAwsServer msk(MskCluster c) {
+    msk.put(c.arn(), c);
+    return this;
+  }
+
+  /** Adds a metric that {@code ListMetrics} lists. */
+  public FakeAwsServer listed(String namespace, String name, Map<String, String> dimensions) {
+    listed.add(new ListedMetric(namespace, name, Map.copyOf(dimensions)));
+    return this;
+  }
+
+  /**
+   * The constant value of a CloudWatch metric with exactly these dimensions (before the value of
+   * {@link #metric(String, double)} for the name).
+   */
+  public FakeAwsServer metric(String name, Map<String, String> dimensions, double value) {
+    dimensionValues.put(dimensionKey(name, dimensions), value);
+    return this;
+  }
+
   /**
    * The constant value of a CloudWatch metric ({@code AWS/RDS} name) for every dimension and
    * minute; metrics without a value have no data points.
@@ -383,9 +574,18 @@ public final class FakeAwsServer implements AutoCloseable {
       String path = ex.getRequestURI().getRawPath();
       String query = ex.getRequestURI().getRawQuery();
       boolean cbor = path.startsWith("/service/GraniteServiceVersion20100801/operation/");
-      Map<String, String> form = cbor ? Map.of() : form(body);
+      String rest = restOperation(ex.getRequestMethod(), path);
+      Map<String, String> form = cbor || rest != null ? Map.of() : form(body);
       String operation =
-          cbor ? path.substring(path.lastIndexOf('/') + 1) : form.getOrDefault("Action", "unknown");
+          cbor
+              ? path.substring(path.lastIndexOf('/') + 1)
+              : rest != null ? rest : form.getOrDefault("Action", "unknown");
+      Proto proto =
+          cbor
+              ? Proto.CBOR
+              : rest != null
+                  ? Proto.REST
+                  : EC2_OPERATIONS.contains(operation) ? Proto.EC2 : Proto.QUERY;
       String raw = rawText(ex, headers, body);
       SigV4.Authorization auth = SigV4.Authorization.parse(first(headers, "authorization"));
       Key key = auth == null ? null : keys.get(auth.accessKeyId());
@@ -396,45 +596,46 @@ public final class FakeAwsServer implements AutoCloseable {
                   auth, key.secret(), ex.getRequestMethod(), path, query, headers, body);
       Reply reply;
       if (auth == null) {
-        reply = error(cbor, 403, "MissingAuthenticationToken", "Request is missing authentication");
+        reply =
+            error(proto, 403, "MissingAuthenticationToken", "Request is missing authentication");
       } else if (key == null || disabledKeys.contains(auth.accessKeyId())) {
         reply =
             error(
-                cbor,
+                proto,
                 403,
-                cbor ? "UnrecognizedClientException" : "InvalidClientTokenId",
+                proto == Proto.CBOR ? "UnrecognizedClientException" : "InvalidClientTokenId",
                 "The security token included in the request is invalid");
       } else if (!valid) {
-        reply = error(cbor, 403, "SignatureDoesNotMatch", "The request signature does not match");
+        reply = error(proto, 403, "SignatureDoesNotMatch", "The request signature does not match");
       } else if (!region.equals(auth.region())) {
         reply =
             error(
-                cbor,
+                proto,
                 403,
                 "SignatureDoesNotMatch",
                 "Credential should be scoped to a valid region");
       } else if (key.sessionToken() != null
           && !key.sessionToken().equals(first(headers, "x-amz-security-token"))) {
-        reply = error(cbor, 403, "InvalidClientTokenId", "The security token is invalid");
+        reply = error(proto, 403, "InvalidClientTokenId", "The security token is invalid");
       } else if (expiredSessions.contains(auth.accessKeyId())) {
-        reply = error(cbor, Fault.EXPIRED_TOKEN);
+        reply = error(proto, Fault.EXPIRED_TOKEN);
       } else if (skewed(headers)) {
-        reply = error(cbor, 403, "RequestTimeTooSkewed", "Signature expired");
+        reply = error(proto, 403, "RequestTimeTooSkewed", "Signature expired");
       } else if (!expectedService(operation).equals(auth.service())) {
         reply =
             error(
-                cbor,
+                proto,
                 403,
                 "SignatureDoesNotMatch",
                 "Credential should be scoped to the right service");
       } else {
         Fault f = nextFault(operation);
         if (f != null) {
-          reply = error(cbor, f);
+          reply = error(proto, f);
         } else if (denied.contains(operation)) {
-          reply = error(cbor, Fault.ACCESS_DENIED);
+          reply = error(proto, Fault.ACCESS_DENIED);
         } else {
-          reply = dispatch(operation, cbor, body, form, key, auth);
+          reply = dispatch(operation, proto, path, body, form, key, auth);
         }
       }
       int metrics = 0;
@@ -480,10 +681,34 @@ public final class FakeAwsServer implements AutoCloseable {
 
   private static String expectedService(String operation) {
     return switch (operation) {
-      case "GetMetricData" -> "monitoring";
+      case "GetMetricData", "ListMetrics" -> "monitoring";
       case "GetCallerIdentity", "AssumeRole" -> "sts";
+      case "DescribeInstances", "DescribeInstanceStatus" -> "ec2";
+      case "ListClustersV2", "ListNodes" -> "kafka";
       default -> "rds";
     };
+  }
+
+  /** The wire protocol of a request (its error format). */
+  private enum Proto {
+    CBOR,
+    QUERY,
+    EC2,
+    REST
+  }
+
+  /** The MSK REST operation of a request, or null. */
+  private static @Nullable String restOperation(String method, String path) {
+    if (!"GET".equals(method)) {
+      return null;
+    }
+    if (path.equals("/api/v2/clusters") || path.equals("/api/v2/clusters/")) {
+      return "ListClustersV2";
+    }
+    if (path.startsWith("/v1/clusters/") && path.endsWith("/nodes")) {
+      return "ListNodes";
+    }
+    return null;
   }
 
   private boolean skewed(Map<String, List<String>> headers) {
@@ -504,19 +729,25 @@ public final class FakeAwsServer implements AutoCloseable {
 
   private Reply dispatch(
       String operation,
-      boolean cbor,
+      Proto proto,
+      String path,
       byte[] body,
       Map<String, String> form,
       Key key,
       SigV4.Authorization auth) {
     return switch (operation) {
       case "GetMetricData" -> getMetricData(body);
+      case "ListMetrics" -> listMetrics(body);
+      case "DescribeInstances" -> ec2Instances(form);
+      case "DescribeInstanceStatus" -> ec2Status(form);
+      case "ListClustersV2" -> mskClusters();
+      case "ListNodes" -> mskNodes(path);
       case "DescribeDBInstances" -> describeInstances(form);
       case "DescribeDBClusters" -> describeClusters(form);
       case "DescribeEvents" -> describeEvents(form);
       case "GetCallerIdentity" -> callerIdentity(key);
       case "AssumeRole" -> assumeRole(form, auth);
-      default -> error(cbor, 400, "InvalidAction", "Unknown action");
+      default -> error(proto, 400, "InvalidAction", "Unknown action");
     };
   }
 
@@ -550,7 +781,17 @@ public final class FakeAwsServer implements AutoCloseable {
       Map<String, Object> metric = (Map<String, Object>) stat.get("Metric");
       String name = (String) metric.get("MetricName");
       long period = ((Number) stat.get("Period")).longValue();
-      Double value = metricValues.get(name);
+      Map<String, String> dims = new LinkedHashMap<>();
+      if (metric.get("Dimensions") instanceof List<?> dl) {
+        for (Object d : dl) {
+          Map<String, Object> dm = (Map<String, Object>) d;
+          dims.put(String.valueOf(dm.get("Name")), String.valueOf(dm.get("Value")));
+        }
+      }
+      Double value = dimensionValues.get(dimensionKey(name, dims));
+      if (value == null) {
+        value = metricValues.get(name);
+      }
       List<Object> timestamps = new ArrayList<>();
       List<Object> values = new ArrayList<>();
       if (value != null) {
@@ -594,6 +835,289 @@ public final class FakeAwsServer implements AutoCloseable {
     Reply reply = new Reply(200, "application/cbor", Cbor.encode(out));
     reply.headers.put("smithy-protocol", "rpc-v2-cbor");
     return reply;
+  }
+
+  private static String dimensionKey(String name, Map<String, String> dimensions) {
+    return name + "|" + new java.util.TreeMap<>(dimensions);
+  }
+
+  @SuppressWarnings("unchecked")
+  private Reply listMetrics(byte[] body) {
+    Map<String, Object> in = (Map<String, Object>) Cbor.decode(body);
+    String namespace = (String) in.get("Namespace");
+    String name = (String) in.get("MetricName");
+    Map<String, String> filter = new LinkedHashMap<>();
+    if (in.get("Dimensions") instanceof List<?> dl) {
+      for (Object d : dl) {
+        Map<String, Object> dm = (Map<String, Object>) d;
+        filter.put(String.valueOf(dm.get("Name")), String.valueOf(dm.get("Value")));
+      }
+    }
+    List<Object> metrics = new ArrayList<>();
+    for (ListedMetric m : listed) {
+      if ((namespace != null && !namespace.equals(m.namespace()))
+          || (name != null && !name.equals(m.name()))) {
+        continue;
+      }
+      boolean match = true;
+      for (Map.Entry<String, String> f : filter.entrySet()) {
+        if (!f.getValue().equals(m.dimensions().get(f.getKey()))) {
+          match = false;
+        }
+      }
+      if (!match) {
+        continue;
+      }
+      List<Object> dims = new ArrayList<>();
+      new java.util.TreeMap<>(m.dimensions())
+          .forEach((k, v) -> dims.add(new LinkedHashMap<>(Map.of("Name", k, "Value", v))));
+      Map<String, Object> out = new LinkedHashMap<>();
+      out.put("Namespace", m.namespace());
+      out.put("MetricName", m.name());
+      out.put("Dimensions", dims);
+      metrics.add(out);
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("Metrics", metrics);
+    Reply reply = new Reply(200, "application/cbor", Cbor.encode(out));
+    reply.headers.put("smithy-protocol", "rpc-v2-cbor");
+    return reply;
+  }
+
+  // --- EC2 ---------------------------------------------------------------------------------------
+
+  private static final String EC2_NS = "http://ec2.amazonaws.com/doc/2016-11-15/";
+
+  /** The tag filters of an EC2 request: {@code Filter.N.Name=tag:k}, {@code Filter.N.Value.1}. */
+  private static Map<String, String> ec2TagFilters(Map<String, String> form) {
+    Map<String, String> out = new LinkedHashMap<>();
+    for (int n = 1; form.containsKey("Filter." + n + ".Name"); n++) {
+      String f = form.get("Filter." + n + ".Name");
+      if (f.startsWith("tag:")) {
+        out.put(f.substring(4), form.getOrDefault("Filter." + n + ".Value.1", ""));
+      }
+    }
+    return out;
+  }
+
+  private Reply ec2Instances(Map<String, String> form) {
+    Map<String, String> filters = ec2TagFilters(form);
+    StringBuilder items = new StringBuilder();
+    for (Ec2Instance i : sortedEc2()) {
+      boolean match = true;
+      for (Map.Entry<String, String> f : filters.entrySet()) {
+        if (!f.getValue().equals(i.tags().get(f.getKey()))) {
+          match = false;
+        }
+      }
+      if (!match) {
+        continue;
+      }
+      StringBuilder tags = new StringBuilder();
+      i.tags()
+          .forEach(
+              (k, v) ->
+                  tags.append("<item>")
+                      .append(tag("key", k))
+                      .append(tag("value", v))
+                      .append("</item>"));
+      items
+          .append("<item>")
+          .append(tag("reservationId", "r-" + i.instanceId().substring(2)))
+          .append(tag("ownerId", ACCOUNT))
+          .append("<instancesSet><item>")
+          .append(tag("instanceId", i.instanceId()))
+          .append("<instanceState>")
+          .append(tag("code", 16))
+          .append(tag("name", i.state()))
+          .append("</instanceState>")
+          .append(tag("privateDnsName", i.privateDnsName()))
+          .append(tag("instanceType", i.instanceType()))
+          .append(tag("launchTime", "2026-12-01T00:00:00.000Z"))
+          .append("<placement>")
+          .append(tag("availabilityZone", i.availabilityZone()))
+          .append("</placement>")
+          .append("<tagSet>")
+          .append(tags)
+          .append("</tagSet>")
+          .append("</item></instancesSet></item>");
+    }
+    return ec2Reply("DescribeInstances", "<reservationSet>" + items + "</reservationSet>");
+  }
+
+  private Reply ec2Status(Map<String, String> form) {
+    boolean all = "true".equals(form.get("IncludeAllInstances"));
+    StringBuilder items = new StringBuilder();
+    for (Ec2Instance i : sortedEc2()) {
+      if (!all && !"running".equals(i.state())) {
+        continue;
+      }
+      StringBuilder events = new StringBuilder();
+      for (Ec2Event e : i.events()) {
+        events
+            .append("<item>")
+            .append(tag("code", e.code()))
+            .append(tag("description", e.description()))
+            .append(tag("notBefore", ISO.format(e.notBefore())))
+            .append("</item>");
+      }
+      items
+          .append("<item>")
+          .append(tag("instanceId", i.instanceId()))
+          .append(tag("availabilityZone", i.availabilityZone()))
+          .append("<instanceState>")
+          .append(tag("code", 16))
+          .append(tag("name", i.state()))
+          .append("</instanceState>")
+          .append(status("systemStatus", i.system()))
+          .append(status("instanceStatus", i.instance()))
+          .append(status("attachedEbsStatus", i.ebs()))
+          .append("<eventsSet>")
+          .append(events)
+          .append("</eventsSet>")
+          .append("</item>");
+    }
+    return ec2Reply(
+        "DescribeInstanceStatus", "<instanceStatusSet>" + items + "</instanceStatusSet>");
+  }
+
+  private static String status(String element, @Nullable String value) {
+    return value == null ? "" : "<" + element + ">" + tag("status", value) + "</" + element + ">";
+  }
+
+  private List<Ec2Instance> sortedEc2() {
+    List<Ec2Instance> out = new ArrayList<>(ec2.values());
+    out.sort(java.util.Comparator.comparing(Ec2Instance::instanceId));
+    return out;
+  }
+
+  private static Reply ec2Reply(String action, String body) {
+    String xml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><"
+            + action
+            + "Response xmlns=\""
+            + EC2_NS
+            + "\">"
+            + tag("requestId", UUID.randomUUID())
+            + body
+            + "</"
+            + action
+            + "Response>";
+    return new Reply(200, "text/xml;charset=UTF-8", xml.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static Reply ec2Error(int status, String code, String message) {
+    String xml =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response><Errors><Error><Code>"
+            + code
+            + "</Code><Message>"
+            + escape(message)
+            + "</Message></Error></Errors><RequestID>"
+            + UUID.randomUUID()
+            + "</RequestID></Response>";
+    return new Reply(status, "text/xml;charset=UTF-8", xml.getBytes(StandardCharsets.UTF_8));
+  }
+
+  // --- MSK ---------------------------------------------------------------------------------------
+
+  private Reply mskClusters() {
+    List<MskCluster> all = new ArrayList<>(msk.values());
+    all.sort(java.util.Comparator.comparing(MskCluster::name));
+    StringBuilder sb = new StringBuilder("{\"clusterInfoList\":[");
+    boolean first = true;
+    for (MskCluster c : all) {
+      if (!first) {
+        sb.append(',');
+      }
+      first = false;
+      sb.append("{\"clusterArn\":")
+          .append(json(c.arn()))
+          .append(",\"clusterName\":")
+          .append(json(c.name()))
+          .append(",\"clusterType\":")
+          .append(json(c.type()))
+          .append(",\"state\":")
+          .append(json(c.state()));
+      if ("PROVISIONED".equals(c.type())) {
+        sb.append(",\"provisioned\":{\"brokerNodeGroupInfo\":{\"instanceType\":")
+            .append(json(c.brokerType()))
+            .append(
+                ",\"clientSubnets\":[\"subnet-1\"],\"storageInfo\":{\"ebsStorageInfo\":{\"volumeSize\":")
+            .append(c.storageGib())
+            .append("}}},\"currentBrokerSoftwareInfo\":{\"kafkaVersion\":")
+            .append(json(c.kafkaVersion()))
+            .append("},\"numberOfBrokerNodes\":")
+            .append(c.brokers().size())
+            .append('}');
+      } else {
+        sb.append(",\"serverless\":{\"vpcConfigs\":[]}");
+      }
+      sb.append('}');
+    }
+    sb.append("]}");
+    return jsonReply(sb.toString());
+  }
+
+  private Reply mskNodes(String path) {
+    String encoded = path.substring("/v1/clusters/".length(), path.length() - "/nodes".length());
+    String arn = URLDecoder.decode(encoded, StandardCharsets.UTF_8);
+    MskCluster c = msk.get(arn);
+    if (c == null) {
+      return restError(404, "NotFoundException", "The cluster does not exist");
+    }
+    StringBuilder sb = new StringBuilder("{\"nodeInfoList\":[");
+    boolean first = true;
+    for (int id : c.brokers()) {
+      if (!first) {
+        sb.append(',');
+      }
+      first = false;
+      sb.append("{\"brokerNodeInfo\":{\"brokerId\":")
+          .append(id)
+          .append(".0,\"endpoints\":[")
+          .append(json("b-" + id + "." + c.name() + ".kafka." + REGION + ".amazonaws.com"))
+          .append("]},\"instanceType\":")
+          .append(json(c.brokerType()))
+          .append(",\"nodeARN\":")
+          .append(json(c.arn().replace(":cluster/", ":broker/") + "/" + id))
+          .append(",\"nodeType\":\"BROKER\"}");
+    }
+    sb.append("]}");
+    return jsonReply(sb.toString());
+  }
+
+  private static Reply jsonReply(String body) {
+    return new Reply(200, "application/json", body.getBytes(StandardCharsets.UTF_8));
+  }
+
+  private static Reply restError(int status, String code, String message) {
+    Reply r =
+        new Reply(
+            status,
+            "application/json",
+            ("{\"message\":" + json(message) + "}").getBytes(StandardCharsets.UTF_8));
+    r.headers.put(
+        "x-amzn-ErrorType", code + ":http://internal.amazon.com/coral/com.amazonaws.kafka/");
+    return r;
+  }
+
+  private static String json(String s) {
+    StringBuilder sb = new StringBuilder("\"");
+    for (int i = 0; i < s.length(); i++) {
+      char ch = s.charAt(i);
+      switch (ch) {
+        case '"' -> sb.append("\\\"");
+        case '\\' -> sb.append("\\\\");
+        default -> {
+          if (ch < 0x20) {
+            sb.append(String.format(Locale.ROOT, "\\u%04x", (int) ch));
+          } else {
+            sb.append(ch);
+          }
+        }
+      }
+    }
+    return sb.append('"').toString();
   }
 
   // --- RDS ---------------------------------------------------------------------------------------
@@ -786,12 +1310,25 @@ public final class FakeAwsServer implements AutoCloseable {
     return new Reply(status, "text/xml", xml.getBytes(StandardCharsets.UTF_8));
   }
 
-  private static Reply error(boolean cbor, Fault f) {
-    return error(cbor, f.status, f.code, f.message);
+  private static Reply error(Proto proto, Fault f) {
+    if (proto == Proto.EC2 && f == Fault.ACCESS_DENIED) {
+      return ec2Error(
+          403, "UnauthorizedOperation", "You are not authorized to perform this operation.");
+    }
+    if (proto == Proto.REST && f == Fault.ACCESS_DENIED) {
+      return restError(403, "ForbiddenException", "User is not authorized to perform this action");
+    }
+    return error(proto, f.status, f.code, f.message);
   }
 
-  private static Reply error(boolean cbor, int status, String code, String message) {
-    if (!cbor) {
+  private static Reply error(Proto proto, int status, String code, String message) {
+    if (proto == Proto.EC2) {
+      return ec2Error(status, code, message);
+    }
+    if (proto == Proto.REST) {
+      return restError(status, code, message);
+    }
+    if (proto != Proto.CBOR) {
       return queryError(status, code, message);
     }
     Map<String, Object> body = new LinkedHashMap<>();

@@ -123,6 +123,13 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { pattern: '/network/facility', kind: 'screen', role: 'viewer' },
   { pattern: '/network/facility/rooms/:roomId', kind: 'screen', role: 'viewer' },
   { pattern: '/network/facility/racks/:rackId', kind: 'screen', role: 'viewer' },
+  // Hosts and Kafka (docs/27 §4, ADR-0011 C-335, C-336): the lists, one host, one cluster and one
+  // consumer group (well-formed entity ids that may not exist: the not-found states).
+  { pattern: '/hosts', kind: 'screen', role: 'viewer' },
+  { pattern: '/hosts/:entityId', kind: 'screen', role: 'viewer' },
+  { pattern: '/kafka', kind: 'screen', role: 'viewer' },
+  { pattern: '/kafka/:entityId', kind: 'screen', role: 'viewer' },
+  { pattern: '/kafka/:entityId/groups/:groupEntityId', kind: 'screen', role: 'viewer' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */
@@ -149,6 +156,7 @@ export function routePath(pattern: string, seed: SeedManifest): string {
     incidentId: '5e0a0000-0000-4000-8000-000000000000',
     // A well-formed entity id (unsigned 64-bit decimal) that does not exist: not found.
     entityId: '18446744073709551615',
+    groupEntityId: '18446744073709551614',
     // A well-formed query signature and session sample id (C-306) that do not exist.
     signature: '1',
     sampleId: '1',

@@ -2,6 +2,7 @@
 package io.argos.server.alert;
 
 import io.argos.server.alert.api.AlertTransitionListener;
+import io.argos.server.alert.api.AlertUnitEntities;
 import io.argos.server.alert.api.NotificationSink;
 import io.argos.server.alert.capture.FireCaptureSink;
 import io.argos.server.alert.channel.PersonalMail;
@@ -96,7 +97,8 @@ public class AlertConfiguration {
       ObjectProvider<MaintenanceService> maintenanceServices,
       ObjectProvider<AlertTransitionListener> transitionListeners,
       ObjectProvider<FireCaptureSink> captures,
-      ObjectProvider<MetricQueryService> metricQueries) {
+      ObjectProvider<MetricQueryService> metricQueries,
+      ObjectProvider<AlertUnitEntities> unitEntities) {
     AlertEngine engine =
         new AlertEngine(
             properties,
@@ -135,6 +137,8 @@ public class AlertConfiguration {
     // ADR-0011 C-295 (3): metric_query rules read the generic metric store (looked up at each
     // query: the store's beans may start after the engine).
     engine.metricQuerySource(metricQueries::getIfAvailable);
+    // ADR-0011 C-337: the entities and owning teams of metric_query units (the entity catalog).
+    engine.unitEntities(unitEntities::getIfAvailable);
     engine.captureSink(
         request -> {
           FireCaptureSink sink = captures.getIfAvailable();

@@ -2533,3 +2533,156 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-E2E-live-6 | (C-329 (3), 스택) 컨텍스트 밝음 + 선호 "시스템": `/live`는 `data-theme=dark`, `/overview`는 밝음 | E2E | C-329 |
 | T-E2E-live-7 | (C-332, 스택) 관리자 API로 `logs` 영역·`alerts` 화면 숨김(숨길 수 없는 `live`는 400) → 메뉴에서 빠짐, `/alerts`는 안내와 함께 열림, 네트워크 Beta 배지, 끝나면 원래 설정 | E2E | C-332, SEC-139 |
 | T-E2E-live-8 | (C-329 (1), 스택) `apps` 키의 앱 = 채움 요청 = 구독(순서 유지), `lines=total`이 다시 읽어도 유지 | E2E | C-329, F-U14 |
+
+### A.44 호스트 에이전트·OTLP 수신·nginx (ADR-0011 C-336, SEC-142·143, `docs/27` 2.2·2.3·3.3)
+
+설계는 `docs/27` 3.3(호스트 에이전트 = 업스트림 otelcol-contrib 0.166.0 + Argos 설정·`deploy/host-agent/install.sh`, 수집 포트 OTLP `MetricsService/Export`, 호스트 토큰, 서버 계산 `host_agent_up`·`nginx_up`). 통합 시험 `hostagent.HostAgentIntakeIT`(실제 PostgreSQL·ClickHouse·TLS 수집 포트, 시험 시계)와 `hostagent.HostAgentCollectorE2eIT`(다이제스트 고정 otelcol-contrib 컨테이너, 실시간 75초 판정, `@Tag("slow")`)는 `./gradlew :server:integrationTest --tests 'io.argos.server.hostagent.*'`, 셸 시험은 `bash deploy/compose/test/host-agent-install.test.sh`(Docker, `run-all.sh` 포함).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-671 | CPU: 상태별 누적 초의 차이로 `host_cpu_utilization`(100 − idle)·`host_cpu_state_percent`, 첫 보고는 점 없음(`HostMetricsConverterTest`) | 단위 | C-336 |
+| T-SV-672 | 부하·메모리·스왑: `host_load_5m_per_cpu` = load_5m / 논리 CPU, `host_memory_utilization` = (limit − available) / limit × 100, 스왑 비율, limit 없는 보고(`HostMetricsConverterTest`) | 단위 | C-336 |
+| T-SV-673 | 파일시스템(`mountpoint`·`fs_device`·`fstype` 라벨, 크기 = used + free + reserved, inode 비율)·디스크(`disk_device`, 바이트·횟수·busy %)·네트워크(`net_interface`, lo 제외, 오류·드롭 `direction`) 카운터 증가량, 리셋·순서 뒤바뀐 점·미래 시각·모르는 지표는 점 없음, `device`·`interface` 라벨 없음(`HostMetricsConverterTest`) | 단위 | C-336 |
+| T-SV-674 | 감시 프로세스: 이름별 개수·CPU %·RSS 합, 보고에 없는 감시 이름은 35초 뒤 0, 명령줄·인자·소유자·pid·실행 경로 센티널이 어떤 점·라벨에도 없음(`HostMetricsConverterTest`) | 단위 | C-336, SEC-143 |
+| T-SV-675 | nginx: 연결 게이지 4종, 요청·accepted·handled 증가량, `nginx_connections_dropped` = accepted 증가 − handled 증가, 형식이 틀린 `argos.nginx` 라벨 무시(`HostMetricsConverterTest`) | 단위 | C-336 |
+| T-SV-676a~d | (분할) 설정 생성기: 클래스패스 템플릿 = `deploy/host-agent/config.yaml.tmpl` / `deploy/host-agent/test/cases.tsv`의 사례마다 Java 렌더 = 골든 파일(= `install.sh --print-config`) / 템플릿 규칙(`#@IF`·`#@IFNOT`·`#@EACH`·변수 우선순위·모르는 이름 유지·끝 빈 줄) / 옵션 검증(서버·env·CA 경로·TLS 이름·프로세스 이름과 정규식, `$$`·`${` 금지, 프로세스 ≤ 50, nginx ≤ 8·루프백 http만·같은 host:port 중복 거부, 오류 문구에 값 없음)(`HostAgentConfigRendererTest`) | 단위 | C-336 |
+| T-SV-677a~e | (분할) 템플릿: `host_down`(avg < 1, critical, 1m·1m, 장애 선언) / 자원 템플릿 7종의 지표·임계값·group-by / `host_process_missing`(max < 1, host·process) / `nginx_down`·`nginx_dropped_connections` / V049 억제 규칙의 대상 목록 = HostTemplates 키(host_down 제외) + ec2 5종, `equal` host(`HostTemplatesTest`) | 단위 | C-336 |
+| T-SV-678a~c | (분할) 별칭 해석: EC2 통합이 먼저 만든 엔터티에 호스트 에이전트 보고가 `ec2:<id>`로 합쳐지고 이름(Name 태그) 유지, 호스트 이름이 그 엔터티로 풀림, Java 에이전트 Hello도 그 엔터티에 `runs_on` / 호스트 에이전트가 먼저면 EC2 별칭이 호스트 이름 엔터티로, Hello도 같음, env는 에이전트 `--env` / Java 에이전트가 먼저면 같은 엔터티를 다시 씀(`HostAliasTest`) | 단위 | C-336 |
+| T-SV-679a~b | (분할) 호스트 토큰 형식(`argos_h_` + 43자, 앱 토큰 형식 아님, 16자 표시 접두사, 그 밖 마스킹) / `authorization: Bearer` 파싱(`HostTokensTest`) | 단위 | C-336, SEC-142 |
+| T-SV-685a~c | (분할) 실서버 OTLP 수신: 엔터티·시리즈·CPU 값·호스트 목록 행(up·env·출처·os 태그) / 상세(CPU 수·메모리·파일시스템·프로세스), 모르는 id 404·잘못된 id 400 / `ec2:<host.id>` 별칭과 cloud 태그, 태그 필터(`HostAgentIntakeIT`) | 통합 | C-336 |
+| T-SV-687a~b | (분할) 호스트당 요청 속도(10초 창 50) 초과분은 부분 성공(`rejected_data_points`)으로 거부, 같은 토큰의 다른 호스트는 정상 / 토큰당 호스트 1,000 다음 호스트의 점은 부분 성공으로 거부(`HostAgentIntakeIT`) | 통합 | C-336, SEC-142 |
+| T-SV-688a~b | (분할) 관리 API: 토큰 발급(원문 1회·no-store·접두사)·목록·폐기, 호스트 에이전트 목록(버전·os·up·nginx), 설정 생성기(install 명령·토큰 없음·원격 nginx URL 400), OPERATOR 403 / 퇴역 → `host_agent_up` 더 쓰지 않음·상태 retired, 다시 보고하면 active(`HostAgentIntakeIT`) | 통합 | C-336 |
+| T-SV-689a | (분할) `host_agent_up` 1 → 보고 없이 60초 지나면 0(시험 시계 + 틱), `nginx_up` 점 있는 끝점 1·설정됐는데 점 없는 끝점 첫 수집 뒤 0(`HostAgentIntakeIT`) | 통합 | C-336 |
+| T-SV-690a | (분할) 다이제스트 고정 otelcol-contrib 0.166.0이 서버 생성 설정으로 TLS·호스트 토큰 보고 → 호스트 에이전트 목록 up·버전, `host_*` 시리즈·감시 프로세스, 컨테이너 정지 후 `host_agent_up` 0이 75초 안(실시간, `[c336-e2e]` 줄)(`HostAgentCollectorE2eIT`) | 통합 | C-336 |
+| T-SV-695 | `install.sh`: 골든 설정 = `--print-config`(Rocky 9 bash·gawk, Ubuntu dash·mawk, Alpine BusyBox), 옵션 오류 종료 2(원격·https nginx, `$$`·`${`, 줄바꿈 값, 51개 프로세스, 9개 nginx), 고정 SHA-256 아닌 패키지 거부, root 아님 거부, 앱 토큰 거부, 시험 대역(systemctl·rpm·otelcol-contrib)으로 설치: 토큰 0600 환경 파일·출력에 없음, 설정 0640, 유닛(MemoryMax·Restart·사용자·`--process` 때만 능력), 재실행 같은 설정, 검증 실패 설치 실패, tar.gz 경로, `--uninstall` 전부 제거(`deploy/compose/test/host-agent-install.test.sh`) | 셸 | C-336, SEC-142, SEC-143 |
+| T-SEC-142a~c | (분할) (SEC-142) 실서버 TLS 수집 포트: 토큰 없음·앱 토큰·모르는·형식 오류 호스트 토큰 `UNAUTHENTICATED`, 아무것도 저장 안 함 / 토큰 목록에 원문·해시 없음, 폐기 후 5초 안 거부, 감사 `HOST_TOKEN_ISSUED`·`HOST_TOKEN_REVOKED` / 20,001점·압축 해제 4 MiB 초과(gzip 폭탄) 요청 `RESOURCE_EXHAUSTED`, 그 뒤 다른 요청 정상(`HostAgentIntakeIT`) | 통합 | SEC-142 |
+| T-SEC-143a | (분할) (SEC-143) 명령줄·인자·소유자·실행 경로에 시드 센티널을 넣은 보고 뒤 PG 전 테이블·CH 문자열 열·서버 로그에 센티널 0(`HostAgentIntakeIT`) | 통합 | SEC-143 |
+
+### A.45 Kafka 통합: 자체 운영 Kafka와 MSK (ADR-0011 C-335, SEC-140·141, `docs/27` 2.2·2.3·3.2)
+
+설계는 `docs/27` 3.2(서버 내장 Admin API 수집, `kafka_clusters` PG V048, `KAFKA_PASSWORD`, 클러스터·브로커·컨슈머 그룹 엔터티, 템플릿 `kafka_*` 10종, 조회 `/api/v1/kafka/*`·관리 `/api/v1/admin/kafka-clusters`). 단위 시험은 가짜 Admin API(`KafkaFakes`) 위에서, 통합 시험 `integrations.embedded.kafka.KafkaCollectionIT`는 실제 PostgreSQL·ClickHouse와 실제 단일 노드 브로커(`apache/kafka:3.9.1` 다이제스트 고정, PLAINTEXT)를 쓰고 시험 시계로 실행기를 직접 돈다(약 2~3분). 생산·소비는 시험 코드만 한다(서버는 레코드 클라이언트가 없다). SASL_SSL SCRAM 브로커 종단은 1.0 밖(JAAS·설정은 단위 시험, 비밀번호 평문 0은 닫힌 포트 대상 종단).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-610 | 건강한 클러스터: `kafka_cluster_up` 1, 브로커 3/기대 3, 컨트롤러 있음, 브로커마다 `kafka_broker_up` 1, 오프라인·복제 부족 0, 상태 ok, 부른 Admin 호출은 조회뿐. 가짜 지표 저장소는 실제 저장소가 버릴 점(이름·라벨 키·단위 규칙)을 시험 실패로 만든다(`KafkaPollerTest`) | 단위 | C-335, SEC-140 |
+| T-SV-611 | 메타데이터에서 빠진 브로커는 24시간 기대 브로커로 남아 `kafka_broker_up` 0·브로커 2/기대 3, 24시간 뒤 잊음, 운영자 고정값 우선(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-612 | 컨트롤러 없음, 리더 없는 파티션(offline)·복제 부족·`min.insync.replicas` 미만을 클러스터·토픽별로 셈(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-613 | 토픽 유입: 첫 수집은 기준점(점 없음), 이후 끝 오프셋 증가 합이 `kafka_topic_messages_in` counter, 초당 유입은 스냅숏(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-614 | 그룹·토픽별 지연(합·파티션 최대)과 추정 시간 지연(2분 전 끝 오프셋에 도달 → 약 120초), 소비량 counter, 멤버 수(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-615 | 멤버가 있고 지연이 있는데 committed가 정체 창(300초) 동안 그대로면 `kafka_consumer_stalled` 1, 오프셋이 움직이면 0, 따라잡은 그룹은 정체 아님(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-616 | 멤버 없는(Empty) 그룹에 지연이 있으면 `kafka_consumer_inactive_with_lag` 1·멤버 0이고 정체로는 세지 않음(알림 하나), 지연이 없어지면 0(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-617 | 흐름 감시: 감시 토픽만 `kafka_topic_idle_seconds`, 첫 관측부터 셈, 허용 정지 초에 `kafka_topic_inflow_stopped` 1, 레코드가 들어오면 둘 다 0(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-618a | 그룹·설정 권한 없음은 warning(클러스터 지표는 씀), 클러스터를 기술할 수 없으면 실패, 포함·제외 정규식이 그룹·토픽을 고름(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-618b | 등록이 클러스터 정체성(`kafka-reg:<등록 uuid>`, MSK면 ARN)이고 이름 = 등록 이름, 알게 된 cluster.id는 별칭 `kafka:<id>`, 같은 주소에 다른 cluster.id가 답하면 엔터티는 그대로·브로커·오프셋·흐름 기억을 버리고 새 별칭, 다른 등록이 가진 별칭은 옮기지 않음(`KafkaPollerTest`) | 단위 | C-335 |
+| T-SV-619a~c | 추정 시간 지연: 두 끝 오프셋 사이 보간·따라잡음 0·표본 없음 null, 링보다 오래된 위치는 가장 오래된 표본의 나이를 하한으로, 링 60점·같은 끝 오프셋은 시각만 갱신·끝 오프셋이 줄면(토픽 재생성) 비움(`OffsetHistoryTest`) | 단위 | C-335 |
+| T-SV-620a~c | 등록 검증: bootstrap `host:port`·중복 제거·IPv6 괄호·10개 상한, SASL 규칙(AWS_MSK_IAM은 SASL_SSL만·사용자·비밀번호 없음, SCRAM은 사용자 필요, 역할 ARN은 AWS_MSK_IAM만), TLS 전용 설정·MSK ARN·주기·정체 창·기대 브로커·정규식·흐름 감시 토픽(`KafkaRulesTest`) | 단위 | C-335 |
+| T-SV-621a~d | 실행기: 닿지 않는 MSK 클러스터는 ARN 엔터티에 `kafka_cluster_up` 0·`argos_integration_status{item=kafka}` 2·클라이언트 닫음·주기 전 재시도 없음, 등록 때(`refresh(id)`) 자체 운영 클러스터의 엔터티 `kafka-reg:<등록 uuid>`를 만들고 저장, 한 번도 닿지 않아도 실패한 주기마다 그 엔터티에 `kafka_cluster_up` 0 → 닿으면 같은 엔터티에 1·별칭 `kafka:<cluster.id>`·스냅숏·학습 저장, 비밀번호를 열 수 없으면 연결 전에 멈춤·PLAINTEXT 연결에 비밀번호 없음, 꺼진 클러스터는 수집 안 함·지운 클러스터는 다음 재읽기에서 빠지고 지운 등록은 더 0을 쓰지 않음(`KafkaRunnerTest`) | 단위 | C-335 |
+| T-SV-622a~d | 클라이언트 설정: PLAINTEXT 키, SCRAM JAAS가 따옴표·역슬래시·세미콜론을 Kafka 파서로 되읽어 같은 값, PEM 신뢰 저장소·호스트 이름 검증 끔, AWS_MSK_IAM 모듈·콜백(기본 체인, 역할 ARN·세션 이름·STS 리전), 오류 → 사유(TLS·인증·AWS 자격 증명·권한·첫 호출 시간 초과 = 닿지 않음·이후 시간 초과), 상세는 클래스 이름만(`ClientKafkaAdminFactoryTest`) | 단위 | C-335, SEC-141 |
+| T-SV-623a~c | 템플릿: 클러스터(닿지 않음·컨트롤러 없음·오프라인·min ISR 미만은 critical + 장애 선언, 복제 부족은 warning), 컨슈머(지연 300/900·정체·멤버 없이 지연·유입 멈춤 = `kafka_topic_inflow_stopped` max ≥ 1, 1m·0), V048 억제 규칙의 대상 = 나머지 Kafka 템플릿 + `msk_cluster_not_active` 밖 MSK 템플릿, `kafka_cluster` 같음(`KafkaTemplatesTest`) | 단위 | C-335 |
+| T-SV-624a~b | 연결 시험: 단계 connect·topics·offsets·groups·configs가 ok와 사실(cluster id·브로커·토픽·그룹 수), 닿지 않으면 connect 실패·힌트·나머지 건너뜀, 그룹 권한 없음은 warning(`KafkaTesterTest`) | 단위 | C-335 |
+| T-SV-625a~b | (`KafkaCollectionIT`) 관리 API: 검증 400(필드), VIEWER 403, PLAINTEXT 클러스터 생성 201·감사 `KAFKA_CLUSTER_CREATED`·이름 중복 409, 저장 전 시험과 저장된 시험이 실제 브로커에 닿고 감사 `KAFKA_CLUSTER_TESTED` | 통합 | C-335 |
+| T-SV-626 | (`KafkaCollectionIT`) 실제 브로커: billing은 멤버를 둔 채 commit을 멈춰 60초 창 뒤 정체, audit는 일부만 commit하고 떠나 멤버 없이 지연, 감시 토픽 orders는 60초 유입 없음 → 목록·상세·그룹 조회 API와 metric_point(`kafka_consumer_stalled`·`kafka_consumer_inactive_with_lag`·`kafka_topic_idle_seconds`·`kafka_topic_inflow_stopped`·`kafka_cluster_up` 1)가 같은 사실, 클러스터 엔터티 = `kafka-reg:<등록 uuid>`이고 별칭 `kafka:<cluster.id>`가 그것으로 풀림, 다른 클러스터의 그룹·모르는 id 404, 형식 오류 400 | 통합 | C-335, SEC-140 |
+| T-SV-627 | (`KafkaCollectionIT`) `kafka_consumer_no_members` 템플릿 규칙이 실제 메트릭 저장소 위에서 audit 그룹에 FIRING(critical) | 통합 | C-335, C-292 |
+| T-SV-628 | (`KafkaCollectionIT`) 브로커 컨테이너 정지 → 다음 수집이 `kafka_cluster_up` 0, 상태 critical `kafka_unreachable`(또는 `kafka_timeout`)·힌트, 목록 state down, `kafka_cluster_unreachable` 템플릿 규칙 FIRING | 통합 | C-335, C-337 |
+| T-SV-629 | (`KafkaCollectionIT`) SCRAM 비밀번호 쓰기 전용: 응답은 `password_set`만, `password_enc`는 봉투, 시험·수집 실패에도 응답·감사 행·서버 로그에 센티널 0, bootstrap 변경은 비밀번호 다시 요구(400), 이름만 바꾸면 유지하고 감사 `KAFKA_CLUSTER_UPDATED`는 바뀐 필드와 `password_changed` false만, 삭제 204·감사 `KAFKA_CLUSTER_DELETED` | 통합 | C-335, SEC-141 |
+| T-SV-630a~b | (`KafkaClientRulesTest`, ArchUnit) `org.apache.kafka`·`software.amazon.msk`는 `integrations.embedded.kafka.client`에만, Consumer·Producer·Streams 참조 없음, Admin 호출은 조회 목록만; 위반 픽스처(밖에서 Admin, `alterConsumerGroupOffsets`·`deleteRecords`, `KafkaConsumer.poll`)가 실제로 잡힘 | 아키텍처 | SEC-140 |
+| T-SV-631 | (`KafkaCollectionIT`) AWS 통합만 찾은 MSK 클러스터(Admin API 등록 없음): 목록에 출처 cloudwatch·상태·컨트롤러·파티션·토픽·지연이 `aws_msk_*` 지표에서, 상세에 브로커 CPU·그룹 지연, 그룹 조회에 토픽별 지연, VIEWER도 봄 | 통합 | C-335, C-334 |
+| T-SV-632 | (`KafkaCollectionIT`) 팀 가시성: 닫힌 포트의 등록(팀 A 배정)은 수집 전에도 생성 응답에 엔터티 `kafka-reg:<등록 uuid>`가 있음, 팀 B만 속한 listed 사용자는 목록에 행 없음·상세 404(이름 노출 없음), 팀 A 구성원은 목록·상세 200 | 통합 | C-335, C-333 |
+| T-SV-633 | (`KafkaCollectionIT`) 한 번도 응답하지 않는 클러스터(닫힌 포트): 첫 수집이 등록 엔터티에 `kafka_cluster_up` 0(1은 없음), 상태 critical, `kafka_cluster_unreachable` 템플릿 규칙이 `kafka_cluster=closed-kafka`로 FIRING(critical), 등록을 지운 뒤 수집해도 그 엔터티에 점이 더 생기지 않음 | 통합 | C-335, C-337 |
+
+### A.46 앱 없는 알림의 장애 연결과 AWS 계정 연결(EC2·MSK) (ADR-0011 C-337·C-334, SEC-141·144, `docs/27` 2.1~2.3·3.1·3.4)
+
+설계는 `docs/27` 3.4(앱 없는 FIRING도 장애 규칙: 엔진이 보낸 채널·팀과 영향 엔터티를 `AlertTransition`에 실어 `incident_teams`·`incident_entities`(PG V046)에 남김, 팀 구성원에게만 보임)와 3.1(`aws_accounts` PG V047, `AWS_ACCOUNT_SECRET_KEY`, 계정×리전 실행기, EC2·MSK 엔터티와 `aws_ec2_*`·`aws_msk_*` 지표, 월 CloudWatch 비용 추정·상한, 템플릿 `ec2_*`·`msk_*` 14종, 조회 `/api/v1/aws/*`). AWS 시험은 SigV4를 검증하는 프로세스 안 가짜 엔드포인트(`FakeAwsServer`, EC2 Query XML·MSK REST JSON·CloudWatch CBOR·STS)만 부른다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-600 | 앱 없는 선언 규칙의 critical FIRING이 장애 1건 선언(auto·SEV2·`<규칙>: <그룹>`·앱 없음), 실제로 보낸 채널·팀, 감사(system)·알림(`ApplessIncidentServiceTest`). 실서버: 첫 호스트의 상태 검사 FIRING → 팀 채널·팀·호스트 영향 엔터티(`ApplessIncidentIT`) | 단위·통합 | C-337 |
+| T-SV-601 | 같은 규칙의 다른 그룹 FIRING은 열린 장애에 붙고 팀·엔터티를 더함, 두 번째 장애 없음(`ApplessIncidentServiceTest`, `ApplessIncidentIT`) | 단위·통합 | C-337 |
+| T-SV-602 | Argos 자기 규칙(`argos_*`), 열린 장애 없는 warn, 유지보수로 보류된 FIRING, 그 밖 상태는 선언 안 함, 열린 장애가 있는 격상은 다시 붙이지 않음(`ApplessIncidentServiceTest`, `ApplessIncidentIT`) | 단위·통합 | C-337 |
+| T-SV-603 | (SEC-144) 앱 없는 장애: 팀 구성원은 목록·`team=mine`·상세·타임라인·알림을 봄, 팀 밖 listed 사용자는 404·목록에 없음, 모든 앱 사용자·관리자는 봄(`ApplessIncidentServiceTest`, `ApplessIncidentIT`) | 단위·통합 | C-337, SEC-144 |
+| T-SV-604 | 앱 없는 장애 알림은 고른 채널, 그다음 장애 팀의 채널과 구성원(앱 확인 없음), 팀 최소 심각도·해결 알림 설정을 따르고 다른 팀은 받지 않음(`IncidentNotifierTeamsTest`, `ApplessIncidentIT`) | 단위·통합 | C-337 |
+| T-SV-605 | 앱의 critical FIRING은 여전히 그 앱의 장애를 팀 없이 선언(`ApplessIncidentIT`) | 통합 | C-337 |
+| T-SV-606 | 장애 상세가 팀과 영향 호스트를 줌(보이는 엔터티만)(`ApplessIncidentIT`) | 통합 | C-337, SEC-144 |
+| T-SV-607 | 앱 없는 `metric_query` 단위: 그룹이 가리키는 엔터티를 맡은 팀이 소유 팀처럼 FIRING을 받고(그 팀 채널), 전이에 보낸 채널·팀·그룹·엔터티 id·자기 규칙 표지가 실림(`MetricQueryEngineTest`) | 단위 | C-337 |
+| T-SV-608 | 억제로 보류된 FIRING은 억제한 FIRING이 붙은 열린 장애에 합류하고 선언하지 않음(`ApplessIncidentServiceTest`) | 단위 | C-337 |
+| T-SV-609 | 제목 `<규칙 이름>: k=v, k=v`, 그룹 없으면 규칙 이름만, 128자 이하·제어 문자 없음(`ApplessIncidentServiceTest`) | 단위 | C-337 |
+| T-SV-640 | 계정 검증: 리전 1~10·중복·한 파티션, 서비스 ec2·msk, 태그 필터 ≤ 10·`aws:` 키 거부, 주기 60~3600, 상한 1~10000(기본 50), 키 id·비밀 키·역할 ARN 파티션, 거부된 호출의 힌트가 IAM 동작을 이름(`AwsAccountRulesTest`) | 단위 | C-334, SEC-141 |
+| T-SV-641 | 월 추정 = 폴당 메트릭(EC2 7·t 계열 +1, MSK 클러스터 4·브로커 12·지연 쌍 3) × 30일 폴 수 × USD 0.01/1,000, 센트 반올림(`AwsAccountRulesTest`) | 단위 | C-334 |
+| T-SV-642 | EC2 발견: 태그 필터의 인스턴스만, 호스트 엔터티 이름 = Name 태그, 정체성 = 사설 DNS(소문자·끝 점 없음), 별칭 `ec2:<id>`, 클라우드 태그·매핑 env, 별칭으로 이미 있는 호스트(자바 에이전트)는 그 정체성 유지, 팀 태그는 처음 볼 때만 배정(`AwsAccountRunnerTest`) | 단위 | C-334 |
+| T-SV-643 | 상태 검사: impaired 1·ok 0·initializing 값 없음, 요약 `aws_ec2_status_check_failed`는 하나라도 impaired면 1, 완료·취소된 예정 이벤트는 세지 않음(`AwsAccountRunnerTest`) | 단위 | C-334 |
+| T-SV-644 | 종료된 인스턴스는 처음 본 뒤 24시간 `aws_ec2_running` 0, 그 뒤 `ec2_state=archived`로 보관하고 더 쓰지 않음, 중지는 0(`AwsAccountRunnerTest`, 시험 시계). 실서버: 종료 인스턴스가 목록에 terminated(`AwsAccountsApiIT`) | 단위·통합 | C-334 |
+| T-SV-645 | MSK: 클러스터 정체성 = ARN·이름 = 클러스터 이름, 브로커 `<arn>/<id>`(이름 = id) member_of 클러스터, `aws_msk_cluster_active` ACTIVE 1·그 밖 0, Serverless는 세기만(`AwsAccountRunnerTest`) | 단위 | C-334 |
+| T-SV-646 | 컨슈머 지연: ListMetrics로 그룹×토픽 발견, 그룹 `<arn>/<group>` member_of 클러스터, 지연 지표 3종(`topic` 라벨, 시간 지연 s)(`AwsAccountRunnerTest`) | 단위 | C-334 |
+| T-SV-647 | CloudWatch: `docs/27` 2.2 이름·단위, Sum ÷ 주기, CPU 크레딧은 t 계열만, 흐름 감시 클러스터 유입 = 브로커 합, 같은 시각 점은 한 번만(`AwsAccountRunnerTest`) | 단위 | C-334 |
+| T-SV-648 | 거부된 호출: 항목마다 사유·IAM 동작, 다른 서비스는 계속, 자격 증명 실패는 모든 항목이 `sts:GetCallerIdentity`, 다음 폴에서 회복(`AwsAccountRunnerTest`). 실서버 연결 시험: 거부된 `DescribeInstanceStatus`는 ec2만 critical·`aws_access_denied`·동작 이름(`AwsAccountsApiIT`) | 단위·통합 | C-334 |
+| T-SV-649 | 비용 상한: 실행 중 추정이 상한을 넘으면 CloudWatch 요청을 상한이 사는 수로 줄이고(30대 × 7 → 11개, 늘어나도 11개), 비용 상태 `cost_limited`(추정·상한·제외 수)·`aws_cost_limit` 경고, 상태 검사는 계속, 상한을 올리면 해제(`AwsAccountRunnerTest`). 저장: 찾은 인벤토리의 추정 > 상한이면 422 `cost_limit`, 바뀐 것 없음(`AwsAccountsApiIT`) | 단위·통합 | C-334 |
+| T-SV-649b | 실행 중 상한(실서버): 가짜 엔드포인트에서 발견이 상한을 넘게 늘어도(46 → 67 → 137개) `GetMetricData` 요청마다 57개·요청 메트릭 계수는 57의 배수, 계정 API `cost`가 `cost_limited`(추정·요청분·상한·제외 수·제외 대상 3), `cloudwatch` 항목 `aws_cost_limit`, ec2·msk는 ok, `argos_aws_cost_limited{account}` 1, WARN에 계정 id(비밀값 없음), 비용을 올리지 않는 저장 수락, 상한 상향 뒤 `ok`·게이지 0, 삭제 뒤 게이지 없음(`AwsAccountsApiIT`) | 통합 | C-334 |
+| T-SV-657 | 줄이는 순서: 장애 선언 템플릿 계열(활성 컨트롤러·오프라인 파티션·min ISR 미달·감시 클러스터 유입) → 다른 템플릿 계열(키 순) → 나머지, 감시 클러스터 유입 합계는 모든 브로커를 요청할 때만(`AwsAccountRunnerTest`). 상한이 사는 최대 지표 수: 그 수의 월 비용 ≤ 상한 < 하나 더(`AwsAccountRulesTest`) | 단위 | C-334 |
+| T-SV-658 | 발견 전 과금 없음: 목록 호출이 실패한 연결은 CloudWatch를 부르지 않고(`pending`), 실행기 인벤토리는 같은 리전·서비스·필터일 때만 저장 추정에 쓴다(`AwsAccountRunnerTest`). 새 연결 저장: 시험과 같은 발견을 요청 안에서 돌려 상한 초과면 422 `cost_limit`·저장 없음, 발견 실패면 저장·`pending`·`GetMetricData` 0(`AwsAccountsApiIT`) | 단위·통합 | C-334 |
+| T-SV-650 | (SEC-141) 비밀 키는 쓰기 전용: 응답은 `secret_set`·`****` 키 id, `secret_enc`는 `v1:` 봉투, 응답·감사 행·서버 로그·가짜 엔드포인트가 받은 요청에 비밀·키 id 0, 비밀 없이 저장하면 저장값 유지(`AwsAccountsApiIT`) | 통합 | C-334, SEC-141 |
+| T-SV-651a~c | 실제 SDK 클라이언트 대 가짜 엔드포인트: EC2 태그 필터·`IncludeAllInstances`·검사·이벤트 / MSK `ListClustersV2`·ARN 경로 `ListNodes`·ListMetrics 차원·GetMetricData 차원별 값, 서비스별 SigV4 / 거부 3종 `aws_access_denied`·모르는 키 `aws_auth_failed`, 비밀 없음(`SdkAwsAccountGatewayIT`) | 통합 | C-334, SEC-141 |
+| T-SV-652 | (ArchUnit, SEC-141 AWS 갈래) `SdkAwsAccountGateway`의 SDK 호출이 읽기 전용 허용 목록뿐, 쓰기 호출(`terminateInstances`·`deleteCluster`·`putMetricData`) 위반 픽스처를 잡음(`AwsSdkRulesTest`) | 정적 | C-334, SEC-141 |
+| T-SV-653a~d | 관리 API: 검증 400(필드·코드)·VIEWER 403 / 연결 시험(계정·단계·발견 수·추정, 틀린 비밀 sts `aws_auth_failed`, 감사) / 생성 201·이름 중복 409·목록·상세 / 삭제 204·행 삭제·실행기 중지·감사(`AwsAccountsApiIT`) | 통합 | C-334 |
+| T-SV-654a~b | 실서버 수집: prod 인스턴스만, 호스트 엔터티·별칭·클라우드 태그, impaired 1·CPU 42, MSK 클러스터·브로커·그룹 member_of·주제별 시간 지연 420, 항목 ok, 요청 계수 / 가시성: 팀 태그로 배정된 web-1만 팀 구성원에게, 팀 없는 사용자는 목록 0·상세·MSK 404(`AwsAccountsApiIT`) | 통합 | C-334, C-289 |
+| T-SV-655 | 자기 지표 `argos_aws_cloudwatch_metrics_requested_total` = 요청한 메트릭 수(`AwsAccountRunnerTest`, `AwsAccountsApiIT`) | 단위·통합 | C-334 |
+| T-SV-656a~b | 템플릿 `ec2_*`·`msk_*` 14종: 수동·서버 범위·`docs/27` 2.2 시리즈·`infra` 라벨, 장애 선언 6종(★)만, 유입 정지는 `flow_watch` 클러스터만 / V047 억제(`msk_cluster_not_active` → 같은 `kafka_cluster`의 다른 MSK·Kafka 템플릿)(`AwsInfraTemplatesTest`) | 단위 | C-334 |
+| T-SV-659 | 장애 흐름 종단: `ec2_status_check_failed` 템플릿 규칙이 impaired 인스턴스에 FIRING → EC2 팀 태그로 배정된 팀과 호스트가 붙은 앱 없는 장애(`AwsAccountsApiIT`) | 통합 | C-334, C-337 |
+
+### A.47 호스트·Kafka·AWS 계정 화면과 장애 영향 엔터티, 화면 몫 (ADR-0011 C-333~C-337, SEC-141·142·144 UI 몫, `docs/27` 4장)
+
+설계는 `docs/27` 4장(인프라 영역의 호스트 목록·상세, Kafka 클러스터 목록·상세·컨슈머 그룹, 관리 > 통합의 AWS 계정·Kafka 클러스터·호스트 에이전트 탭, 장애의 영향 엔터티, 템플릿 묶음)과 15 §3.3(영역 메뉴). 서버 몫은 A.44~A.46. 단위는 Vitest(`ui/src/features/hosts`, `ui/src/features/kafka`, `ui/src/features/admin/integrations/InfraIntegrationTabs.test.tsx`, `ui/src/features/incidents/AffectedEntities.test.tsx`, `ui/src/features/alerts/rules/TemplateDrawer.test.tsx`, 픽스처 `ui/src/features/infra/testing/fixtures.ts`), E2E는 `e2e/specs/infra.spec.ts`(스택, 외부망 없음: Kafka는 서버 자신의 닫힌 포트, AWS는 스택 서버의 `argos.testing.aws-endpoint` = 닫힌 루프백 포트). 바뀐 기대(설계 변경 C-333·C-336): `areas.test.tsx` T-UI-150의 인프라 영역 화면 목록과 조회자 메뉴에 `hosts`·`kafka`, `shell.test.tsx` 아이콘 목록, `routes.ts`·XSS 순회 계획(`/admin/integrations` 탭 4개, 새 라우트 5개), `roles.spec.ts` 조회자 메뉴 표, `required/networkAreaChecks.ts` 메뉴 맞춤 목록(`INFRA_AREA_MENU`), 장애 픽스처에 `teams`·`affected_entities`.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-600 | (C-336) 호스트 목록: 상태·출처(에이전트·EC2)·CPU·메모리·디스크·열린 알림, 문제 먼저(상태 순위 내림차순)(`HostsPage.test.tsx`) | 단위 | C-336, C-334 |
+| T-UI-601 | (C-336) 검색·출처·태그·환경 필터가 서버 질의와 URL로, 정렬도 URL(`HostsPage.test.tsx`) | 단위 | C-336, F-U14 |
+| T-UI-602 | (C-336) URL의 팀이 그 팀 호스트만 남김(`HostsPage.test.tsx`) | 단위 | C-336, C-289 |
+| T-UI-603 | (C-336) 호스트 없음: 관리자는 호스트 에이전트 탭 설치 링크, 조회자는 설명만·설치 행동 없음(`HostsPage.test.tsx`) | 단위 | C-336 |
+| T-UI-604 | (C-336) 필터 결과 없음은 설치 전 빈 상태와 다른 문구(`HostsPage.test.tsx`) | 단위 | C-336 |
+| T-UI-605 | (SEC-60) 수집된 호스트 이름·태그·환경의 XSS 페이로드가 텍스트, 주입 요소 0(`HostsPage.test.tsx`) | 단위 | C-336, SEC-60 |
+| T-UI-606 | (C-336) 호스트 상세: 머리·사실, 파일시스템(가득 찬 것 먼저), 실행 안 되는 감시 프로세스, nginx, Java 인스턴스 링크(`HostsPage.test.tsx`) | 단위 | C-336 |
+| T-UI-607 | (C-336) 차트가 이 호스트의 호스트 에이전트 시리즈를 질의(`name`·`host` 필터)(`HostsPage.test.tsx`) | 단위 | C-336 |
+| T-UI-608 | (C-334) EC2 호스트: 인스턴스 사실, impaired 상태 검사, 예정 이벤트(`HostsPage.test.tsx`) | 단위 | C-334 |
+| T-UI-609 | (C-336, SEC-60) 모르는 호스트는 찾을 수 없음, 상세의 수집 이름이 텍스트(`HostsPage.test.tsx`) | 단위 | C-336, SEC-60 |
+| T-UI-610 | (C-335) Kafka 클러스터 목록: 닿지 않는 클러스터가 사유와 함께 먼저, 그다음 문제, 열린 알림 수(`KafkaPages.test.tsx`) | 단위 | C-335 |
+| T-UI-611 | (C-335) 상태 필터·검색이 URL에 남음(`KafkaPages.test.tsx`) | 단위 | C-335, F-U14 |
+| T-UI-612 | (C-335) 클러스터 없음: 관리자는 등록·AWS 링크, 조회자는 설명만·등록 행동 없음(`KafkaPages.test.tsx`) | 단위 | C-335 |
+| T-UI-613 | (SEC-60) 수집된 클러스터 이름·환경이 텍스트(`KafkaPages.test.tsx`) | 단위 | C-335, SEC-60 |
+| T-UI-614 | (C-335) 클러스터 상세: 닿지 않는 사유, 사실, 열린 알림(`KafkaPages.test.tsx`) | 단위 | C-335 |
+| T-UI-615 | (C-335) 브로커(다운 1대, 호스트로 링크), 유입이 멈춘 토픽, 그룹 → 그룹 화면(`KafkaPages.test.tsx`) | 단위 | C-335 |
+| T-UI-616 | (C-334) MSK 클러스터: MSK 사실과 CloudWatch 시리즈 질의(`KafkaPages.test.tsx`) | 단위 | C-334, C-335 |
+| T-UI-617 | (C-335, SEC-60) 모르는 클러스터는 찾을 수 없음, 브로커·토픽·그룹 이름이 텍스트(`KafkaPages.test.tsx`) | 단위 | C-335, SEC-60 |
+| T-UI-618 | (C-335) 컨슈머 그룹: 토픽별 지연(멈춘 토픽 먼저), 사실, 지연 차트(`KafkaPages.test.tsx`) | 단위 | C-335 |
+| T-UI-619 | (C-335, SEC-60) 형식이 틀린·모르는 그룹은 찾을 수 없음, 이름이 텍스트(`KafkaPages.test.tsx`) | 단위 | C-335, SEC-60 |
+| T-UI-620 | (C-333) 관리 > 통합 탭: 종류가 URL `tab`에 남고 고른 패널만 그림(`InfraIntegrationTabs.test.tsx`) | 단위 | C-333, F-U14 |
+| T-UI-621 | (C-334) AWS 계정 목록: 상태·발견 수·상한 안 비용, 리전 상태가 IAM 동작을 이름(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334 |
+| T-UI-622 | (C-334) 실행 중 상한: `cost_limited`는 원한 것과 뺀 것을, `pending`은 아직 측정 안 됨을 말함(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334 |
+| T-UI-623 | (C-334) 양식 검사는 요청 전, 가짜 키 연결 시험은 번역된 사유와 상세(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334 |
+| T-UI-624 | (C-334) 추정이 CloudWatch 주기를 따라 상한과 비교, 422 `cost_limit`은 얼마나 넘는지(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334 |
+| T-UI-625 | (SEC-141) 수정은 저장된 비밀 유지: 보이지 않고, 비워 두면 보내지 않으며, 저장된 연결은 그대로 시험(`/{id}/test`)(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334, SEC-141 |
+| T-UI-626 | (C-334) 삭제는 계정을 이름하고 먼저 묻는다(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334 |
+| T-UI-627 | (C-334) 빈 목록이 AWS 연결을 설명하고 추가를 제안(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334 |
+| T-UI-628 | (SEC-60) AWS 탭의 수집 이름·태그·시험 상세가 텍스트(`InfraIntegrationTabs.test.tsx`) | 단위 | C-334, SEC-60 |
+| T-UI-629 | (C-335) Kafka 클러스터 탭 목록: 상태, 닿지 않는 클러스터는 사유(`InfraIntegrationTabs.test.tsx`) | 단위 | C-335 |
+| T-UI-630 | (C-335) 양식이 bootstrap 서버·SASL 사용자·IAM은 SASL_SSL에서만을 요청 전에 검사(`InfraIntegrationTabs.test.tsx`) | 단위 | C-335 |
+| T-UI-631 | (C-335) 연결 시험이 실패한 단계와 번역된 사유를 이름(`InfraIntegrationTabs.test.tsx`) | 단위 | C-335 |
+| T-UI-632 | (C-335, SEC-141) 감시 토픽·팀이 요청에, 저장된 비밀번호는 다시 보내지 않음(`InfraIntegrationTabs.test.tsx`) | 단위 | C-335, SEC-141 |
+| T-UI-633 | (SEC-60) Kafka 탭의 이름·서버·시험 상세가 텍스트(`InfraIntegrationTabs.test.tsx`) | 단위 | C-335, SEC-60 |
+| T-UI-634 | (SEC-142) 호스트 토큰은 발급 때 한 번만, 닫은 뒤 DOM·스토리지·URL에 없음(`InfraIntegrationTabs.test.tsx`) | 단위 | C-336, SEC-142 |
+| T-UI-635 | (C-336) 토큰 폐기는 먼저 묻고 서버 호출(`InfraIntegrationTabs.test.tsx`) | 단위 | C-336, SEC-142 |
+| T-UI-636 | (C-336) 에이전트로 보고하는 호스트 목록(다운 먼저), 확인 뒤 퇴역(`InfraIntegrationTabs.test.tsx`) | 단위 | C-336 |
+| T-UI-637 | (C-336) 퇴역한 호스트를 다시 활성(`InfraIntegrationTabs.test.tsx`) | 단위 | C-336 |
+| T-UI-638 | (C-336) 설치 명령·설정은 고른 옵션의 서버 응답, nginx 주소는 요청 전에 화면이 검사(서버 규칙 `HostAgentConfigRenderer.NGINX_URL`과 같은 판정: http·루프백 호스트·선택 포트·경로 문자, 최대 8), 평문 전송은 경고·TLS 옵션 제외(`InfraIntegrationTabs.test.tsx`) | 단위 | C-336 |
+| T-UI-639 | (SEC-60) 호스트 에이전트 탭의 호스트 이름·버전·OS가 텍스트(`InfraIntegrationTabs.test.tsx`) | 단위 | C-336, SEC-60 |
+| T-UI-640 | (C-337) 장애 상세 "영향": 엔터티마다 그 화면 링크(호스트·클러스터·관계로 찾은 클러스터의 그룹·브로커 → 클러스터·장비·DB), 팀 이름(`AffectedEntities.test.tsx`) | 단위 | C-337, SEC-144 |
+| T-UI-641 | (C-337, SEC-60) 클러스터를 모르는 구성원은 Kafka 목록으로, 모르는 종류는 링크 없음, 이름은 텍스트, 팀·엔터티가 없으면 절 없음(`AffectedEntities.test.tsx`) | 단위 | C-337, SEC-60 |
+| T-UI-642 | (C-337) 앱 없는 알림·자동 장애는 목록에서 인프라 표지(`AffectedEntities.test.tsx`) | 단위 | C-337 |
+| T-UI-643 | (C-337) 앱이 있는 알림 장애는 앱 이름 유지(`AffectedEntities.test.tsx`) | 단위 | C-337 |
+| T-UI-644 | (C-333) 템플릿 키 접두사 → 묶음(`db_` 데이터베이스, `host_`·`nginx_` 호스트, `ec2_`, `kafka_`, `msk_`, `ndm_` 네트워크), 나머지는 애플리케이션(`TemplateDrawer.test.tsx`) | 단위 | C-333 |
+| T-UI-645 | (C-333) 템플릿 서랍이 묶음마다 제목 있는 절, Kafka 템플릿이 양식을 채움(`TemplateDrawer.test.tsx`) | 단위 | C-333 |
+| T-E2E-infra-1 | (C-335·C-336, 스택) 호스트·Kafka 목록이 비었으면 빈 상태, 관리자의 빈 상태 링크가 통합의 호스트 에이전트·Kafka 탭으로 | E2E | C-335, C-336 |
+| T-E2E-infra-2 | (C-335, 스택) 닿지 않는 주소(`127.0.0.1:9`)의 Kafka 클러스터: 연결 시험이 사유(unreachable·timeout)와 실패 단계, 저장 뒤 탭 목록·`/kafka` 목록·클러스터 화면에 같은 종류의 사유(등록 때 엔터티 생성), 삭제하면 둘 다에서 사라짐 | E2E | C-335 |
+| T-E2E-infra-3 | (C-334·SEC-141, 스택) 가짜 키 AWS 연결 시험이 서버의 실패 사유(번역문, 코드 원문 아님), 저장 없음, 닫은 뒤 비밀이 페이지에 없음 | E2E | C-334, SEC-141 |
+| T-E2E-infra-4 | (C-336·SEC-142, 스택) 호스트 토큰은 한 번만: 닫은 뒤·새로 고침 뒤 페이지·스토리지에 없음, 목록 API는 접두사만, 폐기하면 revoked | E2E | C-336, SEC-142 |
+| T-E2E-infra-5 | (C-336, 스택) 설치 명령·설정 = 같은 옵션의 `GET /admin/host-agents/config` | E2E | C-336 |
+| T-E2E-infra-6 | (C-336, 스택) 조회자는 통합 화면 금지·`/hosts`에 설치 링크 없음 | E2E | C-336 |

@@ -699,6 +699,61 @@ class MetricQueryEngineTest {
         .satisfies(e -> assertThat(e.reason()).isEqualTo("rule_disabled"));
   }
 
+  @Test
+  @Tag("req:C-337")
+  @DisplayName(
+      "T-SV-607 a metric_query unit without application: the teams of the entities its group names"
+          + " receive the FIRING like owning teams (their channels), and the transition carries the"
+          + " notified channels and teams, the group, the entity ids and the self-rule flag")
+  void entityTeamsReceiveAndTransitionCarriesAudience() {
+    UUID teamId = UUID.randomUUID();
+    UUID teamChannel = UUID.randomUUID();
+    UUID rule = UUID.randomUUID();
+    store.answer = q -> result(groups(DB1, 2.0, DB2, 0.0), false);
+    start(List.of(row(rule, spec(",\"declare_incident\":\"on_critical\""))));
+    io.argos.server.alert.routing.Audience.Team team =
+        new io.argos.server.alert.routing.Audience.Team(
+            teamId,
+            "dba",
+            Set.of(),
+            Set.of(),
+            List.of(),
+            List.of(teamChannel),
+            false,
+            AlertNotification.Severity.WARN,
+            true,
+            List.of());
+    engine.audienceSource(
+        () -> new io.argos.server.alert.routing.Audience(Map.of(teamId, team), List.of()));
+    engine.unitEntities(
+        () ->
+            group ->
+                DB1.equals(group.get("db_instance"))
+                    ? new io.argos.server.alert.api.AlertUnitEntities.Resolved(
+                        List.of(42L), Set.of(teamId))
+                    : io.argos.server.alert.api.AlertUnitEntities.NONE);
+    tick();
+    assertThat(unit(rule, DB1).state()).isEqualTo(AlertState.FIRING);
+    assertThat(sentOfKind(AlertNotification.Kind.FIRING))
+        .anySatisfy(n -> assertThat(n.recipients().channelIds()).contains(teamChannel));
+    org.awaitility.Awaitility.await()
+        .atMost(Duration.ofSeconds(10))
+        .untilAsserted(
+            () ->
+                assertThat(transitions)
+                    .anySatisfy(
+                        t -> {
+                          assertThat(t.toState()).isEqualTo("FIRING");
+                          assertThat(t.appId()).isNull();
+                          assertThat(t.selfRule()).isFalse();
+                          assertThat(t.channelIds()).contains(CH, teamChannel);
+                          assertThat(t.teamIds()).containsExactly(teamId);
+                          assertThat(t.group()).containsExactly(Map.entry("db_instance", DB1));
+                          assertThat(t.entityIds()).containsExactly(42L);
+                          assertThat(t.held()).isFalse();
+                        }));
+  }
+
   // --- fakes -----------------------------------------------------------------------------------
 
   /** The metric store: answers with {@link #answer}, counts calls, records the principals. */

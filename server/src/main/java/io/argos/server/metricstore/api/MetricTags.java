@@ -18,7 +18,8 @@ public final class MetricTags {
 
   /**
    * Unified entity tag keys (C-288; {@code device} to {@code interface}: network device monitoring,
-   * ADR-0011 C-307 (13) PD-2).
+   * ADR-0011 C-307 (13) PD-2; {@code kafka_cluster} to {@code consumer_group}: Kafka monitoring,
+   * ADR-0011 C-333).
    */
   public static final Set<String> RESERVED =
       Set.of(
@@ -34,7 +35,10 @@ public final class MetricTags {
           "device_namespace",
           "device_vendor",
           "device_type",
-          "interface");
+          "interface",
+          "kafka_cluster",
+          "kafka_broker",
+          "consumer_group");
 
   /** A tag or label key. */
   public static final Pattern KEY = Pattern.compile("[a-z_][a-z0-9_]{0,31}");

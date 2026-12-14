@@ -179,7 +179,9 @@ class AuditCatalogTest {
     List<String> names = Arrays.stream(AuditEvent.values()).map(Enum::name).toList();
     assertThat(names).containsExactlyElementsOf(snapshot().catalog());
     // 124: UI_MENU_CHANGED added by ADR-0011 C-332 (1) (the menu display setting, SEC-139).
-    assertThat(names).hasSize(124).doesNotHaveDuplicates();
+    // 135: the host agent (HOST_TOKEN_ISSUED, HOST_TOKEN_REVOKED, HOST_AGENT_RETIRED, C-336), AWS
+    // account and Kafka cluster events of ADR-0011 C-334 and C-335.
+    assertThat(names).hasSize(135).doesNotHaveDuplicates();
   }
 
   @Test

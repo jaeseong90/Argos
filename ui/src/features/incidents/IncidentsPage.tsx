@@ -250,7 +250,13 @@ function IncidentList({
       header: t('incidents:list.columns.apps'),
       value: (row) => row.apps.length + row.restricted_apps,
       width: 220,
-      render: (row) => <AppNames apps={row.apps} restricted={row.restricted_apps} />,
+      render: (row) => (
+        <AppNames
+          apps={row.apps}
+          restricted={row.restricted_apps}
+          infra={row.source !== 'manual'}
+        />
+      ),
     },
     {
       id: 'started',
@@ -328,13 +334,25 @@ function IncidentList({
 export function AppNames({
   apps,
   restricted,
+  infra = false,
 }: {
   readonly apps: readonly { readonly app_id: number; readonly name: string }[];
   readonly restricted: number;
+  /**
+   * An incident an alert opened: with no application it is about infrastructure (a host, Kafka,
+   * a network device or a database: the incident page names them), not "all of Argos".
+   */
+  readonly infra?: boolean;
 }) {
   const { t } = useTranslation(['common', 'incidents']);
   if (apps.length === 0 && restricted === 0) {
-    return <span className="incidents-muted">{t('incidents:list.noApps')}</span>;
+    return infra ? (
+      <span className="incidents-muted" data-testid="incident-infra">
+        {t('incidents:list.noAppsInfra')}
+      </span>
+    ) : (
+      <span className="incidents-muted">{t('incidents:list.noApps')}</span>
+    );
   }
   return (
     <span className="incidents-apps">

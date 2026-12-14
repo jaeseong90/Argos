@@ -52,7 +52,16 @@ public class IncidentRepository {
           + " WHERE ic.incident_id = i.id ORDER BY ic.position, ic.channel_id),"
           + " (SELECT count(*) FROM argos.incident_alerts la WHERE la.incident_id = i.id),"
           + " (SELECT count(*) FROM argos.incident_timeline n WHERE n.incident_id = i.id"
-          + " AND n.kind = 'note')";
+          + " AND n.kind = 'note'),"
+          // ADR-0011 C-337 (V046): the incident's teams.
+          + " ARRAY(SELECT it.team_id FROM argos.incident_teams it WHERE it.incident_id = i.id"
+          + " ORDER BY it.added_at, it.team_id)";
+
+  /** The most teams of one incident (ADR-0011 C-337). */
+  public static final int MAX_TEAMS = 20;
+
+  /** The most affected entities of one incident (ADR-0011 C-337). */
+  public static final int MAX_ENTITIES = 50;
 
   private static final String TEXT_COLUMNS = ", i.summary, i.root_cause, i.postmortem";
 
@@ -134,13 +143,84 @@ public class IncidentRepository {
       int noteCount,
       @Nullable String summary,
       @Nullable String rootCause,
-      @Nullable String postmortem) {
+      @Nullable String postmortem,
+      List<UUID> teamIds) {
 
     public IncidentRow {
       appIds = appIds == null ? List.of() : List.copyOf(appIds);
       channelIds = channelIds == null ? List.of() : List.copyOf(channelIds);
+      teamIds = teamIds == null ? List.of() : List.copyOf(teamIds);
+    }
+
+    /** An incident without teams (the form before ADR-0011 C-337). */
+    public IncidentRow(
+        UUID id,
+        long number,
+        String title,
+        String severity,
+        String status,
+        @Nullable UUID commanderId,
+        @Nullable String commanderName,
+        @Nullable UUID declaredBy,
+        @Nullable String declaredByName,
+        String source,
+        @Nullable UUID sourceEventId,
+        Instant startedAt,
+        @Nullable Instant stableAt,
+        @Nullable Instant resolvedAt,
+        @Nullable String impact,
+        @Nullable Instant customerImpactStart,
+        @Nullable Instant customerImpactEnd,
+        Instant createdAt,
+        Instant updatedAt,
+        @Nullable String updatedByName,
+        List<Integer> appIds,
+        List<UUID> channelIds,
+        int alertCount,
+        int noteCount,
+        @Nullable String summary,
+        @Nullable String rootCause,
+        @Nullable String postmortem) {
+      this(
+          id,
+          number,
+          title,
+          severity,
+          status,
+          commanderId,
+          commanderName,
+          declaredBy,
+          declaredByName,
+          source,
+          sourceEventId,
+          startedAt,
+          stableAt,
+          resolvedAt,
+          impact,
+          customerImpactStart,
+          customerImpactEnd,
+          createdAt,
+          updatedAt,
+          updatedByName,
+          appIds,
+          channelIds,
+          alertCount,
+          noteCount,
+          summary,
+          rootCause,
+          postmortem,
+          List.of());
     }
   }
+
+  /**
+   * An affected entity of an incident (ADR-0011 C-337, V046 {@code incident_entities}).
+   *
+   * @param entityId the entity
+   * @param kind its kind ({@code EntityKind} wire name) when it was added
+   * @param name its display name when it was added
+   */
+  public record EntityRef(long entityId, String kind, String name) {}
 
   /**
    * A new incident.
@@ -176,11 +256,52 @@ public class IncidentRepository {
       List<Integer> appIds,
       List<UUID> channelIds,
       TimelineInsert declaredRow,
-      @Nullable AlertLink alert) {
+      @Nullable AlertLink alert,
+      List<UUID> teamIds,
+      List<EntityRef> entities) {
 
     public NewIncident {
       appIds = List.copyOf(appIds);
       channelIds = List.copyOf(channelIds);
+      teamIds = teamIds == null ? List.of() : List.copyOf(teamIds);
+      entities = entities == null ? List.of() : List.copyOf(entities);
+    }
+
+    /** A new incident without teams or affected entities. */
+    public NewIncident(
+        UUID id,
+        String title,
+        String severity,
+        @Nullable UUID commanderId,
+        @Nullable UUID declaredBy,
+        String source,
+        @Nullable UUID sourceEventId,
+        Instant startedAt,
+        @Nullable String impact,
+        @Nullable Instant customerImpactStart,
+        @Nullable Instant customerImpactEnd,
+        List<Integer> appIds,
+        List<UUID> channelIds,
+        TimelineInsert declaredRow,
+        @Nullable AlertLink alert) {
+      this(
+          id,
+          title,
+          severity,
+          commanderId,
+          declaredBy,
+          source,
+          sourceEventId,
+          startedAt,
+          impact,
+          customerImpactStart,
+          customerImpactEnd,
+          appIds,
+          channelIds,
+          declaredRow,
+          alert,
+          List.of(),
+          List.of());
     }
   }
 
@@ -384,11 +505,38 @@ public class IncidentRepository {
       @Nullable Integer appId,
       @Nullable Instant startedFrom,
       @Nullable Instant startedTo,
-      @Nullable UUID eventId) {
+      @Nullable UUID eventId,
+      Set<UUID> applessTeams) {
 
     public Filter {
       onlyApps = onlyApps == null ? null : Set.copyOf(onlyApps);
       statuses = statuses == null ? Set.of() : Set.copyOf(statuses);
+      applessTeams = applessTeams == null ? Set.of() : Set.copyOf(applessTeams);
+    }
+
+    /**
+     * A filter without the teams that make incidents without an application visible (ADR-0011
+     * C-337).
+     */
+    public Filter(
+        @Nullable Set<Integer> onlyApps,
+        boolean includeAppless,
+        Set<String> statuses,
+        @Nullable String severity,
+        @Nullable Integer appId,
+        @Nullable Instant startedFrom,
+        @Nullable Instant startedTo,
+        @Nullable UUID eventId) {
+      this(
+          onlyApps,
+          includeAppless,
+          statuses,
+          severity,
+          appId,
+          startedFrom,
+          startedTo,
+          eventId,
+          Set.of());
     }
 
     /** A filter without an alert event. */
@@ -573,16 +721,40 @@ public class IncidentRepository {
    * {@code includeAppless}.
    */
   private static boolean where(Filter f, StringBuilder sql, List<Object> args) {
+    // ADR-0011 C-337 (SEC-144): an incident without an application is also visible through one of
+    // its teams.
+    String teamsVisible =
+        f.applessTeams().isEmpty()
+            ? null
+            : "(NOT EXISTS (SELECT 1 FROM argos.incident_apps w WHERE w.incident_id = i.id)"
+                + " AND EXISTS (SELECT 1 FROM argos.incident_teams t WHERE t.incident_id = i.id"
+                + " AND t.team_id = ANY (CAST(? AS uuid[]))))";
     if (f.onlyApps() != null) {
-      if (f.onlyApps().isEmpty()) {
+      if (f.onlyApps().isEmpty() && teamsVisible == null) {
         return false;
       }
-      sql.append(
-          " AND EXISTS (SELECT 1 FROM argos.incident_apps v WHERE v.incident_id = i.id"
-              + " AND v.app_id = ANY (CAST(? AS integer[])))");
-      args.add(intArray(f.onlyApps()));
+      List<String> any = new ArrayList<>();
+      if (!f.onlyApps().isEmpty()) {
+        any.add(
+            "EXISTS (SELECT 1 FROM argos.incident_apps v WHERE v.incident_id = i.id"
+                + " AND v.app_id = ANY (CAST(? AS integer[])))");
+        args.add(intArray(f.onlyApps()));
+      }
+      if (teamsVisible != null) {
+        any.add(teamsVisible);
+        args.add(uuidArray(f.applessTeams()));
+      }
+      sql.append(" AND (").append(String.join(" OR ", any)).append(')');
     } else if (!f.includeAppless()) {
-      sql.append(" AND EXISTS (SELECT 1 FROM argos.incident_apps v WHERE v.incident_id = i.id)");
+      if (teamsVisible == null) {
+        sql.append(" AND EXISTS (SELECT 1 FROM argos.incident_apps v WHERE v.incident_id = i.id)");
+      } else {
+        sql.append(
+                " AND (EXISTS (SELECT 1 FROM argos.incident_apps v WHERE v.incident_id = i.id) OR ")
+            .append(teamsVisible)
+            .append(')');
+        args.add(uuidArray(f.applessTeams()));
+      }
     }
     if (!f.statuses().isEmpty()) {
       sql.append(" AND i.status = ANY (CAST(? AS text[]))");
@@ -654,6 +826,8 @@ public class IncidentRepository {
                   n.declaredBy());
               replaceApps(n.id(), n.appIds());
               replaceChannels(n.id(), n.channelIds());
+              addTeams(n.id(), n.teamIds(), MAX_TEAMS);
+              addEntities(n.id(), n.entities(), MAX_ENTITIES);
               insertTimelineRow(n.id(), n.declaredRow());
               if (n.alert() != null) {
                 insertAlert(n.id(), n.alert(), n.declaredRow().ts());
@@ -1098,6 +1272,135 @@ public class IncidentRepository {
   }
 
   /**
+   * The incidents that are not resolved, have no application and link an alert of {@code ruleId},
+   * newest start first (ADR-0011 C-337: the incident a new firing of the same rule attaches to).
+   */
+  public List<UUID> openWithRule(UUID ruleId) {
+    return jdbc.query(
+        "SELECT i.id FROM argos.incidents i WHERE i.status <> 'resolved'"
+            + " AND EXISTS (SELECT 1 FROM argos.incident_alerts la WHERE la.incident_id = i.id"
+            + " AND la.rule_id = ?)"
+            + " AND NOT EXISTS (SELECT 1 FROM argos.incident_apps a WHERE a.incident_id = i.id)"
+            + " ORDER BY i.started_at DESC, i.id DESC LIMIT 20",
+        (rs, n) -> rs.getObject(1, UUID.class),
+        ruleId);
+  }
+
+  /**
+   * The incidents that are not resolved and link the alert event {@code eventId}, newest start
+   * first (ADR-0011 C-337: an inhibited firing joins the incident of the firing that inhibits it).
+   */
+  public List<UUID> openWithEvent(UUID eventId) {
+    return jdbc.query(
+        "SELECT i.id FROM argos.incidents i JOIN argos.incident_alerts la"
+            + " ON la.incident_id = i.id WHERE la.event_id = ? AND i.status <> 'resolved'"
+            + " ORDER BY i.started_at DESC, i.id DESC LIMIT 20",
+        (rs, n) -> rs.getObject(1, UUID.class),
+        eventId);
+  }
+
+  /**
+   * Adds teams and affected entities to an incident (ADR-0011 C-337), up to {@link #MAX_TEAMS} and
+   * {@link #MAX_ENTITIES}; ones it has are kept as they are.
+   */
+  public void addAffected(UUID incidentId, Collection<UUID> teamIds, List<EntityRef> entities) {
+    if (teamIds.isEmpty() && entities.isEmpty()) {
+      return;
+    }
+    transactions.executeWithoutResult(
+        status -> {
+          Integer exists =
+              jdbc.query(
+                  "SELECT 1 FROM argos.incidents WHERE id = ? FOR UPDATE",
+                  rs -> rs.next() ? 1 : null,
+                  incidentId);
+          if (exists == null) {
+            return;
+          }
+          addTeams(incidentId, teamIds, MAX_TEAMS);
+          addEntities(incidentId, entities, MAX_ENTITIES);
+        });
+  }
+
+  /** The affected entities of an incident, in the order they were added. */
+  public List<EntityRef> entities(UUID incidentId) {
+    return jdbc.query(
+        "SELECT entity_id, kind, name FROM argos.incident_entities WHERE incident_id = ?"
+            + " ORDER BY position, entity_id",
+        (rs, n) -> new EntityRef(rs.getLong(1), rs.getString(2), rs.getString(3)),
+        incidentId);
+  }
+
+  /** The names of teams that exist, by id. */
+  public Map<UUID, String> teamNames(Collection<UUID> ids) {
+    Map<UUID, String> out = new LinkedHashMap<>();
+    if (ids.isEmpty()) {
+      return out;
+    }
+    jdbc.query(
+        "SELECT id, name FROM argos.teams WHERE id = ANY (CAST(? AS uuid[])) ORDER BY name",
+        rs -> {
+          out.put(rs.getObject(1, UUID.class), rs.getString(2));
+        },
+        uuidArray(ids));
+    return out;
+  }
+
+  /** Adds teams (caller holds the incident's row lock or inserts it). */
+  private void addTeams(UUID id, Collection<UUID> teamIds, int max) {
+    if (teamIds.isEmpty()) {
+      return;
+    }
+    Integer have =
+        jdbc.queryForObject(
+            "SELECT count(*) FROM argos.incident_teams WHERE incident_id = ?", Integer.class, id);
+    int room = max - (have == null ? 0 : have);
+    if (room <= 0) {
+      return;
+    }
+    // Only teams that exist: a team deleted since the alert fired is skipped.
+    jdbc.update(
+        "INSERT INTO argos.incident_teams (incident_id, team_id)"
+            + " SELECT ?, t.id FROM argos.teams t WHERE t.id = ANY (CAST(? AS uuid[]))"
+            + " AND NOT EXISTS (SELECT 1 FROM argos.incident_teams x"
+            + " WHERE x.incident_id = ? AND x.team_id = t.id)"
+            + " ORDER BY t.id LIMIT ? ON CONFLICT DO NOTHING",
+        id,
+        uuidArray(teamIds),
+        id,
+        room);
+  }
+
+  /** Adds affected entities after the ones an incident has (caller holds its row lock). */
+  private void addEntities(UUID id, List<EntityRef> entities, int max) {
+    if (entities.isEmpty()) {
+      return;
+    }
+    List<Long> have =
+        jdbc.query(
+            "SELECT entity_id FROM argos.incident_entities WHERE incident_id = ?",
+            (rs, n) -> rs.getLong(1),
+            id);
+    Set<Long> known = new java.util.HashSet<>(have);
+    int position = have.size();
+    List<Object[]> args = new ArrayList<>();
+    for (EntityRef e : entities) {
+      if (position >= max) {
+        break;
+      }
+      if (known.add(e.entityId())) {
+        args.add(new Object[] {id, e.entityId(), e.kind(), e.name(), position++});
+      }
+    }
+    if (!args.isEmpty()) {
+      jdbc.batchUpdate(
+          "INSERT INTO argos.incident_entities (incident_id, entity_id, kind, name, position)"
+              + " VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+          args);
+    }
+  }
+
+  /**
    * The incidents that are not resolved and link {@code appId}, newest start first (the incident an
    * alert of that application attaches to).
    */
@@ -1286,9 +1589,10 @@ public class IncidentRepository {
         uuids(rs.getArray(22)),
         rs.getInt(23),
         rs.getInt(24),
-        texts ? rs.getString(25) : null,
         texts ? rs.getString(26) : null,
-        texts ? rs.getString(27) : null);
+        texts ? rs.getString(27) : null,
+        texts ? rs.getString(28) : null,
+        uuids(rs.getArray(25)));
   }
 
   static List<Integer> ints(@Nullable Array array) throws SQLException {

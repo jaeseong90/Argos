@@ -48,6 +48,9 @@ export const NAV_ICON_NAMES = [
   'network-events',
   'network-facility',
   'network-performance',
+  // Hosts and Kafka (docs/27 §4, ADR-0011 C-336, C-335).
+  'hosts',
+  'kafka',
   'alerts',
   'slos',
   'incidents',

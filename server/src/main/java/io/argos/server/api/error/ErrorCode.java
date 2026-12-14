@@ -108,6 +108,12 @@ public enum ErrorCode {
    * status 422 says that the request is valid but not answerable.
    */
   FILTER_UNPROCESSABLE(422, "filter_invalid", "The filter cannot be applied to this data"),
+  /**
+   * An AWS account connection whose estimated monthly CloudWatch cost would exceed its cap (docs/27
+   * section 3.1.5, ADR-0011 C-334): detail {@code cloudwatch_interval_seconds} or {@code
+   * monthly_cost_limit_usd} with the estimate.
+   */
+  COST_LIMIT(422, "The estimated monthly CloudWatch cost exceeds the cap"),
 
   /** The account is locked after repeated login failures (16 §7.9). */
   ACCOUNT_LOCKED(423, "The account is locked"),

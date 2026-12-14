@@ -70,6 +70,8 @@ const MENU_LABELS = {
   networkEvents: 'shell:menuLabel.networkEvents',
   networkFacility: 'shell:menuLabel.networkFacility',
   networkPerformance: 'shell:menuLabel.networkPerformance',
+  hosts: 'shell:menuLabel.hosts',
+  kafka: 'shell:menuLabel.kafka',
   adminPending: 'shell:menuLabel.adminPending',
   adminInstances: 'shell:menuLabel.adminInstances',
   adminIntegrations: 'shell:menuLabel.adminIntegrations',

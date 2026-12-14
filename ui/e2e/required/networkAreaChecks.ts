@@ -72,6 +72,12 @@ export const AREA_MENU = [
   'network-performance',
 ] as const;
 
+/**
+ * Every menu screen of the infrastructure area, in their order: the network area's seven, then
+ * the host and Kafka lists (docs/27 §4, ADR-0011 C-336, C-335).
+ */
+export const INFRA_AREA_MENU = [...AREA_MENU, 'hosts', 'kafka'] as const;
+
 function roleOf(ctx: Pick<NetworkAreaCheckContext, 'role'>): Role {
   return ctx.role ?? 'viewer';
 }
@@ -333,15 +339,15 @@ export const netAreaRedirects: NetworkAreaCheck = async ({ page, seed }) => {
 };
 
 /**
- * 1366×768: the side menu shows the seven screens of the network area without scrolling, the
- * current one marked; the area screens do not scroll sideways.
+ * 1366×768: the side menu shows the seven screens of the network area and the host and Kafka lists
+ * without scrolling, the current one marked; the area screens do not scroll sideways.
  */
 export const netAreaMenuFits: NetworkAreaCheck = async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/network');
   await expectShell(page);
   const menu = page.getByTestId('side-menu');
-  for (const id of AREA_MENU) {
+  for (const id of INFRA_AREA_MENU) {
     await expect(menu.getByTestId(`side-menu-${id}`)).toBeVisible();
   }
   await expect(menu.getByTestId('side-menu-network')).toHaveAttribute('aria-current', 'page');

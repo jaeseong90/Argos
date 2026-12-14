@@ -345,6 +345,13 @@ networks:
 - 종료 코드: 0 설치 완료(smoke 통과), 1 단계 실패(고친 뒤 같은 명령 재실행), 2 사용법·사전 조건(무변경). 재실행은 멱등: 비밀값·`tls/`·`.env` 불변, 데이터 삭제 없음, 스택을 다시 올린다. 옵션 없이 재실행하면 `.env`의 https 공개 URL에서 도메인을 읽는다.
 - 저장소에서는 `deploy/compose/argos-install.sh`로도 같게 쓴다(스크립트 디렉터리가 곧 설치 디렉터리).
 
+### 3.12 호스트 에이전트 설치 (ADR-0011 C-336, docs/27 §3.3)
+
+- 대상: Rocky Linux 8·9, Amazon Linux 2023(EC2 포함). 서버 호스트가 아니라 감시 대상 호스트마다 설치한다.
+- 구성: 업스트림 OpenTelemetry Collector contrib(고정 버전·SHA-256) + Argos 설정 + systemd 유닛 `argos-host-agent.service`(`MemoryMax=256M`). 파일·옵션·종료 코드는 `deploy/host-agent/README.md`, 운영자 문서는 `docs/install/host-agent.ko.md`.
+- 흐름: 관리 화면에서 호스트 토큰(`argos_h_`, 한 번만 표시)을 발급 → 호스트에서 `sudo sh install.sh --server <argos>:9100 --token-file <f> [--ca-file <pem>] [--process <이름>]... [--nginx-status-url http://127.0.0.1:<port>/<path>] --package <rpm|tar.gz>`(폐쇄망·사내 번들 기본) 또는 `--download`(고정 URL·해시만) → 서버 호스트 화면에 보고가 뜬다. 제거 `--uninstall`.
+- 사내 번들(`offline-bundle.sh`)에 호스트 에이전트 패키지를 넣는 것은 다음 번들 작업에서 정한다(지금은 `--package`로 따로 반입).
+
 ## 4. tar + systemd 설치
 
 ### 4.1 레이아웃

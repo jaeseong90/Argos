@@ -78,7 +78,7 @@
       "overview": "Overview",
       "apm": "APM",
       "databases": "Databases",
-      "infrastructure": "Network",
+      "infrastructure": "Infrastructure",
       "logs": "Logs",
       "alerts": "Alerts",
       "dashboards": "Dashboards",
@@ -93,7 +93,7 @@
     "hiddenNote": "An administrator hid this screen from the menu. Links to it still open it."
   },
   "menuLabel": {
-    "networkOverview": "Overview",
+    "networkOverview": "Network overview",
     "networkDevices": "Devices",
     "networkInterfaces": "Interfaces",
     "networkTopology": "Topology",
@@ -102,7 +102,7 @@
     "networkPerformance": "Performance",
     "adminPending": "Approvals",
     "adminInstances": "Agent instances",
-    "adminIntegrations": "DB monitoring",
+    "adminIntegrations": "Integrations",
     "alertRouting": "Routing",
     "alertChannels": "Channels",
     "alertMaintenance": "Maintenance",
@@ -111,7 +111,9 @@
     "databaseQueries": "Queries",
     "databaseEvents": "Changes",
     "databaseAnalysis": "Analysis",
-    "databaseRecommendations": "Recommendations"
+    "databaseRecommendations": "Recommendations",
+    "hosts": "Hosts",
+    "kafka": "Kafka"
   },
   "screen": {
     "live": "Live console",
@@ -168,7 +170,7 @@
     "databaseQuery": "Database query",
     "databaseSample": "Activity sample",
     "metrics": "Metrics explorer",
-    "adminIntegrations": "Database monitoring",
+    "adminIntegrations": "Integrations",
     "network": "Network",
     "networkOverview": "Network overview",
     "networkDevices": "Network devices",
@@ -186,6 +188,11 @@
     "networkFacilityRack": "Rack",
     "tvDashboards": "Wall display",
     "adminNetwork": "Network devices",
+    "hosts": "Hosts",
+    "host": "Host",
+    "kafka": "Kafka clusters",
+    "kafkaCluster": "Kafka cluster",
+    "kafkaGroup": "Consumer group",
     "databaseLive": "Database live sessions",
     "databaseQueries": "Database queries",
     "databaseEvents": "Database changes and events",

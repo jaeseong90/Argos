@@ -9,8 +9,8 @@ import org.springframework.stereotype.Component;
  * The alert engine's hook of incidents (ADR-0010 C-285 (8)): every stored alert transition goes to
  * {@link IncidentService#onAlertTransition}, which attaches new FIRING alerts to the open incidents
  * of their application and declares an incident for a critical firing of a rule with {@code
- * declare_incident = on_critical} when its application has none open. Called off the evaluation
- * thread; never throws.
+ * declare_incident = on_critical} when its application has none open; alerts without an application
+ * follow ADR-0011 C-337 (docs/27 section 3.4). Called off the evaluation thread; never throws.
  */
 @Component
 public class IncidentAlertListener implements AlertTransitionListener {
@@ -26,15 +26,6 @@ public class IncidentAlertListener implements AlertTransitionListener {
     if (t == null) {
       return;
     }
-    incidents.onAlertTransition(
-        t.eventId(),
-        t.ts(),
-        t.ruleId(),
-        t.ruleName(),
-        t.appId(),
-        t.fromState(),
-        t.toState(),
-        t.severity(),
-        t.declareIncident());
+    incidents.onAlertTransition(t);
   }
 }

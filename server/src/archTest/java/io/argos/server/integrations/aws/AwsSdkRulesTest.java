@@ -33,10 +33,14 @@ import org.objectweb.asm.Opcodes;
  * io.argos.server.integrations.embedded.aws}, and the adapter calls only the read operations the
  * IAM policy example grants ({@code GetMetricData}, {@code DescribeDBInstances}, {@code
  * DescribeDBClusters}, {@code DescribeEvents}, {@code GetCallerIdentity}; {@code AssumeRole} only
- * through the SDK's credentials provider). Negative fixtures are class files generated with ASM;
- * each must violate its rule.
+ * through the SDK's credentials provider). T-SV-652 (docs/27 section 3.1.2, SEC-141): the AWS
+ * account connection adds the EC2 and MSK read operations ({@code DescribeInstances}, {@code
+ * DescribeInstanceStatus}, {@code ListClustersV2}, {@code DescribeClusterV2}, {@code ListNodes})
+ * and CloudWatch {@code ListMetrics}, nothing else. Negative fixtures are class files generated
+ * with ASM; each must violate its rule.
  */
 @Tag("req:SEC-100")
+@Tag("req:SEC-141")
 class AwsSdkRulesTest {
 
   static final String ADAPTER = "io.argos.server.integrations.embedded.aws..";
@@ -45,7 +49,10 @@ class AwsSdkRulesTest {
       Set.of(
           "software.amazon.awssdk.services.cloudwatch.CloudWatchClient",
           "software.amazon.awssdk.services.rds.RdsClient",
-          "software.amazon.awssdk.services.sts.StsClient");
+          "software.amazon.awssdk.services.sts.StsClient",
+          // The AWS account connection (docs/27 section 3.1, SEC-141).
+          "software.amazon.awssdk.services.ec2.Ec2Client",
+          "software.amazon.awssdk.services.kafka.KafkaClient");
 
   static final Set<String> ALLOWED =
       Set.of(
@@ -54,6 +61,13 @@ class AwsSdkRulesTest {
           "describeDBClusters",
           "describeEvents",
           "getCallerIdentity",
+          // The AWS account connection (docs/27 section 3.1.2, SEC-141).
+          "describeInstances",
+          "describeInstanceStatus",
+          "listClustersV2",
+          "describeClusterV2",
+          "listNodes",
+          "listMetrics",
           "builder",
           "close",
           "serviceName",
@@ -136,8 +150,57 @@ class AwsSdkRulesTest {
     assertThat(SDK_ONLY_IN_ADAPTER.allowEmptyShould(true).evaluate(write).hasViolation()).isFalse();
   }
 
+  @Test
+  @DisplayName(
+      "T-SV-652 the account connection's EC2, MSK and CloudWatch calls are on the allowlist;"
+          + " negative fixtures Ec2Client.terminateInstances, KafkaClient.deleteCluster and"
+          + " CloudWatchClient.putMetricData violate")
+  void accountConnectionReadOnly(@TempDir Path dir) {
+    JavaClasses classes = mainClasses();
+    READ_ONLY_CALLS.check(classes);
+    // Not vacuous: the account adapter calls the EC2 and MSK clients.
+    assertThat(
+            classes
+                .get("io.argos.server.integrations.embedded.aws.SdkAwsAccountGateway")
+                .getMethodCallsFromSelf())
+        .anyMatch(c -> c.getName().equals("describeInstanceStatus"))
+        .anyMatch(c -> c.getName().equals("listClustersV2"))
+        .anyMatch(c -> c.getName().equals("listNodes"))
+        .anyMatch(c -> c.getName().equals("listMetrics"));
+    String ec2 = "software/amazon/awssdk/services/ec2/";
+    String kafka = "software/amazon/awssdk/services/kafka/";
+    String cw = "software/amazon/awssdk/services/cloudwatch/";
+    for (String[] f :
+        new String[][] {
+          {ec2 + "Ec2Client", "terminateInstances", ec2 + "model/TerminateInstances"},
+          {kafka + "KafkaClient", "deleteCluster", kafka + "model/DeleteCluster"},
+          {cw + "CloudWatchClient", "putMetricData", cw + "model/PutMetricData"}
+        }) {
+      JavaClasses write =
+          write(
+              dir.resolve(f[1]),
+              "io/argos/server/integrations/embedded/aws/fixture/" + f[1],
+              f[0],
+              f[1],
+              f[2]);
+      EvaluationResult w = READ_ONLY_CALLS.evaluate(write);
+      assertThat(w.hasViolation()).as(f[1]).isTrue();
+      assertThat(w.getFailureReport().getDetails()).anyMatch(d -> d.contains(f[1]));
+    }
+  }
+
   /** {@code static Object reboot(RdsClient c) { return c.rebootDBInstance(null); }}. */
   private static JavaClasses write(Path dir, String internal, String rds) {
+    return write(
+        dir, internal, rds + "RdsClient", "rebootDBInstance", rds + "model/RebootDbInstance");
+  }
+
+  /**
+   * {@code static Object call(<client> c) { return c.<method>(null); }} with request {@code
+   * <model>Request} and response {@code <model>Response}.
+   */
+  private static JavaClasses write(
+      Path dir, String internal, String client, String method, String model) {
     ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
     cw.visit(
         Opcodes.V17,
@@ -149,8 +212,8 @@ class AwsSdkRulesTest {
     MethodVisitor mv =
         cw.visitMethod(
             Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
-            "reboot",
-            "(L" + rds + "RdsClient;)Ljava/lang/Object;",
+            "call",
+            "(L" + client + ";)Ljava/lang/Object;",
             null,
             null);
     mv.visitCode();
@@ -158,9 +221,9 @@ class AwsSdkRulesTest {
     mv.visitInsn(Opcodes.ACONST_NULL);
     mv.visitMethodInsn(
         Opcodes.INVOKEINTERFACE,
-        rds + "RdsClient",
-        "rebootDBInstance",
-        "(L" + rds + "model/RebootDbInstanceRequest;)L" + rds + "model/RebootDbInstanceResponse;",
+        client,
+        method,
+        "(L" + model + "Request;)L" + model + "Response;",
         true);
     mv.visitInsn(Opcodes.ARETURN);
     mv.visitMaxs(0, 0);

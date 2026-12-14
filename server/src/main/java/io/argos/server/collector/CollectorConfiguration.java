@@ -3,6 +3,7 @@ package io.argos.server.collector;
 
 import io.argos.server.artifacts.HeapDumpConfiguration;
 import io.argos.server.collector.api.ArtifactReceiver;
+import io.argos.server.collector.api.CollectorServiceProvider;
 import io.argos.server.collector.api.DedupWindow;
 import io.argos.server.collector.api.TokenLookup;
 import io.argos.server.collector.auth.IpAuthFailureLimiter;
@@ -344,7 +345,8 @@ public class CollectorConfiguration {
       Clock clock,
       ObjectProvider<CertReloader> certificates,
       ObjectProvider<ArtifactReceiver> artifacts,
-      ObjectProvider<HeapDumpConfiguration.ArtifactTimer> artifactTimer) {
+      ObjectProvider<HeapDumpConfiguration.ArtifactTimer> artifactTimer,
+      ObjectProvider<CollectorServiceProvider> extraServices) {
     ArgosProperties.Collector c = properties.collector();
     // ADR-0010 C-282 (3): UploadArtifact when the heap dump store is there.
     ArtifactReceiver receiver = artifacts.getIfAvailable();
@@ -368,6 +370,8 @@ public class CollectorConfiguration {
             new TokenAuthInterceptor(tokens, limiter, clock, metrics),
             new SessionInterceptor(registry, state, metrics),
             new MetricsInterceptor(metrics)),
+        // ADR-0011 C-336: the OTLP metrics intake of the host agent (its own token interceptor).
+        extraServices.orderedStream().map(CollectorServiceProvider::definition).toList(),
         new TransportRejectionCounter(metrics),
         registry,
         state,

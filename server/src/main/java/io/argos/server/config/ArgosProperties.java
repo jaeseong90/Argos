@@ -475,12 +475,24 @@ public record ArgosProperties(
    *     (never shipped), and older pgjdbc or mssql-jdbc jars as overrides
    * @param workDir the runner's own files (the CA bundle trust stores of targets)
    * @param cloudwatch the CloudWatch collection of AWS-hosted targets (docs/21 section 5.4)
+   * @param kafka the Kafka integration (docs/27 section 3.2)
    */
   public record Integrations(
       @DefaultValue("true") boolean enabled,
       @NotBlank @DefaultValue("/data/drivers") String driverDir,
       @NotBlank @DefaultValue("data/integrations") String workDir,
-      @Valid @DefaultValue Cloudwatch cloudwatch) {}
+      @Valid @DefaultValue Cloudwatch cloudwatch,
+      @Valid @DefaultValue Kafka kafka) {}
+
+  /**
+   * The Kafka integration (docs/27 section 3.2, ADR-0011 C-335): registered Kafka and AWS MSK
+   * clusters watched through the Kafka Admin API (metadata, offsets and consumer groups only,
+   * SEC-140).
+   *
+   * @param enabled whether registered clusters are polled (also needs {@code
+   *     argos.integrations.enabled}); clusters can be stored and tested either way
+   */
+  public record Kafka(@DefaultValue("true") boolean enabled) {}
 
   /**
    * The CloudWatch collection of AWS-hosted monitored databases (docs/21 section 5.4, ADR-0011

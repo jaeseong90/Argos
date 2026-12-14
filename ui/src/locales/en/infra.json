@@ -1,0 +1,653 @@
+{
+  "common": {
+    "edit": "Edit",
+    "delete": "Delete",
+    "remove": "Remove",
+    "save": "Save",
+    "saving": "Saving…",
+    "cancel": "Cancel",
+    "close": "Close",
+    "test": "Test connection",
+    "testing": "Testing…",
+    "yes": "Yes",
+    "no": "No",
+    "more": "More actions"
+  },
+  "source": {
+    "host_agent": "Host agent",
+    "ec2": "EC2",
+    "java_agent": "Java agent",
+    "admin_client": "Admin API",
+    "cloudwatch": "CloudWatch"
+  },
+  "chart": {
+    "noData": "No data in this range"
+  },
+  "alerts": {
+    "title": "Open alerts",
+    "none": "No open alerts",
+    "firing": "Firing",
+    "acked": "Acknowledged",
+    "severity": {
+      "warn": "Warning",
+      "critical": "Critical"
+    },
+    "countTitle_one": "{{count}} open alert, {{critical}} critical",
+    "countTitle_other": "{{count}} open alerts, {{critical}} critical"
+  },
+  "reason": {
+    "kafka_unreachable": "Cannot reach the bootstrap servers",
+    "kafka_timeout": "The cluster did not answer in time",
+    "kafka_auth_failed": "Authentication failed (user name, password or IAM)",
+    "kafka_tls_failed": "TLS handshake failed (certificate or host name)",
+    "kafka_not_authorized": "The user may not describe the cluster",
+    "kafka_groups_not_authorized": "The user may not describe consumer groups",
+    "kafka_configs_not_authorized": "The user may not describe topic configurations",
+    "kafka_limit_exceeded": "More topics, groups or partitions than Argos reads",
+    "kafka_aws_credentials": "No AWS credentials for MSK IAM",
+    "kafka_configuration": "The settings are not valid",
+    "secret_unavailable": "The stored secret cannot be decrypted",
+    "kafka_error": "The Kafka client failed"
+  },
+  "integrationTabs": {
+    "label": "Integration kinds",
+    "databases": "Databases",
+    "aws": "AWS accounts",
+    "kafka": "Kafka clusters",
+    "hosts": "Host agents"
+  },
+  "host": {
+    "back": "All hosts",
+    "notFound": {
+      "title": "Host not found",
+      "description": "No host with this ID. It may have been removed."
+    },
+    "health": {
+      "up": "Up",
+      "down": "Down",
+      "impaired": "Impaired",
+      "retired": "Retired",
+      "running": "Running",
+      "stopped": "Stopped",
+      "starting": "Starting",
+      "terminated": "Terminated",
+      "unknown": "Unknown"
+    },
+    "noAgent": "No host agent",
+    "retired": "Retired",
+    "fact": {
+      "env": "Environment",
+      "team": "Team",
+      "aliases": "Also known as",
+      "cpus": "CPUs",
+      "memory": "Memory",
+      "swap": "Swap",
+      "uptime": "Uptime",
+      "agent": "Host agent",
+      "os": "OS",
+      "lastReport": "Last report"
+    },
+    "now": {
+      "title": "Now"
+    },
+    "ec2": {
+      "title": "EC2 instance",
+      "missing": "The AWS account no longer reports this instance.",
+      "instanceId": "Instance ID",
+      "type": "Type",
+      "zone": "Availability zone",
+      "state": "State",
+      "checks": "Status checks",
+      "check": {
+        "system": "System",
+        "instance": "Instance",
+        "ebs": "EBS"
+      },
+      "seen": "Seen",
+      "events": "Scheduled events",
+      "notBefore": "not before {{time}}"
+    },
+    "chart": {
+      "cpu": "CPU by state",
+      "load": "Load (5 min) per CPU",
+      "memory": "Memory used",
+      "swap": "Swap used",
+      "diskBusy": "Disk busy",
+      "diskRead": "Disk read",
+      "diskWrite": "Disk write",
+      "netIn": "Network in",
+      "netOut": "Network out",
+      "tcp": "TCP connections",
+      "statusCheck": "Status check failed"
+    },
+    "fs": {
+      "title": "Filesystems",
+      "none": "No filesystem reported.",
+      "mount": "Mount point",
+      "size": "Size",
+      "used": "Used",
+      "inodes": "Inodes used"
+    },
+    "process": {
+      "title": "Watched processes",
+      "none": "No process is watched on this host.",
+      "name": "Process",
+      "count": "Running",
+      "cpu": "CPU",
+      "rss": "Memory (RSS)",
+      "notRunning": "Not running"
+    },
+    "nginx": {
+      "title": "nginx",
+      "up": "Up",
+      "down": "Down",
+      "active_one": "{{value}} active connection",
+      "active_other": "{{value}} active connections"
+    },
+    "instances": {
+      "title": "Java instances",
+      "none": "No Java agent runs on this host."
+    }
+  },
+  "hosts": {
+    "title": "Hosts",
+    "description": "Rocky Linux and EC2 hosts from host agents, AWS and Java agents. Figures are the last five minutes.",
+    "count_one": "{{count}} host",
+    "count_other": "{{count}} hosts",
+    "install": "Install a host agent",
+    "search": "Search hosts",
+    "searchPlaceholder": "Host name",
+    "filter": {
+      "source": "Source",
+      "allSources": "All sources",
+      "tag": "Tag",
+      "tagPlaceholder": "key:value",
+      "tagInvalid": "Write the tag as key:value.",
+      "team": "Team",
+      "clear": "Clear filters"
+    },
+    "truncated": "Showing the first 500 hosts. Narrow the search to see the rest.",
+    "empty": {
+      "title": "No hosts yet",
+      "description": "Install the host agent on a Rocky Linux or Amazon Linux host, or connect an AWS account to see EC2 instances.",
+      "descriptionViewer": "An administrator installs host agents and connects AWS accounts."
+    },
+    "none": {
+      "title": "No host matches",
+      "description": "Change the search or the filters."
+    },
+    "column": {
+      "status": "Status",
+      "name": "Host",
+      "sources": "Sources",
+      "env": "Environment",
+      "team": "Team",
+      "cpu": "CPU",
+      "memory": "Memory",
+      "disk": "Fullest disk",
+      "load": "Load/CPU",
+      "alerts": "Alerts",
+      "lastReport": "Last report"
+    }
+  },
+  "kafka": {
+    "title": "Kafka clusters",
+    "description": "Kafka and Amazon MSK clusters: brokers, partitions, topic inflow and consumer lag.",
+    "count_one": "{{count}} cluster",
+    "count_other": "{{count}} clusters",
+    "register": "Register a cluster",
+    "connectAws": "Connect an AWS account",
+    "search": "Search clusters",
+    "back": "All Kafka clusters",
+    "notFound": {
+      "title": "Cluster not found",
+      "description": "No Kafka cluster with this ID. It may have been removed."
+    },
+    "filter": {
+      "state": "State",
+      "all": "All",
+      "problem": "With problems",
+      "up": "Up",
+      "disabled": "Disabled"
+    },
+    "state": {
+      "up": "Up",
+      "down": "Unreachable",
+      "pending": "Waiting for first poll",
+      "unknown": "Unknown",
+      "disabled": "Disabled"
+    },
+    "truncated": "Not every cluster is listed.",
+    "empty": {
+      "title": "No Kafka clusters yet",
+      "description": "Register a cluster's bootstrap servers, or connect an AWS account to find MSK clusters.",
+      "descriptionViewer": "An administrator registers Kafka clusters and connects AWS accounts."
+    },
+    "none": {
+      "title": "No cluster matches"
+    },
+    "brokersOf": "{{up}} of {{expected}}",
+    "brokerId": "Broker {{id}}",
+    "noController": "No controller",
+    "groupsStalled_one": "{{count}} group stalled",
+    "groupsStalled_other": "{{count}} groups stalled",
+    "perSecond": "{{value}}/s",
+    "limitExceeded": "The cluster has more topics, groups or partitions than Argos reads; the tables show a part.",
+    "column": {
+      "state": "State",
+      "name": "Cluster",
+      "sources": "Sources",
+      "env": "Environment",
+      "brokers": "Brokers online",
+      "offline": "Offline partitions",
+      "underReplicated": "Under-replicated",
+      "inflowStopped": "Topics stopped",
+      "lag": "Worst lag",
+      "alerts": "Alerts",
+      "lastPoll": "Last poll"
+    },
+    "fact": {
+      "controller": "Controller",
+      "underMinIsr": "Under min ISR",
+      "clusterId": "Cluster ID",
+      "arn": "MSK ARN"
+    },
+    "chart": {
+      "brokerCpu": "Broker CPU (user)",
+      "brokerDisk": "Broker data disk used",
+      "messagesIn": "Messages in"
+    },
+    "msk": {
+      "title": "Amazon MSK",
+      "missing": "The AWS account does not report this cluster.",
+      "state": "State",
+      "version": "Kafka version",
+      "brokerType": "Broker type",
+      "brokers": "Brokers",
+      "storage": "Storage per broker",
+      "gib": "{{value}} GiB",
+      "region": "Region",
+      "flowWatched": "Inflow watched",
+      "seen": "Seen"
+    },
+    "broker": {
+      "title": "Brokers",
+      "none": "No broker reported yet.",
+      "id": "Broker",
+      "controller": "(controller)",
+      "up": "State",
+      "online": "Online",
+      "offline": "Offline",
+      "host": "Host",
+      "rack": "Rack",
+      "cpu": "CPU",
+      "disk": "Disk",
+      "seen": "Seen"
+    },
+    "topic": {
+      "title": "Topics",
+      "none": "No topic reported yet.",
+      "needsAdmin": "Topics come from the Admin API: register the cluster's bootstrap servers.",
+      "name": "Topic",
+      "internal": "(internal)",
+      "messagesIn": "Messages in",
+      "partitions": "Partitions",
+      "idle": "Idle (watched)",
+      "notWatched": "Not watched",
+      "stopped": "Inflow stopped",
+      "idleOf": "{{idle}} of {{max}}"
+    },
+    "group": {
+      "title": "Consumer groups",
+      "none": "No consumer group reported yet.",
+      "back": "Kafka cluster",
+      "notFound": {
+        "title": "Consumer group not found",
+        "description": "No consumer group with this ID in this cluster."
+      },
+      "name": "Group",
+      "state": "State",
+      "members": "Members",
+      "topics": "Topics",
+      "lag": "Lag (messages)",
+      "lagMax": "Largest partition lag",
+      "lagSeconds": "Lag (time)",
+      "stalled": "Stalled",
+      "stalledColumn": "Progress",
+      "consuming": "Consuming",
+      "inactiveWithLag": "No members, lag waiting",
+      "offsetsUnavailable": "Offsets unavailable",
+      "perTopic": "Lag per topic",
+      "noTopics": "The group has no committed offsets.",
+      "chart": {
+        "lag": "Lag (messages)",
+        "lagSeconds": "Lag (time)",
+        "consumed": "Messages consumed",
+        "members": "Members"
+      }
+    }
+  },
+  "aws": {
+    "title": "AWS accounts",
+    "description": "AWS connections that find EC2 instances and MSK clusters and read their CloudWatch metrics.",
+    "limit_one": "{{count}} of {{max}} account",
+    "limit_other": "{{count}} of {{max}} accounts",
+    "add": "Connect an AWS account",
+    "disabled": "Disabled",
+    "found": "{{instances}} instances, {{clusters}} MSK clusters",
+    "empty": {
+      "title": "No AWS account connected",
+      "description": "Connect an account with a read-only IAM user or the server's role to see EC2 instances and MSK clusters."
+    },
+    "column": {
+      "name": "Name",
+      "auth": "Authentication",
+      "regions": "Regions and services",
+      "status": "Status",
+      "cost": "CloudWatch cost (month)",
+      "found": "Found",
+      "updated": "Changed"
+    },
+    "auth": {
+      "access_key": "IAM user access key",
+      "instance_role": "Server's role"
+    },
+    "authHelp": {
+      "access_key": "The secret access key is stored encrypted and never shown again.",
+      "instance_role": "Uses the role of the instance or container Argos runs in (no key stored)."
+    },
+    "service": {
+      "ec2": "EC2",
+      "msk": "MSK"
+    },
+    "item": {
+      "ec2": "EC2",
+      "msk": "MSK",
+      "cloudwatch": "CloudWatch",
+      "sts": "Identity"
+    },
+    "status": {
+      "ok": "OK",
+      "warning": "Warning",
+      "critical": "Failing",
+      "pending": "Waiting"
+    },
+    "cost": {
+      "pending": "Not measured yet (cap {{limit}})",
+      "ofLimit": "{{estimate}} of {{limit}}",
+      "limited": "Capped: {{requested}} wanted, {{dropped}} metrics of {{targets}} targets left out",
+      "limitedLong": "The CloudWatch requests would cost more than the monthly cap ({{estimate}} of {{limit}} after trimming): {{dropped}} metrics of {{targets}} targets are not read. Raise the cap, lengthen the CloudWatch interval or narrow the tag filter.",
+      "overHint": "This is over the monthly cap: saving is refused. Lengthen the CloudWatch interval, narrow the tag filter or raise the cap."
+    },
+    "health": {
+      "title": "Health",
+      "none": "Not checked yet.",
+      "serverless_one": "{{count}} serverless MSK cluster is not monitored.",
+      "serverless_other": "{{count}} serverless MSK clusters are not monitored."
+    },
+    "policy": {
+      "title": "Read-only IAM policy",
+      "description": "Attach this policy to the IAM user or role Argos uses. Every action is read-only."
+    },
+    "delete": {
+      "title": "Delete this AWS account?",
+      "impact": "Argos stops reading EC2 and MSK for it. Hosts and clusters found through it lose their AWS facts; their history stays."
+    },
+    "test": {
+      "ok": "Connection works",
+      "failed": "Connection failed",
+      "account": "AWS account {{account}}",
+      "found": "Found {{instances}} instances, {{clusters}} MSK clusters, {{brokers}} brokers: {{metrics}} metrics per poll.",
+      "testedSaved": "Tested with the stored key.",
+      "title": "Connection test"
+    },
+    "form": {
+      "createTitle": "Connect an AWS account",
+      "editTitle": "Edit",
+      "name": "Name",
+      "enabled": "Enabled",
+      "auth": "Authentication",
+      "accessKeyId": "Access key ID",
+      "accessKeyIdHelp": "Of a dedicated IAM user with the read-only policy below.",
+      "accessKeyIdKeep": "Stored: {{masked}}. Leave empty to keep it; a new ID needs its secret too.",
+      "secretAccessKey": "Secret access key",
+      "secretHelp": "Stored encrypted; never shown again.",
+      "secretKeep": "A secret is stored. Leave empty to keep it.",
+      "roleArn": "Role to assume (optional)",
+      "roleArnHelp": "arn:aws:iam::<account>:role/<name>, for an account other than the key's.",
+      "externalId": "External ID (optional)",
+      "regions": "Regions",
+      "regionsHelp": "Up to 10, separated by commas, for example ap-northeast-2, us-east-1.",
+      "services": "Services",
+      "tagFilters": "EC2 tag filter",
+      "tagFiltersHelp": "One Key=Value per line; only instances with every tag are monitored. Empty: all instances.",
+      "envTag": "Environment tag key",
+      "envTagHelp": "The EC2 tag whose value becomes the host's environment (for example Environment).",
+      "teamTag": "Team tag key",
+      "teamTagHelp": "The EC2 tag whose value names the owning team.",
+      "nameTag": "Name tag key",
+      "nameTagHelp": "The EC2 tag used as the host name when no agent names it (default Name).",
+      "flowWatch": "MSK clusters with watched inflow",
+      "flowWatchHelp": "One cluster name per line: an alert fires when the cluster's total inflow stops.",
+      "statusInterval": "Status interval (seconds)",
+      "statusIntervalHelp": "How often instance state and status checks are read (60 to 3600).",
+      "cloudwatchInterval": "CloudWatch interval (seconds)",
+      "cloudwatchIntervalHelp": "How often CloudWatch metrics are read (60 to 3600); longer costs less.",
+      "costLimit": "Monthly cost cap (USD)",
+      "costLimitHelp": "CloudWatch GetMetricData costs USD 0.01 per 1,000 metrics; Argos never requests more than this cap.",
+      "estimate": "Estimated CloudWatch cost: {{estimate}} a month of {{limit}} ({{metrics}} metrics per poll).",
+      "estimateUnknown": "Test the connection to estimate the monthly CloudWatch cost.",
+      "costRefused": "The estimated CloudWatch cost is over the monthly cap.",
+      "costRefusedBy": "Not saved: the estimated CloudWatch cost {{estimate}} a month is over the cap {{limit}}. Lengthen the CloudWatch interval, narrow the tag filter or raise the cap.",
+      "error": {
+        "name": "Enter a name of at most 64 characters.",
+        "regions": "Enter 1 to 10 regions.",
+        "regionFormat": "A region looks like ap-northeast-2.",
+        "services": "Choose EC2, MSK or both.",
+        "accessKeyRequired": "Enter the access key ID.",
+        "accessKeyFormat": "An access key ID is AKIA followed by 16 capital letters or digits.",
+        "secretRequired": "Enter the secret access key.",
+        "secretFormat": "A secret access key has 40 characters.",
+        "roleArn": "A role ARN looks like arn:aws:iam::123456789012:role/name.",
+        "externalIdNeedsRole": "An external ID needs a role to assume.",
+        "tags": "Write each tag as Key=Value on its own line.",
+        "interval": "Enter whole seconds from 60 to 3600.",
+        "costLimit": "Enter a cap from 1 to 10000 USD.",
+        "server": "The server refused this value ({{reason}})."
+      }
+    }
+  },
+  "kafkaAdmin": {
+    "title": "Kafka clusters",
+    "description": "Kafka and MSK clusters Argos reads over the Admin API: brokers, partitions, topics and consumer lag.",
+    "limit_one": "{{count}} of {{max}} cluster",
+    "limit_other": "{{count}} of {{max}} clusters",
+    "add": "Register a cluster",
+    "empty": {
+      "title": "No Kafka cluster registered",
+      "description": "Register the bootstrap servers and a read-only user to see brokers, topics and consumer lag."
+    },
+    "column": {
+      "name": "Cluster",
+      "security": "Security",
+      "status": "Last poll",
+      "watched": "Watched topics",
+      "lastPoll": "Polled"
+    },
+    "health": {
+      "pending": "Waiting",
+      "ok": "OK",
+      "warning": "Partial",
+      "critical": "Unreachable",
+      "unknown": "Unknown",
+      "disabled": "Disabled"
+    },
+    "protocol": {
+      "plaintext": "PLAINTEXT",
+      "ssl": "SSL",
+      "sasl_plaintext": "SASL_PLAINTEXT",
+      "sasl_ssl": "SASL_SSL"
+    },
+    "mechanism": {
+      "scram_sha_512": "SCRAM-SHA-512",
+      "scram_sha_256": "SCRAM-SHA-256",
+      "plain": "PLAIN",
+      "aws_msk_iam": "AWS MSK IAM"
+    },
+    "step": {
+      "connect": "Connect",
+      "topics": "Topics",
+      "offsets": "Offsets",
+      "groups": "Consumer groups",
+      "configs": "Topic configurations"
+    },
+    "test": {
+      "ok": "OK",
+      "warning": "Partial",
+      "failed": "Failed",
+      "skipped": "Skipped"
+    },
+    "delete": {
+      "title": "Delete this Kafka cluster?",
+      "impact": "Argos stops polling it. Its history stays until the retention period ends."
+    },
+    "form": {
+      "createTitle": "Register a Kafka cluster",
+      "editTitle": "Edit",
+      "name": "Name",
+      "enabled": "Enabled",
+      "bootstrap": "Bootstrap servers",
+      "bootstrapHelp": "host:port, up to 10, separated by commas.",
+      "protocol": "Security protocol",
+      "mechanism": "SASL mechanism",
+      "username": "User name",
+      "password": "Password",
+      "passwordHelp": "Stored encrypted; never shown again.",
+      "passwordKeep": "A password is stored. Leave empty to keep it.",
+      "awsRoleArn": "Role to assume (optional)",
+      "awsRoleArnHelp": "For MSK IAM: the role with kafka-cluster:Describe* permissions. Empty: the server's own credentials.",
+      "mskArn": "MSK cluster ARN (optional)",
+      "mskArnHelp": "Links this cluster to the MSK cluster an AWS account finds.",
+      "caBundle": "CA certificate (PEM)",
+      "caBundleHelp": "Empty: the server's default trust store.",
+      "caFile": "Or read a PEM file",
+      "verifyHostname": "Check the broker host name",
+      "topicInclude": "Topics to include (regular expression)",
+      "topicExclude": "Topics to exclude",
+      "groupInclude": "Groups to include (regular expression)",
+      "groupExclude": "Groups to exclude",
+      "patternHelp": "Empty includes every topic; internal topics are left out.",
+      "watched": "Watched topics",
+      "watchedHelp": "An alert fires when a watched topic gets no new messages for longer than its allowed idle time.",
+      "watchedTopic": "Topic or pattern",
+      "watchedRegex": "Regular expression",
+      "watchedIdle": "Allowed idle seconds",
+      "watchedAdd": "Add a topic",
+      "stallWindow": "Stall window (seconds)",
+      "stallWindowHelp": "A group with lag whose offsets do not move for this long is stalled (60 to 3600).",
+      "expectedBrokers": "Expected brokers",
+      "expectedBrokersHelp": "Empty: the most brokers seen.",
+      "interval": "Poll interval (seconds)",
+      "env": "Environment",
+      "envHelp": "For example prod; used by filters and alert routing.",
+      "teams": "Owning teams",
+      "noTeams": "No teams yet."
+    },
+    "error": {
+      "name": "Enter a name of at most 64 characters.",
+      "bootstrap": "Enter 1 to 10 bootstrap servers.",
+      "bootstrapFormat": "Write each server as host:port.",
+      "iamNeedsSsl": "MSK IAM needs SASL_SSL.",
+      "username": "Enter the user name.",
+      "password": "Enter the password.",
+      "caBundle": "Paste a PEM certificate (-----BEGIN CERTIFICATE-----).",
+      "caBundleSize": "The certificate is larger than 64 KiB.",
+      "caBundleFile": "The file cannot be read or is larger than 64 KiB.",
+      "regex": "This is not a valid regular expression (at most 256 characters).",
+      "watched": "Each watched topic needs a topic name or pattern and 60 to 86400 idle seconds.",
+      "watchedMax": "At most 50 watched topics.",
+      "interval": "Enter whole seconds from 15 to 300.",
+      "stallWindow": "Enter whole seconds from 60 to 3600.",
+      "expectedBrokers": "Enter 1 to 1000, or leave empty.",
+      "server": "The server refused this value ({{reason}})."
+    }
+  },
+  "hostAdmin": {
+    "title": "Host agents",
+    "description": "Host agents are the OpenTelemetry Collector with Argos settings, installed as a service on Rocky Linux 8 and 9 and Amazon Linux 2023.",
+    "token": {
+      "title": "Host tokens",
+      "description": "A host agent sends with a host token. One token can serve many hosts.",
+      "issue": "Issue a token",
+      "issueTitle": "Issue a host token",
+      "issuedTitle": "Host token issued",
+      "name": "Name",
+      "nameHelp": "For example rocky-prod or the host group it serves.",
+      "nameError": "Enter a name of at most 64 characters.",
+      "days": "Expires in (days)",
+      "daysHelp": "Empty: never expires.",
+      "daysError": "Enter 1 to {{max}} days, or leave empty.",
+      "prefix": "Prefix",
+      "state": "State",
+      "stateValue": {
+        "active": "Active",
+        "revoked": "Revoked",
+        "expired": "Expired"
+      },
+      "expires": "Expires",
+      "never": "Never",
+      "lastUsed": "Last used",
+      "none": "No host token yet.",
+      "once": "Copy the token now. It is shown only once and cannot be read again.",
+      "copyLabel": "host token",
+      "save": "On the host, save it in {{path}} readable by root only (chmod 600).",
+      "next": "Then run the install command below. Collector address:",
+      "done": "I saved the token",
+      "revoke": "Revoke",
+      "revokeTitle": "Revoke this host token?",
+      "revokeImpact": "Hosts sending with it are refused within seconds and show as down until they get a new token."
+    },
+    "agent": {
+      "title": "Reporting hosts",
+      "description": "Hosts that have sent through a host agent.",
+      "none": "No host has reported yet",
+      "noneDescription": "Issue a token and install the host agent; the host appears here within a minute.",
+      "host": "Host",
+      "status": "Status",
+      "version": "Agent version",
+      "os": "OS",
+      "nginx": "nginx",
+      "lastReport": "Last report",
+      "retire": "Retire",
+      "reactivate": "Make active",
+      "retireTitle": "Retire this host?",
+      "retireImpact": "Its down alert ends and it leaves the host list's problems. If it reports again it becomes active."
+    },
+    "install": {
+      "title": "Install",
+      "description": "Choose the options; the command and the configuration follow them.",
+      "step1": "Issue a host token above and save it on the host.",
+      "step2": "Copy deploy/host-agent/install.sh of this release and the otelcol-contrib RPM to the host.",
+      "step3": "Run the command below as root on Rocky Linux 8 or 9 or Amazon Linux 2023.",
+      "step4": "The host appears in Reporting hosts and on the Hosts screen within a minute.",
+      "server": "Collector address",
+      "serverHelp": "host:port of the Argos collector. Empty: the server's public address.",
+      "serverRequired": "The server has no public collector address: enter host:port.",
+      "env": "Environment",
+      "processes": "Watched processes",
+      "processesHelp": "One per line: a name (java), or name=regular expression to match the command line.",
+      "processError": "Each line is a name of letters, digits, dot, dash or underscore, optionally =regex; at most {{max}}.",
+      "nginx": "nginx status URLs",
+      "nginxHelp": "One per line: the stub_status page of nginx on the host itself, over http on 127.0.0.1, localhost or [::1] (see the example in the field).",
+      "nginxError": "Use an http address on 127.0.0.1, localhost or [::1] with an optional port and path (letters, digits and . _ ~ / -); at most {{max}}.",
+      "ec2": "This is an EC2 instance (add the instance ID)",
+      "plaintext": "Send without TLS",
+      "plaintextWarning": "Without TLS the token and the metrics cross the network in clear text. Use only on a trusted network.",
+      "caFile": "CA file on the host",
+      "serverName": "TLS server name",
+      "command": "Install command",
+      "config": "Configuration ({{file}})",
+      "version": "OpenTelemetry Collector contrib {{version}}."
+    }
+  }
+}

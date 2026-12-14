@@ -355,6 +355,10 @@ export function serverArguments(
     `--argos.metrics.token-file=${SECRETS_MOUNT}/${SECRET_FILES.metricsToken}`,
     '--argos.metrics.allow-cidrs=0.0.0.0/0,::/0',
     `--argos.ratelimit.login-per-ip-per-minute=${String(E2E_LOGIN_RATE_PER_MINUTE)}`,
+    // No AWS call leaves the stack (ADR-0011 C-333): the AWS account tests of infra.spec.ts reach a
+    // closed port of the server's own loopback instead of the regional endpoints (development
+    // builds only; a release build ignores argos.testing.*).
+    '--argos.testing.aws-endpoint=http://127.0.0.1:9',
     // ADR-0011 C-320: the server defaults (5 s heartbeat, STALE 12 s and DOWN 20 s after the last
     // heartbeat) are short enough for the collection outage seed (seed/outage.ts); the E2E stack
     // no longer sets its own (ADR-0010 C-216 (1) set 5 s and a 20 s stale-after).

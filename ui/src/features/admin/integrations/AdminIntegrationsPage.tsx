@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Administration > Database monitoring `/admin/integrations` (ADR-0011 C-295 (4), docs/15): the
-// monitored databases with the runner's status (state, worst item, reason, last check, retry),
-// the add and edit form with the connection test, the per-item health, deletion with the name
-// typed again, and the JDBC drivers (shipped ones and the jars of the driver directory with their
-// versions, SHA-256 and supported server versions). The list and the drivers load separately: a
-// failure of one leaves the other usable. Administrators only (`integrations.manage`).
+// Administration > Integrations `/admin/integrations` (ADR-0011 C-295 (4), C-333~C-336, docs/15):
+// one screen with a tab per kind of connection, the tab in the URL (`tab`). Databases (the
+// default): the monitored databases with the runner's status (state, worst item, reason, last
+// check, retry), the add and edit form with the connection test, the per-item health, deletion
+// with the name typed again, and the JDBC drivers (shipped ones and the jars of the driver
+// directory with their versions, SHA-256 and supported server versions); the list and the drivers
+// load separately: a failure of one leaves the other usable. AWS accounts, Kafka clusters and
+// host agents are their own tabs (AwsAccountsTab, KafkaClustersTab, HostAgentsTab). Administrators
+// only (`integrations.manage`).
 import { useQueryClient } from '@tanstack/react-query';
-import { Fragment, useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -31,11 +34,17 @@ import { PageHeader } from '../../../components/PageHeader';
 import { RowActions } from '../../../components/RowActions';
 import { SafeText } from '../../../components/SafeText';
 import { useFormat } from '../../../i18n/format';
+import { AdminIntegrationsQ, INTEGRATION_TABS } from '../../../state/infraUrlState';
 import { useClock } from '../../../state/useTimeRange';
+import { useUrlState } from '../../../state/useUrlState';
 import { InstallSqlFix } from '../../databases/dbm/InstallSqlSection';
+import { InfraTabs } from '../../infra/InfraTabs';
 import { RelativeTimeCell, TimeCell } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
+import { AwsAccountsTab } from './AwsAccountsTab';
+import { HostAgentsTab } from './HostAgentsTab';
+import { KafkaClustersTab } from './KafkaClustersTab';
 import { DriversBody, Drawer, StatusPill, useReasonText } from './parts';
 import { TargetForm } from './TargetForm';
 
@@ -45,7 +54,41 @@ import './integrations.css';
 
 type Editing = { readonly target: Target | null } | null;
 
+type IntegrationTab = (typeof INTEGRATION_TABS)[number];
+
 export function AdminIntegrationsPage() {
+  const { t } = useTranslation(['integrations', 'admin', 'infra']);
+  const { state, set } = useUrlState(AdminIntegrationsQ);
+  const tab: IntegrationTab = state.tab;
+  const tabs = (
+    <InfraTabs<IntegrationTab>
+      tabs={INTEGRATION_TABS.map((id) => ({ id, label: t(`infra:integrationTabs.${id}`) }))}
+      value={tab}
+      onChange={(next) => {
+        set({ tab: next }, { replace: false });
+      }}
+      label={t('infra:integrationTabs.label')}
+      idPrefix="integrations"
+    />
+  );
+  const panel =
+    tab === 'aws' ? (
+      <AwsAccountsTab tabs={tabs} />
+    ) : tab === 'kafka' ? (
+      <KafkaClustersTab tabs={tabs} />
+    ) : tab === 'hosts' ? (
+      <HostAgentsTab tabs={tabs} />
+    ) : (
+      <DatabasesTab tabs={tabs} />
+    );
+  return (
+    <div role="tabpanel" id="integrations-panel" aria-labelledby={`integrations-tab-${tab}`}>
+      {panel}
+    </div>
+  );
+}
+
+function DatabasesTab({ tabs }: { readonly tabs: ReactNode }) {
   const { t } = useTranslation(['integrations', 'admin']);
   const queryClient = useQueryClient();
   const targets = useTargets();
@@ -280,6 +323,7 @@ export function AdminIntegrationsPage() {
           </button>
         }
       />
+      {tabs}
       {atLimit ? (
         <Notice tone="warn" data-testid="integrations-limit">
           {t('integrations:limitReached', { max: TARGETS_MAX })}

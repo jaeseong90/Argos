@@ -54,7 +54,9 @@ class SecretFieldTest {
             "ndm_credentials.community_enc",
             "ndm_credentials.auth_key_enc",
             "ndm_credentials.priv_key_enc",
-            "integration_cloudwatch.secret_enc");
+            "integration_cloudwatch.secret_enc",
+            "kafka_clusters.password_enc",
+            "aws_accounts.secret_enc");
     assertThat(SecretField.HEAP_DUMP_KEY.aad(id.toString())).isEqualTo("heap_dumps:key_enc:" + id);
     // ADR-0010 C-282 (2): a crash report body, row id the report id.
     assertThat(SecretField.CRASH_REPORT.aad("42")).isEqualTo("crash_reports:body_enc:42");
@@ -71,6 +73,12 @@ class SecretFieldTest {
     // docs/21 section 5.4: the AWS secret access key of the CloudWatch settings, row id the target.
     assertThat(SecretField.INTEGRATION_AWS_SECRET.aad(id.toString()))
         .isEqualTo("integration_cloudwatch:secret_enc:" + id);
+    // docs/27 section 3.2.1 (SEC-141): a Kafka cluster's SASL password, row id the cluster id.
+    assertThat(SecretField.KAFKA_PASSWORD.aad(id.toString()))
+        .isEqualTo("kafka_clusters:password_enc:" + id);
+    // docs/27 section 3.1.1 (SEC-141): an AWS account connection's secret key, row id the account.
+    assertThat(SecretField.AWS_ACCOUNT_SECRET_KEY.aad(id.toString()))
+        .isEqualTo("aws_accounts:secret_enc:" + id);
   }
 
   @Test

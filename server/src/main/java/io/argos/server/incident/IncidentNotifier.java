@@ -198,13 +198,17 @@ public class IncidentNotifier {
   /** What one notification is sent to. */
   record Plan(List<UUID> channelIds, Map<UUID, UUID> channelTeams, List<TeamMembers> members) {}
 
-  /** The members of one team that get an e-mail, checked against one application. */
-  record TeamMembers(UUID teamId, int appId, String appName, List<UUID> userIds) {}
+  /**
+   * The members of one team that get an e-mail, checked against one application; {@code appId}
+   * null: a team of the incident itself (ADR-0011 C-337), whose members see it through the team.
+   */
+  record TeamMembers(
+      UUID teamId, @Nullable Integer appId, @Nullable String appName, List<UUID> userIds) {}
 
   /**
    * The targets of a notification: the picked channels, then the channels of every team that owns a
-   * linked application and accepts this notification, each channel once (its first team named), and
-   * the members of the teams with member e-mail.
+   * linked application or is a team of the incident (ADR-0011 C-337) and accepts this notification,
+   * each channel once (its first team named), and the members of the teams with member e-mail.
    */
   static Plan plan(
       IncidentRow incident,
@@ -235,7 +239,8 @@ public class IncidentNotifier {
           break;
         }
       }
-      if (owned == null) {
+      boolean incidentTeam = owned == null && incident.teamIds().contains(team.id());
+      if (owned == null && !incidentTeam) {
         continue;
       }
       for (UUID channel : team.channels()) {
@@ -245,7 +250,10 @@ public class IncidentNotifier {
         }
       }
       if (team.memberEmail() && !team.members().isEmpty()) {
-        members.add(new TeamMembers(team.id(), owned.id(), owned.name(), team.members()));
+        members.add(
+            owned == null
+                ? new TeamMembers(team.id(), null, null, team.members())
+                : new TeamMembers(team.id(), owned.id(), owned.name(), team.members()));
       }
     }
     return new Plan(channelIds, channelTeams, members);
@@ -380,8 +388,9 @@ public class IncidentNotifier {
           severity.critical()
               ? AlertNotification.Severity.CRITICAL
               : AlertNotification.Severity.WARN;
-      // The personal mail path checks each member's access to the application at the send and
-      // applies the per-address limit; the notification is a carrier for its recipients only.
+      // The personal mail path checks each member's access to the application at the send (for a
+      // team of the incident: its membership, ADR-0011 C-337) and applies the per-address limit;
+      // the notification is a carrier for its recipients only.
       AlertNotification carrier =
           new AlertNotification(
               new AlertNotification.Group(t.appId(), t.appName(), null, s),
@@ -400,7 +409,7 @@ public class IncidentNotifier {
               text,
               AlertNotification.Recipients.of(List.of(), Map.of(), users),
               List.of());
-      out.addAll(mail.plan(carrier, now));
+      out.addAll(t.appId() == null ? mail.planTeamIncident(carrier, now) : mail.plan(carrier, now));
     }
     return out;
   }

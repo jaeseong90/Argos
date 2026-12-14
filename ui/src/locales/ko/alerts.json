@@ -643,7 +643,16 @@
       "use": "이 템플릿 사용",
       "usePart": "규칙 {{part}} 사용",
       "partSummary": "{{metric}} {{operator}} {{threshold}}, {{for}} 지속",
-      "changed": "템플릿과 다름"
+      "changed": "템플릿과 다름",
+      "group": {
+        "application": "애플리케이션과 Argos",
+        "database": "데이터베이스",
+        "host": "호스트와 nginx",
+        "ec2": "Amazon EC2",
+        "kafka": "Kafka",
+        "msk": "Amazon MSK",
+        "network": "네트워크 장비"
+      }
     },
     "preview": {
       "description": "최근 7일 동안 경고(또는 심각) 임계치로 발생했을 알림입니다. 아무것도 보내지 않습니다.",

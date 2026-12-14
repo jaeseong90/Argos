@@ -9,6 +9,7 @@ import io.argos.server.alert.api.AlertNotification.Severity;
 import io.argos.server.alert.api.AlertNotification.UserTarget;
 import io.argos.server.alert.api.AlertTransition;
 import io.argos.server.alert.api.AlertTransitionListener;
+import io.argos.server.alert.api.AlertUnitEntities;
 import io.argos.server.alert.api.ChannelHealthEvent;
 import io.argos.server.alert.api.NotificationSink;
 import io.argos.server.alert.capture.FireCapture;
@@ -289,6 +290,12 @@ public final class AlertEngine implements SmartLifecycle {
   private volatile Supplier<List<AlertTransitionListener>> listenerSource = List::of;
 
   private volatile List<AlertTransitionListener> transitionListeners;
+
+  /**
+   * The entities and owning teams of {@code metric_query} units (ADR-0011 C-337), looked up at each
+   * use (the catalog's beans may start after the engine); null or answering null: none.
+   */
+  private volatile Supplier<AlertUnitEntities> unitEntitiesSource = () -> null;
 
   /** The thread of the transition listeners ({@code argos-alert-transition}). */
   private volatile ExecutorService transitionExecutor;
@@ -653,6 +660,29 @@ public final class AlertEngine implements SmartLifecycle {
   public void transitionListeners(Supplier<List<AlertTransitionListener>> source) {
     this.listenerSource = source == null ? List::of : source;
     this.transitionListeners = null;
+  }
+
+  /**
+   * Where the entities and teams of {@code metric_query} units come from (ADR-0011 C-337); set once
+   * when the server starts.
+   */
+  public void unitEntities(Supplier<AlertUnitEntities> source) {
+    this.unitEntitiesSource = source == null ? () -> null : source;
+  }
+
+  /** What a unit's group names: its entities and their teams (empty for other units). */
+  private AlertUnitEntities.Resolved unitEntities(UnitState s) {
+    if (s.targetType != TargetType.METRIC || s.group == null || s.group.isEmpty()) {
+      return AlertUnitEntities.NONE;
+    }
+    try {
+      AlertUnitEntities resolver = unitEntitiesSource.get();
+      return resolver == null ? AlertUnitEntities.NONE : resolver.resolve(s.group);
+    } catch (RuntimeException e) {
+      LOG.warn(
+          "The entities of an alert unit could not be resolved: {}", e.getClass().getSimpleName());
+      return AlertUnitEntities.NONE;
+    }
   }
 
   /** Where evidence captures go (C-285 (6)); set once when the server starts. */
@@ -1795,16 +1825,7 @@ public final class AlertEngine implements SmartLifecycle {
               labels);
         }
       }
-      Set<UUID> teams = new java.util.LinkedHashSet<>();
-      AppInfo app = s.appId == null ? null : app(s.appId);
-      for (Audience.Team t : audience(now).owners(s.appId, app == null ? null : app.appGroup())) {
-        if (t.receives(sev, AlertNotification.Kind.FIRING)) {
-          teams.add(t.id());
-        }
-      }
-      for (NotificationPolicy p : route.matched()) {
-        teams.addAll(p.teams());
-      }
+      Set<UUID> teams = firingTeams(s, sev, route, now);
       for (UUID teamId : teams) {
         Audience.Team t = audience.team(teamId);
         if (t == null) {
@@ -2054,8 +2075,38 @@ public final class AlertEngine implements SmartLifecycle {
         audience(now),
         s.appId,
         app == null ? null : app.appGroup(),
+        s.appId == null ? unitEntities(s).teamIds() : Set.of(),
         sev,
         kind);
+  }
+
+  /**
+   * The teams a FIRING of the unit goes to (C-285 (3), ADR-0011 C-337): the owning teams of its
+   * application, else of the entities its group names, that receive it, and the teams of the
+   * matched policies.
+   */
+  private Set<UUID> firingTeams(
+      UnitState s, Severity sev, RoutingConfig.PeopleRoute route, long now) {
+    Set<UUID> teams = new java.util.LinkedHashSet<>();
+    Audience people = audience(now);
+    AppInfo app = s.appId == null ? null : app(s.appId);
+    for (Audience.Team t : people.owners(s.appId, app == null ? null : app.appGroup())) {
+      if (t.receives(sev, AlertNotification.Kind.FIRING)) {
+        teams.add(t.id());
+      }
+    }
+    if (s.appId == null) {
+      for (UUID teamId : unitEntities(s).teamIds()) {
+        Audience.Team t = people.team(teamId);
+        if (t != null && t.receives(sev, AlertNotification.Kind.FIRING)) {
+          teams.add(t.id());
+        }
+      }
+    }
+    for (NotificationPolicy p : route.matched()) {
+      teams.addAll(p.teams());
+    }
+    return teams;
   }
 
   /** The people snapshot, read again when it is older than {@link #AUDIENCE_RELOAD_MS}. */
@@ -2983,6 +3034,23 @@ public final class AlertEngine implements SmartLifecycle {
     if ((known != null && known.isEmpty()) || ex == null) {
       return;
     }
+    // ADR-0011 C-337: who the engine sent a FIRING to, and what the unit is about.
+    List<UUID> channels = List.of();
+    List<UUID> teams = List.of();
+    AlertUnitEntities.Resolved entities = unitEntities(s);
+    if (c.to() == AlertState.FIRING && !hold.held()) {
+      Severity sev = c.severity() == null ? Severity.WARN : c.severity();
+      RoutingConfig.PeopleRoute route =
+          route(lr, s, sev, AlertNotification.Kind.FIRING, labels(lr, s, sev), now);
+      List<UUID> ch = new ArrayList<>();
+      for (RoutingConfig.Recipient r : route.recipients()) {
+        if (!r.user()) {
+          ch.add(r.id());
+        }
+      }
+      channels = ch;
+      teams = new ArrayList<>(firingTeams(s, sev, route, now));
+    }
     AlertTransition t =
         new AlertTransition(
             c.eventId(),
@@ -2997,7 +3065,14 @@ public final class AlertEngine implements SmartLifecycle {
             c.from().name(),
             c.to().name(),
             c.severity() == null ? null : c.severity().wire(),
-            lr.spec.options().declareIncident() == RuleSpec.DeclareIncident.ON_CRITICAL);
+            lr.spec.options().declareIncident() == RuleSpec.DeclareIncident.ON_CRITICAL,
+            lr.metric != null && lr.metric.source() == AlertMetric.Source.SELF,
+            channels,
+            teams,
+            s.group,
+            entities.entityIds(),
+            hold.held() ? hold.source() : null,
+            hold.held() ? hold.maintenanceId() : null);
     try {
       ex.execute(
           () -> {

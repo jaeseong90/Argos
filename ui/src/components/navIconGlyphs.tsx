@@ -71,6 +71,8 @@ import {
   HistoryOutlined,
   InsertRowAboveOutlined,
   RiseOutlined,
+  ShareAltOutlined,
+  DesktopOutlined,
 } from '@ant-design/icons';
 import type { ComponentType } from 'react';
 
@@ -110,6 +112,8 @@ const ICONS = {
   'network-events': HistoryOutlined,
   'network-facility': InsertRowAboveOutlined,
   'network-performance': RiseOutlined,
+  hosts: DesktopOutlined,
+  kafka: ShareAltOutlined,
   alerts: BellOutlined,
   slos: FundOutlined,
   incidents: FireOutlined,

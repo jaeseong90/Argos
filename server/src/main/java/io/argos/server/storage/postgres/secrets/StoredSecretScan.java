@@ -124,6 +124,8 @@ public final class StoredSecretScan {
           case CRASH_REPORT -> "id::text";
           case INTEGRATION_PASSWORD, NDM_COMMUNITY, NDM_AUTH_KEY, NDM_PRIV_KEY -> "id::text";
           case INTEGRATION_AWS_SECRET -> "target_id::text";
+          case KAFKA_PASSWORD -> "id::text";
+          case AWS_ACCOUNT_SECRET_KEY -> "id::text";
         };
     String value = field.column();
     return "SELECT k, v FROM (SELECT "

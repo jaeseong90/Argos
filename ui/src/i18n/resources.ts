@@ -13,6 +13,7 @@ import type enDbm from '../locales/en/dbm.json';
 import type enEntities from '../locales/en/entities.json';
 import type enExplore from '../locales/en/explore.json';
 import type enIncidents from '../locales/en/incidents.json';
+import type enInfra from '../locales/en/infra.json';
 import type enInstance from '../locales/en/instance.json';
 import type enIntegrations from '../locales/en/integrations.json';
 import type enLive from '../locales/en/live.json';
@@ -98,6 +99,7 @@ interface LazyCatalogs {
   integrations: typeof enIntegrations;
   topology: typeof enTopology;
   live: typeof enLive;
+  infra: typeof enInfra;
 }
 
 /** Screen namespaces, loaded with the route that renders them (routeNamespaces.ts). */
@@ -132,6 +134,7 @@ export const lazyNamespaces = [
   'integrations',
   'topology',
   'live',
+  'infra',
 ] as const satisfies readonly LazyNamespace[];
 
 /** English source catalogs of every namespace: the typed keys of i18next.d.ts. */

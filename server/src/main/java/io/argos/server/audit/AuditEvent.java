@@ -55,6 +55,15 @@ public enum AuditEvent {
   TOKEN_REVOKED,
   /** An agent token passed its expiry or rotation grace; its live sessions were closed (WO-26). */
   TOKEN_EXPIRED,
+  /** A host agent token was issued (name, prefix, expiry; ADR-0011 C-336, docs/27 section 4). */
+  HOST_TOKEN_ISSUED,
+  /** A host agent token was revoked; the OTLP intake refuses it within 5 s (ADR-0011 C-336). */
+  HOST_TOKEN_REVOKED,
+  /**
+   * An administrator retired a host of the host agent (no more host_agent_up for it) or made a
+   * retired host active again (the state is in the record; ADR-0011 C-336).
+   */
+  HOST_AGENT_RETIRED,
   /**
    * An agent presented a missing, unknown, revoked or expired token (ip, token prefix when one was
    * given). Rate limited per (event, client address or prefix) to {@code
@@ -202,6 +211,41 @@ public enum AuditEvent {
    * varbind privacy mode; never a community, password or key (SEC-120).
    */
   NDM_TRAP_SETTINGS_CHANGED,
+  /**
+   * A Kafka cluster was registered for the Kafka integration (docs/27 section 3.2, ADR-0011 C-335);
+   * target kafka_cluster (id, name), after: bootstrap servers, security protocol, SASL mechanism,
+   * user, CA bundle digest, MSK ARN, role, interval, filters, watched topics, stall window,
+   * expected brokers, teams; never the password (SEC-141).
+   */
+  KAFKA_CLUSTER_CREATED,
+  /**
+   * A Kafka cluster was changed; before and after: the changed fields, {@code password_changed} as
+   * a flag only.
+   */
+  KAFKA_CLUSTER_UPDATED,
+  /** A Kafka cluster was deleted with its encrypted password; before: its fields. */
+  KAFKA_CLUSTER_DELETED,
+  /**
+   * A Kafka connection test ran (saved or unsaved values); target the cluster or the bootstrap
+   * servers, the reason is the outcome (status and reason code). Never the password.
+   */
+  KAFKA_CLUSTER_TESTED,
+  /**
+   * An AWS account connection of the EC2 and MSK collection was registered (docs/27 section 3.1,
+   * ADR-0011 C-334, SEC-141); target the connection, after: name, auth, regions, services, the
+   * mapped tag keys, intervals and the cost cap. Never the secret access key (a flag says whether
+   * one is stored).
+   */
+  AWS_ACCOUNT_CREATED,
+  /** An AWS account connection was changed; before and after as for its creation. */
+  AWS_ACCOUNT_UPDATED,
+  /** An AWS account connection and its encrypted secret access key were deleted. */
+  AWS_ACCOUNT_DELETED,
+  /**
+   * An AWS account connection test ran (saved or unsaved values); target the connection or its
+   * name, the reason is the outcome (status and reason codes per region and service).
+   */
+  AWS_ACCOUNT_TESTED,
   /**
    * A saved topology map was created, replaced or deleted (docs/25 section 2.4, ADR-0011 C-322,
    * SEC-133); target the map, before and after: name, description, scope, layout mode and the count

@@ -524,15 +524,42 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
         Integer app = appOf(n);
         yield app != null && visible.contains(app);
       }
-      case HOST -> usedFromVisibleApp(n, RelationKind.RUNS_ON, visible);
+      case HOST ->
+          // Hosts of visible applications, and hosts assigned to the user's teams (host agent and
+          // EC2 hosts without an application, ADR-0011 C-336).
+          usedFromVisibleApp(n, RelationKind.RUNS_ON, visible) || assignedToAny(n, userTeams);
       case DATABASE -> databaseVisible(n, visible, userTeams, true);
-      case NETWORK_DEVICE -> assignedToAny(n, userTeams);
+      case NETWORK_DEVICE, KAFKA_CLUSTER -> assignedToAny(n, userTeams);
       case NETWORK_INTERFACE -> {
         // Interfaces follow their device (ADR-0011 C-307 (13) PD-5).
         Node device = deviceOf(n);
         yield device != null && assignedToAny(device, userTeams);
       }
+      case KAFKA_BROKER, KAFKA_CONSUMER_GROUP -> {
+        // Brokers and consumer groups follow their cluster (ADR-0011 C-333).
+        Node cluster = kafkaClusterOf(n);
+        yield cluster != null && assignedToAny(cluster, userTeams);
+      }
     };
+  }
+
+  /** The reserved tag of a Kafka broker: its broker id (ADR-0011 C-333). */
+  private static final String KAFKA_BROKER_TAG = "kafka_broker";
+
+  /** The reserved tag of a Kafka consumer group: its group id (ADR-0011 C-333). */
+  private static final String KAFKA_CONSUMER_GROUP_TAG = "consumer_group";
+
+  /** The Kafka cluster a broker or consumer group is a member of, or null. */
+  private @Nullable Node kafkaClusterOf(Node n) {
+    for (RelationKey k : outgoing.getOrDefault(n.id, Set.of())) {
+      if (k.relation() == RelationKind.MEMBER_OF) {
+        Node c = nodes.get(k.toId());
+        if (c != null && c.kind == EntityKind.KAFKA_CLUSTER) {
+          return c;
+        }
+      }
+    }
+    return null;
   }
 
   /** Whether the entity is assigned to one of {@code userTeams} ({@code team_entities}). */
@@ -1172,6 +1199,21 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
     lock.readLock().lock();
     try {
       return Set.copyOf(teamsByEntity.getOrDefault(entityId, Set.of()));
+    } finally {
+      lock.readLock().unlock();
+    }
+  }
+
+  /**
+   * The teams of an entity as its {@code team} tag counts them: assigned ones plus those of its
+   * applications, its cluster or its device (ADR-0011 C-337: the owning teams of an alert unit
+   * about it); empty for an unknown entity.
+   */
+  public Set<UUID> teamsOf(long entityId) {
+    lock.readLock().lock();
+    try {
+      Node n = nodes.get(entityId);
+      return n == null ? Set.of() : Set.copyOf(teamIds(n));
     } finally {
       lock.readLock().unlock();
     }
@@ -1962,13 +2004,19 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
           }
         }
       }
-      case NETWORK_DEVICE -> {
-        // Assigned teams only (ADR-0011 C-307 (13) PD-5).
+      case NETWORK_DEVICE, KAFKA_CLUSTER -> {
+        // Assigned teams only (ADR-0011 C-307 (13) PD-5, C-333).
       }
       case NETWORK_INTERFACE -> {
         Node device = deviceOf(n);
         if (device != null) {
           out.addAll(teamsByEntity.getOrDefault(device.id, Set.of()));
+        }
+      }
+      case KAFKA_BROKER, KAFKA_CONSUMER_GROUP -> {
+        Node cluster = kafkaClusterOf(n);
+        if (cluster != null) {
+          out.addAll(teamsByEntity.getOrDefault(cluster.id, Set.of()));
         }
       }
     }
@@ -2119,7 +2167,9 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
             }
           }
         }
-        env = envs.size() == 1 ? envs.iterator().next() : null;
+        // ADR-0011 C-336: a host without application instances keeps the environment its own
+        // producer gave (the host agent's --env); one with instances takes their single env.
+        env = envs.size() == 1 ? envs.iterator().next() : envs.isEmpty() ? n.env : null;
       }
       case NETWORK_DEVICE -> {
         // C-307 (13) PD-2: device and device_namespace from the identity and name; device_vendor
@@ -2156,6 +2206,29 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
                   String instance = n.identityKey.substring(t.vendor().key().length() + 3);
                   tags.put("db_instance", cutValue(instance));
                 });
+      }
+      case KAFKA_CLUSTER -> tags.put("kafka_cluster", cutValue(name));
+      case KAFKA_BROKER, KAFKA_CONSUMER_GROUP -> {
+        // ADR-0011 C-333 (docs/27 section 2.1): the producer names a broker by its broker id and a
+        // group by its group id; both inherit the cluster's tags (their own win) and environment.
+        String ownKey = KAFKA_CONSUMER_GROUP_TAG;
+        if (n.kind == EntityKind.KAFKA_BROKER) {
+          ownKey = KAFKA_BROKER_TAG;
+        }
+        tags.put(ownKey, cutValue(name));
+        Node cluster = kafkaClusterOf(n);
+        if (cluster != null) {
+          EntityView cv = view(cluster);
+          for (Map.Entry<String, String> e : cv.tags().entrySet()) {
+            if (!e.getKey().equals("team")) {
+              tags.putIfAbsent(e.getKey(), e.getValue());
+            }
+          }
+          tags.put("kafka_cluster", cutValue(cv.name()));
+          if (env == null) {
+            env = cv.env();
+          }
+        }
       }
     }
     if (env != null && EntityTagRules.validValue(env)) {

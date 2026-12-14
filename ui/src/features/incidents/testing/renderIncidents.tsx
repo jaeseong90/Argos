@@ -111,6 +111,8 @@ export function incidentBody(patch: Record<string, unknown> = {}): Record<string
     root_cause: null,
     postmortem: null,
     channels: [{ channel_id: CHANNEL_ID, name: 'ops-slack' }],
+    teams: [],
+    affected_entities: [],
     created_at: '2026-12-06T01:00:00Z',
     updated_by_name: 'alice',
     ...patch,

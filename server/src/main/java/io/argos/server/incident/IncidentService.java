@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.incident;
 
+import io.argos.server.alert.api.AlertTransition;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.audit.Actor;
@@ -14,6 +15,8 @@ import io.argos.server.auth.Role;
 import io.argos.server.auth.VisibleApps;
 import io.argos.server.auth.teams.TeamDirectory;
 import io.argos.server.config.ArgosProperties;
+import io.argos.server.entity.EntityCatalog;
+import io.argos.server.entity.api.EntityView;
 import io.argos.server.incident.IncidentChanges.Change;
 import io.argos.server.incident.IncidentRules.Severity;
 import io.argos.server.incident.IncidentRules.Status;
@@ -25,6 +28,7 @@ import io.argos.server.storage.postgres.incident.IncidentRepository.AlertLink;
 import io.argos.server.storage.postgres.incident.IncidentRepository.AppRef;
 import io.argos.server.storage.postgres.incident.IncidentRepository.ApplyResult;
 import io.argos.server.storage.postgres.incident.IncidentRepository.AttachResult;
+import io.argos.server.storage.postgres.incident.IncidentRepository.EntityRef;
 import io.argos.server.storage.postgres.incident.IncidentRepository.Filter;
 import io.argos.server.storage.postgres.incident.IncidentRepository.IncidentRow;
 import io.argos.server.storage.postgres.incident.IncidentRepository.LinkedAlertRow;
@@ -59,6 +63,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ArrayNode;
@@ -125,6 +130,15 @@ public class IncidentService {
   private final ZoneId zone;
   private final ReentrantLock alertLock = new ReentrantLock();
 
+  /**
+   * The entity catalog (ADR-0011 C-337): names and visibility of affected entities; null while the
+   * entity lane's beans are absent (no entities then).
+   */
+  private volatile @Nullable EntityCatalog entities;
+
+  /** The most characters of the title of an incident declared from an alert without application. */
+  static final int MAX_APPLESS_TITLE = 128;
+
   public IncidentService(
       IncidentRepository incidents,
       IncidentSourceRepository sources,
@@ -146,6 +160,12 @@ public class IncidentService {
     this.zone = properties.server() == null ? ZoneId.of("UTC") : properties.server().timezone();
   }
 
+  /** The entity catalog of affected entities (ADR-0011 C-337); set once when the server starts. */
+  @Autowired(required = false)
+  public void entityCatalog(@Nullable EntityCatalog catalog) {
+    this.entities = catalog;
+  }
+
   // --- views
   // --------------------------------------------------------------------------------------
 
@@ -156,9 +176,28 @@ public class IncidentService {
    * @param apps the linked applications the caller may see
    * @param restrictedApps linked applications the caller may not see
    * @param channels the picked channels with their names (deleted ones left out)
+   * @param teams the incident's teams with their names (ADR-0011 C-337; only in a detail)
+   * @param entities the affected entities the caller may see (ADR-0011 C-337; only in a detail)
    */
   public record View(
-      IncidentRow row, List<AppRef> apps, int restrictedApps, Map<UUID, String> channels) {}
+      IncidentRow row,
+      List<AppRef> apps,
+      int restrictedApps,
+      Map<UUID, String> channels,
+      Map<UUID, String> teams,
+      List<EntityRef> entities) {
+
+    public View {
+      teams = teams == null ? Map.of() : teams;
+      entities = entities == null ? List.of() : List.copyOf(entities);
+    }
+
+    /** A view without teams or entities (the list). */
+    public View(
+        IncidentRow row, List<AppRef> apps, int restrictedApps, Map<UUID, String> channels) {
+      this(row, apps, restrictedApps, channels, Map.of(), List.of());
+    }
+  }
 
   /**
    * One list page.
@@ -333,7 +372,35 @@ public class IncidentService {
   public View get(ArgosPrincipal p, UUID id) {
     IncidentRow row = visibleRow(p, id);
     Map<Integer, AppRef> apps = incidents.apps(row.appIds());
-    return view(row, apps, access.visibility(p), incidents.liveChannels(row.channelIds()));
+    VisibleApps visible = access.visibility(p);
+    View v = view(row, apps, visible, incidents.liveChannels(row.channelIds()));
+    return new View(
+        v.row(),
+        v.apps(),
+        v.restrictedApps(),
+        v.channels(),
+        incidents.teamNames(row.teamIds()),
+        visibleEntities(p, visible, incidents.entities(id)));
+  }
+
+  /**
+   * The affected entities {@code p} may see (ADR-0011 C-337): those the entity catalog shows it; an
+   * entity the catalog no longer has only to users who see every application.
+   */
+  private List<EntityRef> visibleEntities(
+      ArgosPrincipal p, VisibleApps visible, List<EntityRef> all) {
+    if (all.isEmpty()) {
+      return List.of();
+    }
+    EntityCatalog catalog = entities;
+    List<EntityRef> out = new ArrayList<>();
+    for (EntityRef e : all) {
+      boolean known = catalog != null && catalog.kindOf(e.entityId()).isPresent();
+      if (known ? catalog.canSee(p, e.entityId()) : visible.all()) {
+        out.add(e);
+      }
+    }
+    return out;
   }
 
   /** The users who may lead an incident. */
@@ -343,8 +410,9 @@ public class IncidentService {
 
   /** The linked alerts {@code p} may see, oldest first. */
   public List<LinkedAlert> alerts(ArgosPrincipal p, UUID id) {
-    visibleRow(p, id);
+    IncidentRow row = visibleRow(p, id);
     VisibleApps visible = access.visibility(p);
+    boolean serverAlerts = visible.all() || teamVisible(p, row);
     List<LinkedAlertRow> rows = incidents.linkedAlerts(id, IncidentRules.MAX_ALERTS);
     Set<Integer> appIds = new TreeSet<>();
     rows.forEach(
@@ -356,7 +424,7 @@ public class IncidentService {
     Map<Integer, AppRef> apps = incidents.apps(appIds);
     List<LinkedAlert> out = new ArrayList<>();
     for (LinkedAlertRow r : rows) {
-      if (!visible.containsOrAll(r.appId())) {
+      if (r.appId() == null ? !serverAlerts : !visible.contains(r.appId())) {
         continue;
       }
       AppRef app = r.appId() == null ? null : apps.get(r.appId());
@@ -386,7 +454,9 @@ public class IncidentService {
     Map<UUID, String> names = incidents.userNames(IncidentTimeline.namedUsers(own));
     List<Entry> entries =
         IncidentTimeline.merge(
-            new IncidentTimeline.Sources(own, alerts, events, commands, captures, names), visible);
+            new IncidentTimeline.Sources(own, alerts, events, commands, captures, names),
+            visible,
+            teamVisible(p, row));
     boolean truncated =
         own.size() >= MAX_OWN_ROWS
             || alerts.size() >= MAX_ALERT_TRANSITIONS
@@ -1022,6 +1092,294 @@ public class IncidentService {
   // ---------------------------------------------------------------------------
 
   /**
+   * One alert transition from the engine (called off its evaluation thread; never throws). An alert
+   * of an application follows {@link #onAlertTransition(UUID, Instant, UUID, String, Integer,
+   * String, String, String, boolean)}. An alert without an application (ADR-0011 C-337, docs/27
+   * section 3.4: a {@code metric_query} rule about a host, a Kafka cluster, a network device, a
+   * database, or a server rule that does not watch Argos itself):
+   *
+   * <ul>
+   *   <li>a new FIRING attaches to the newest open incident without application that links an alert
+   *       of the same rule (three brokers down under one rule make one incident), adding the teams
+   *       the engine sent it to and the entities its group names;
+   *   <li>else a critical firing of a rule with {@code declare_incident = on_critical} declares an
+   *       incident (SEV2, source {@code auto}, title {@code <rule name>: <group>} of at most 128
+   *       characters) with the channels and teams the engine sent it to and the affected entities;
+   *   <li>a firing an inhibition held joins the open incidents of the firing that inhibits it and
+   *       declares nothing; one a maintenance window held does nothing; Argos's own rules ({@code
+   *       argos_*}, agent token expiry) never do anything.
+   * </ul>
+   */
+  public void onAlertTransition(AlertTransition t) {
+    if (t == null) {
+      return;
+    }
+    if (t.appId() != null) {
+      onAlertTransition(
+          t.eventId(),
+          t.ts(),
+          t.ruleId(),
+          t.ruleName(),
+          t.appId(),
+          t.fromState(),
+          t.toState(),
+          t.severity(),
+          t.declareIncident());
+      return;
+    }
+    if (t.selfRule() || !"FIRING".equals(t.toState()) || t.maintenanceId() != null) {
+      return;
+    }
+    boolean newFiring = t.fromState() == null || !Set.of("FIRING", "ACKED").contains(t.fromState());
+    boolean declare = t.declareIncident() && "critical".equals(t.severity()) && t.heldBy() == null;
+    if (!newFiring && !declare) {
+      return;
+    }
+    alertLock.lock();
+    try {
+      Instant now = clock.instant();
+      AlertEventRef event =
+          new AlertEventRef(
+              t.eventId(), t.ts(), t.ruleId(), t.ruleName(), null, t.severity(), "FIRING");
+      List<EntityRef> affected = entityRefs(t.entityIds());
+      List<UUID> open =
+          t.heldBy() != null
+              ? incidents.openWithEvent(t.heldBy())
+              : incidents.openWithRule(t.ruleId());
+      if (!open.isEmpty()) {
+        if (!newFiring) {
+          // An escalation of an alert that fired before: its FIRING event is the linked one.
+          return;
+        }
+        UUID incident = open.get(0);
+        AttachResult r =
+            incidents.attach(
+                incident,
+                new AlertLink(t.eventId(), t.ts(), t.ruleId(), null, true, null),
+                attachRow(now, event, true, null, t.group(), affected),
+                IncidentRules.MAX_ALERTS,
+                IncidentRules.MAX_AUTO_ROWS);
+        if (r == AttachResult.ATTACHED) {
+          incidents.addAffected(incident, incidentTeams(t.teamIds(), affected), affected);
+        }
+        return;
+      }
+      if (declare) {
+        autoDeclareAppless(event, t, affected, now);
+      }
+    } catch (RuntimeException e) {
+      LOG.warn(
+          "The alert transition {} was not applied to incidents: {}",
+          t.eventId(),
+          e.getClass().getSimpleName());
+    } finally {
+      alertLock.unlock();
+    }
+  }
+
+  /** Declares an incident from an alert without an application (ADR-0011 C-337). */
+  private void autoDeclareAppless(
+      AlertEventRef event, AlertTransition t, List<EntityRef> affected, Instant now) {
+    String title = applessTitle(t.ruleName(), t.group(), t.targetName());
+    UUID id = UUID.randomUUID();
+    ObjectNode declared = JSON.createObjectNode();
+    declared.put("severity", Severity.SEV2.name());
+    declared.put("source", "auto");
+    declared.put("event_id", event.id().toString());
+    affectedDetail(declared, t.group(), affected);
+    // The channels the engine sent the firing to that still exist, at most 10 (C-337).
+    List<UUID> teams = incidentTeams(t.teamIds(), affected);
+    Map<UUID, String> live = incidents.liveChannels(t.channelIds());
+    List<UUID> channels = new ArrayList<>();
+    for (UUID c : t.channelIds()) {
+      if (live.containsKey(c)
+          && !channels.contains(c)
+          && channels.size() < IncidentRules.MAX_CHANNELS) {
+        channels.add(c);
+      }
+    }
+    Instant startedAt = event.ts().isAfter(now) ? now : event.ts();
+    NewIncident n =
+        new NewIncident(
+            id,
+            title,
+            Severity.SEV2.name(),
+            null,
+            null,
+            "auto",
+            event.id(),
+            startedAt,
+            null,
+            null,
+            null,
+            List.of(),
+            channels,
+            new TimelineInsert(UUID.randomUUID(), now, "declared", null, json(declared), null),
+            new AlertLink(event.id(), event.ts(), event.ruleId(), null, true, null),
+            teams,
+            affected);
+    Optional<Long> number = incidents.insert(n, IncidentRules.MAX_OPEN);
+    if (number.isEmpty()) {
+      LOG.warn(
+          "No incident was declared for alert {}: {} incidents are open",
+          event.id(),
+          IncidentRules.MAX_OPEN);
+      counter("declare_skipped", "auto").increment();
+      return;
+    }
+    Map<String, Object> after = new LinkedHashMap<>();
+    after.put("severity", Severity.SEV2.name());
+    after.put("source", "auto");
+    after.put("app_ids", List.of());
+    after.put("team_ids", teams.stream().map(UUID::toString).toList());
+    after.put("channel_count", channels.size());
+    after.put("entity_count", affected.size());
+    after.put("alert_event_id", event.id().toString());
+    after.put("title_chars", title.length());
+    audit.record(
+        AuditEvent.INCIDENT_DECLARED,
+        Actor.system(),
+        target(id, number.get()),
+        AuditResult.success(),
+        null,
+        after);
+    notifier.submit(id, IncidentNotifier.Reason.DECLARED, null);
+    counter("declared", "auto").increment();
+  }
+
+  /**
+   * The title of an incident declared from an alert without application: {@code <rule name>:
+   * <group>} ({@code k=v, k=v}), the rule's name alone without a group, at most {@value
+   * #MAX_APPLESS_TITLE} characters, control characters dropped.
+   */
+  static String applessTitle(
+      @Nullable String ruleName, Map<String, String> group, @Nullable String targetName) {
+    String rule = ruleName == null || ruleName.isBlank() ? "Alert" : ruleName.strip();
+    StringBuilder g = new StringBuilder();
+    for (Map.Entry<String, String> e : group.entrySet()) {
+      if (g.length() > 0) {
+        g.append(", ");
+      }
+      g.append(e.getKey()).append('=').append(e.getValue());
+    }
+    if (g.length() == 0 && targetName != null && !targetName.isBlank()) {
+      g.append(targetName.strip());
+    }
+    String text = g.length() == 0 ? rule : rule + ": " + g;
+    StringBuilder out = new StringBuilder();
+    text.codePoints()
+        .filter(c -> !Character.isISOControl(c))
+        .limit(MAX_APPLESS_TITLE)
+        .forEach(out::appendCodePoint);
+    String title = out.toString().strip();
+    return title.isEmpty() ? "Alert" : title;
+  }
+
+  /**
+   * The teams of an incident without an application (ADR-0011 C-337, docs/27 section 3.4, SEC-144):
+   * those the engine sent the firing to, then the teams that own the affected entities (assigned to
+   * them directly or through an application running on them) even when their notification settings
+   * do not take this severity, so that they see the incident; at most {@link
+   * IncidentRepository#MAX_TEAMS}.
+   */
+  private List<UUID> incidentTeams(List<UUID> notified, List<EntityRef> affected) {
+    Set<UUID> teams = new LinkedHashSet<>(notified);
+    EntityCatalog catalog = entities;
+    if (catalog != null) {
+      for (EntityRef e : affected) {
+        catalog.teamsOf(e.entityId()).stream().sorted().forEach(teams::add);
+      }
+    }
+    List<UUID> out = new ArrayList<>(teams);
+    return out.size() > IncidentRepository.MAX_TEAMS
+        ? List.copyOf(out.subList(0, IncidentRepository.MAX_TEAMS))
+        : out;
+  }
+
+  /**
+   * The affected entities of entity ids (kind and name from the catalog; unknown ones left out).
+   */
+  private List<EntityRef> entityRefs(List<Long> ids) {
+    EntityCatalog catalog = entities;
+    if (ids.isEmpty() || catalog == null) {
+      return List.of();
+    }
+    Map<Long, EntityView> views = catalog.findAll(ids);
+    List<EntityRef> out = new ArrayList<>();
+    for (Long id : ids) {
+      EntityView v = views.get(id);
+      if (v != null) {
+        out.add(new EntityRef(id, v.kind().key(), v.name()));
+      }
+    }
+    return out;
+  }
+
+  /** The group text and entity ids of a timeline row (ADR-0011 C-337, docs/27 section 3.4.5). */
+  private static void affectedDetail(
+      ObjectNode d, Map<String, String> group, List<EntityRef> affected) {
+    if (!group.isEmpty()) {
+      StringBuilder g = new StringBuilder();
+      for (Map.Entry<String, String> e : group.entrySet()) {
+        if (g.length() > 0) {
+          g.append(", ");
+        }
+        g.append(e.getKey()).append('=').append(e.getValue());
+      }
+      d.put("group", g.length() > 512 ? g.substring(0, 512) : g.toString());
+    }
+    if (!affected.isEmpty()) {
+      ArrayNode ids = d.putArray("entity_ids");
+      for (EntityRef e : affected) {
+        ids.add(Long.toUnsignedString(e.entityId()));
+      }
+    }
+  }
+
+  /**
+   * Whether {@code p} sees an incident without an application through one of its teams (ADR-0011
+   * C-337, SEC-144).
+   */
+  private boolean teamVisible(@Nullable ArgosPrincipal p, IncidentRow row) {
+    if (p == null || !row.appIds().isEmpty() || row.teamIds().isEmpty()) {
+      return false;
+    }
+    List<UUID> mine = teams.teamsOf(p.userId());
+    for (UUID t : row.teamIds()) {
+      if (mine.contains(t)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The teams whose incidents without an application {@code p} sees in a list (ADR-0011 C-337):
+   * none to add for a caller who sees every application without a team filter (it sees all of
+   * them); its own teams otherwise ({@code mine} too); a team id narrows to that team, for a member
+   * or a caller who sees every application.
+   */
+  private Set<UUID> applessTeams(@Nullable ArgosPrincipal p, @Nullable String team) {
+    if (p == null) {
+      return Set.of();
+    }
+    boolean filtered = team != null && !team.isBlank();
+    boolean all = access.visibility(p).all();
+    if (!filtered && all) {
+      return Set.of();
+    }
+    UUID teamId = filtered ? TeamDirectory.parse(team) : null;
+    if (teamId != null && all) {
+      return Set.of(teamId);
+    }
+    Set<UUID> mine = new LinkedHashSet<>(teams.teamsOf(p.userId()));
+    if (teamId != null) {
+      return mine.contains(teamId) ? Set.of(teamId) : Set.of();
+    }
+    return mine;
+  }
+
+  /**
    * One alert transition from the engine (called off its evaluation thread). A new FIRING alert of
    * an application attaches to every incident of that application that is not resolved (flagged
    * automatic); with {@code declareIncident} a critical firing attaches to the newest such incident
@@ -1161,7 +1519,8 @@ public class IncidentService {
         q.appId(),
         q.startedFrom(),
         q.startedTo(),
-        q.eventId());
+        q.eventId(),
+        q.appId() == null ? applessTeams(p, team) : Set.of());
   }
 
   private IncidentRow visibleRow(ArgosPrincipal p, UUID id) {
@@ -1169,7 +1528,7 @@ public class IncidentService {
       throw new ApiException(ErrorCode.UNAUTHENTICATED);
     }
     IncidentRow row = incidents.find(id).orElseThrow(this::notFound);
-    if (!IncidentRules.visible(access.visibility(p), row.appIds())) {
+    if (!IncidentRules.visible(access.visibility(p), row.appIds()) && !teamVisible(p, row)) {
       throw notFound();
     }
     return row;
@@ -1308,6 +1667,17 @@ public class IncidentService {
 
   private static TimelineInsert attachRow(
       Instant now, AlertEventRef event, boolean auto, @Nullable UUID actor) {
+    return attachRow(now, event, auto, actor, Map.of(), List.of());
+  }
+
+  /** The {@code alert_attached} row with the group and affected entities (ADR-0011 C-337). */
+  private static TimelineInsert attachRow(
+      Instant now,
+      AlertEventRef event,
+      boolean auto,
+      @Nullable UUID actor,
+      Map<String, String> group,
+      List<EntityRef> affected) {
     ObjectNode d = JSON.createObjectNode();
     d.put("event_id", event.id().toString());
     d.put("rule_id", event.ruleId().toString());
@@ -1318,6 +1688,7 @@ public class IncidentService {
       d.put("severity", event.severity());
     }
     d.put("auto", auto);
+    affectedDetail(d, group, affected);
     return new TimelineInsert(UUID.randomUUID(), now, "alert_attached", null, json(d), actor);
   }
 
