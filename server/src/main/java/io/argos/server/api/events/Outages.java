@@ -37,14 +37,33 @@ import java.util.TreeMap;
  *   <li>a transition to {@code DOWN} with reason {@value #AGENT_BYE} (the 5 minute grace after an
  *       {@code AgentBye} ended) is a planned stop: it starts no period (ADR-0010 C-214: no shading
  *       after every deploy or restart; the instance stays {@code DOWN});
+ *   <li><b>a dead instance has no data, not missing data</b> (ADR-0011 C-345 (4)): a period ends at
+ *       the instance's first transition to {@code DOWN} (any reason but {@value #AGENT_BYE}), so an
+ *       instance that died without {@code AgentBye} never shades its application without end. If
+ *       the same agent process comes back afterwards (a transition to {@code UP} or {@code WARN}
+ *       without an agent {@code start} row of the instance in between: a network partition, a
+ *       suspended VM), it was alive all along and the period ends at that reconnect as before; an
+ *       agent {@code start} row after the {@code DOWN} (a new process: a restart) keeps it ended at
+ *       the {@code DOWN}. A {@code start} row never opens a period;
+ *   <li>an archived or deleted instance ({@code archived} and {@code deleted} marker rows of {@code
+ *       CatalogRepository#stateEvents}, at {@code instances.archived_at} and at the last state
+ *       event of an instance that no longer exists) ends its period at the marker, or at its {@code
+ *       DOWN} when it had one: archiving retires the instance without a state transition, so an
+ *       instance archived before it turned {@code DOWN} would otherwise stay open;
  *   <li>a server {@code stop} event ({@code app_id} and {@code instance_id} null) starts a {@value
  *       #SERVER_DOWN} outage of every application, the next {@code start} ends it.
  * </ul>
  *
  * The last event before the range tells whether a period was already going on at its start (its
- * time is the period start). Spans are clipped to the range; one that has not ended by the end of
- * the range ends there, or has no end ({@code to} null) when the range reaches the present (it is
- * still going on); its length so far decides whether an open period is an outage yet.
+ * time is the period start); the first state event or agent start after the range tells how a
+ * period going on at its end ends (so that a range that ends between a DOWN and the same process's
+ * reconnect shades what a longer range shades). Spans are clipped to the range; one that has not
+ * ended by the end of the range ends there, or has no end ({@code to} null) when the range reaches
+ * the present (it is still going on: the instance is {@code STALE} or {@code BUSY}); its length so
+ * far decides whether an open period is an outage yet. While an instance is {@code DOWN} and has
+ * not come back, its period ends at the {@code DOWN}; when the same process comes back later, the
+ * period runs to that reconnect from then on. Rows of one time are read agent {@code start} first,
+ * then state transitions, then the markers.
  */
 public final class Outages {
 
@@ -66,10 +85,24 @@ public final class Outages {
   /** The default {@code argos.collector.outage-min} (ADR-0011 C-321). */
   public static final Duration DEFAULT_OUTAGE_MIN = Duration.ofSeconds(10);
 
+  /** The type of a state transition row. */
+  public static final String STATE = "state";
+
+  /** The type of an agent start row of an instance (a new agent process, C-240 (1)). */
+  public static final String AGENT_START = "start";
+
+  /** The type of the marker row of an archived instance (at {@code instances.archived_at}). */
+  public static final String ARCHIVED = "archived";
+
+  /** The type of the marker row of a deleted instance (at its last state event). */
+  public static final String DELETED = "deleted";
+
   private static final Set<String> REASONS = Set.of(SESSION_LOST, SERVER_DOWN, QUEUE_OVERFLOW);
   private static final Set<String> LOST_STATES = Set.of("STALE", "DOWN");
+  private static final String DOWN = "DOWN";
   private static final String BUSY = "BUSY";
   private static final Set<String> UP_STATES = Set.of("UP", "WARN");
+  private static final Set<String> INSTANCE_TYPES = Set.of(STATE, AGENT_START, ARCHIVED, DELETED);
 
   /** Sort key of server events (no instance). */
   private static final int SERVER = -1;
@@ -122,7 +155,9 @@ public final class Outages {
   /**
    * The outages and pauses of {@code [from, to)} (the class comment).
    *
-   * @param events the state events of the range and the last one before it (any order)
+   * @param events the state events and agent starts of the range, the last state event before it,
+   *     the first state event or agent start after it, and the archived and deleted markers (any
+   *     order; {@code CatalogRepository#stateEvents})
    * @param instances the instances to report (every instance when empty); server outages always
    * @param now the present: a span still going on at the end of a range that reaches it has no end
    * @param outageMin shorter periods with {@code STALE} or {@code DOWN} are no outage
@@ -143,7 +178,7 @@ public final class Outages {
       if (key == SERVER && !(e.type().equals("start") || e.type().equals("stop"))) {
         continue;
       }
-      if (key != SERVER && !e.type().equals("state")) {
+      if (key != SERVER && !INSTANCE_TYPES.contains(e.type())) {
         continue;
       }
       byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(e);
@@ -155,16 +190,29 @@ public final class Outages {
     for (Map.Entry<Integer, List<StateEventRecord>> entry : byKey.entrySet()) {
       int key = entry.getKey();
       List<StateEventRecord> list = new ArrayList<>(entry.getValue());
-      list.sort(Comparator.comparing(StateEventRecord::ts));
       if (key == SERVER) {
+        list.sort(Comparator.comparing(StateEventRecord::ts));
         serverOutages(list, from, to, live, out);
         continue;
       }
+      list.sort(Comparator.comparing(StateEventRecord::ts).thenComparingInt(Outages::rank));
       Period p = null;
       for (StateEventRecord e : list) {
+        String type = e.type();
+        if (!STATE.equals(type)) {
+          // An agent start (a new process) or the instance's archive or deletion: whatever was
+          // going on ended, at the DOWN of a dead process or at this row (C-345 (4)).
+          if (p != null) {
+            p.close(p.endAt(e.ts()), null, key, from, to, outageMin, out, pauses);
+            p = null;
+          }
+          continue;
+        }
         String state = e.toState() == null ? "" : e.toState().toUpperCase(Locale.ROOT);
         if (UP_STATES.contains(state)) {
           if (p != null) {
+            // Without an agent start since the DOWN, the same process is back: it was alive and
+            // its data may be missing up to here.
             p.close(e.ts(), e.maxPauseMs(), key, from, to, outageMin, out, pauses);
             p = null;
           }
@@ -177,13 +225,21 @@ public final class Outages {
             p.lost = true;
             p.reason = reason(e.reason());
           }
+          if (DOWN.equals(state) && p.downAt == null) {
+            p.downAt = e.ts();
+          }
         } else if (BUSY.equals(state) && p == null) {
           p = new Period(e.ts());
           p.cause = e.cause();
         }
       }
       if (p != null) {
-        p.open(end, live, key, from, to, outageMin, out, pauses);
+        if (p.downAt != null) {
+          // A dead instance (C-345 (4)): no data, not missing data, from its DOWN on.
+          p.close(p.downAt, null, key, from, to, outageMin, out, pauses);
+        } else {
+          p.open(end, live, key, from, to, outageMin, out, pauses);
+        }
       }
     }
     out.sort(
@@ -223,6 +279,15 @@ public final class Outages {
     return REASONS.contains(r) ? r : SESSION_LOST;
   }
 
+  /** The order of an instance's rows of one time: agent start, state, markers. */
+  private static int rank(StateEventRecord e) {
+    return switch (e.type()) {
+      case AGENT_START -> 0;
+      case STATE -> 1;
+      default -> 2;
+    };
+  }
+
   /** An abnormal period of one instance being read. */
   private static final class Period {
     final Instant start;
@@ -230,8 +295,16 @@ public final class Outages {
     String reason;
     String cause;
 
+    /** The first DOWN of the period (not after an AgentBye), or null. */
+    Instant downAt;
+
     Period(Instant start) {
       this.start = start;
+    }
+
+    /** Where the period ends when the instance is gone at {@code at}: its DOWN, else {@code at}. */
+    Instant endAt(Instant at) {
+      return downAt != null && downAt.isBefore(at) ? downAt : at;
     }
 
     /** The period ended at {@code end} (a transition to UP or WARN). */

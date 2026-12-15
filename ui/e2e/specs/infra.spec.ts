@@ -20,6 +20,9 @@
 // - T-E2E-infra-5: the install command and the collector configuration are the server's for the
 //   chosen options (GET /admin/host-agents/config with the same query).
 // - T-E2E-infra-6: a viewer has no integrations screen (403) and no install link on /hosts.
+// - T-E2E-infra-7: remote settings (C-342): the profiles card lists the built-in Default, and the
+//   remote install command and configuration are the server's for the same Argos address and
+//   policy flags; the firewall note names the API port.
 import type { Page } from '@playwright/test';
 
 import type { HostToken } from '../../src/api/admin/hostAgents';
@@ -34,6 +37,7 @@ import { waitFor } from '../stack/wait';
 const REQ = { type: 'req', description: 'C-333' };
 const REQ_KAFKA = { type: 'req', description: 'C-335' };
 const REQ_HOST = { type: 'req', description: 'C-336' };
+const REQ_REMOTE = { type: 'req', description: 'C-342' };
 /** AWS and Kafka secrets write-only (SEC-141); the host token shown once (SEC-142). */
 const SEC_SECRET = { type: 'req', description: 'SEC-141' };
 const SEC_TOKEN = { type: 'req', description: 'SEC-142' };
@@ -277,6 +281,40 @@ test.describe('infrastructure screens (C-333~C-337)', () => {
       await expect(install.getByTestId('infra-host-install-config')).toContainText(
         answer.config.split('\n')[0] ?? '',
       );
+    },
+  );
+
+  test(
+    'T-E2E-infra-7 remote settings: Default in the profiles and the remote install command is the server answer',
+    { annotation: [REQ_REMOTE] },
+    async ({ page, apiAs }) => {
+      const admin = await apiAs('admin');
+      await openTab(page, 'hosts', 'infra-host-profiles');
+      await expect(
+        page.getByTestId('infra-host-profiles').locator('[data-built-in="true"]'),
+      ).toHaveCount(1, { timeout: 30_000 });
+      const install = page.getByTestId('infra-host-install');
+      await install.getByTestId('infra-host-install-mode-remote').click();
+      await install.getByTestId('infra-host-install-remote-server').fill('argos.example.test:9100');
+      await install.getByTestId('infra-host-install-api-url').fill('https://argos.example.test');
+      await install.getByTestId('infra-host-install-log-roots').fill('/srv/app');
+      const command = install.getByTestId('infra-host-install-remote-command');
+      await expect(command).toContainText('--api-url https://argos.example.test', {
+        timeout: 30_000,
+      });
+      const answer = await admin.data<{ install_command: string; config: string }>(
+        '/admin/host-agents/config',
+        {
+          server: 'argos.example.test:9100',
+          api_url: 'https://argos.example.test',
+          allow_log_root: ['/srv/app'],
+        },
+      );
+      await expect(command).toContainText(answer.install_command.split('\n')[0] ?? '');
+      await expect(install.getByTestId('infra-host-install-remote-config')).toContainText(
+        answer.config.split('\n')[0] ?? '',
+      );
+      await expect(install.getByTestId('infra-host-install-firewall-api')).toBeVisible();
     },
   );
 });

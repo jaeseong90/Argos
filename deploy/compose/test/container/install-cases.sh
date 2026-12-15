@@ -199,7 +199,7 @@ env_mode() { [ "$(mode_of .env)" = "-rw-------" ]; }
 check "T-BLD-042 install: .env stays 0600" env_mode
 server_tls() {
   cmp -s tls/server.crt "$PKI/wild-fullchain.pem" || { echo "tls/server.crt is not the full chain"; return 1; }
-  [ "$(head -n 1 tls/server.key)" = "-----BEGIN PRIVATE KEY-----" ] || { echo "tls/server.key is not PKCS#8"; return 1; }
+  [ "$(head -n 1 tls/server.key)" = "-----BEGIN PRIVATE KEY-----" ] || { echo "tls/server.key is not PKCS#8"; return 1; } # gitleaks:allow (PEM header check, no key)
   [ "$(mode_of tls/server.key)" = "-rw-------" ] || { echo "tls/server.key is $(mode_of tls/server.key)"; return 1; }
   [ "$(owner_of tls/server.key)" = 10001 ] || { echo "tls/server.key belongs to $(owner_of tls/server.key)"; return 1; }
   [ "$(mode_of tls/server.crt)" = "-rw-r--r--" ] || { echo "tls/server.crt is $(mode_of tls/server.crt)"; return 1; }
@@ -375,5 +375,33 @@ bundle_loaded() { grep -qx "load -i $BUNDLE/argos-server-image.tar.gz" "$LOG" ||
 check "T-BLD-043 bundle: the bundled image archive is loaded without --image-tar" bundle_loaded
 bundle_installed() { [ -f "$BUNDLE/deploy/compose/.env" ] && [ -f "$BUNDLE/deploy/compose/tls/server.crt" ]; }
 check "T-BLD-043 bundle: .env and tls/ are in deploy/compose of the bundle" bundle_installed
+
+# T-SV-740 (ADR-0011 C-339 (6)): on the installed host (.env exists) a tampered bundle file stops
+# the run (an upgrade) with exit 1 before anything changes; .env and compose.override.yaml are not
+# in SHA256SUMS, so local settings there do not stop it.
+cp "$BUNDLE/deploy/compose/.env" "$WORK.env.before"
+printf 'services: {}\n' >"$BUNDLE/deploy/compose/compose.override.yaml"
+printf 'tampered\n' >>"$BUNDLE/deploy/compose/argos-compose.sh"
+: >"$LOG"
+expect_exit 1 "T-SV-740 bundle: a file that differs from SHA256SUMS stops a run on the installed host (exit 1)" \
+  env FAKE_IMAGE_SERVER=argos-server:9.9.9 sh "$BUNDLE/argos-install.sh"
+output_has "deploy/compose/argos-compose.sh: FAILED" "T-SV-740 bundle: the changed file is named"
+output_has "restore these files from a fresh copy of the bundle" "T-SV-740 bundle: the message says what to do"
+output_lacks "compose.override.yaml: FAILED" "T-SV-740 bundle: compose.override.yaml is not checked"
+upgrade_untouched() {
+  cmp -s "$WORK.env.before" "$BUNDLE/deploy/compose/.env" && ! grep -qE '^load |(^| )up( |$)' "$LOG" || { cat "$LOG"; return 1; }
+}
+check "T-SV-740 bundle: .env unchanged, no image loaded, nothing started" upgrade_untouched
+cp "$SRC/argos-compose.sh" "$BUNDLE/deploy/compose/argos-compose.sh"
+rm -f "$BUNDLE/deploy/compose/README.md"
+expect_exit 1 "T-SV-740 bundle: a missing file of the bundle stops the run on the installed host (exit 1)" \
+  env FAKE_IMAGE_SERVER=argos-server:9.9.9 sh "$BUNDLE/argos-install.sh"
+output_has "deploy/compose/README.md: FAILED open or read" "T-SV-740 bundle: the missing file is named"
+cp "$SRC/README.md" "$BUNDLE/deploy/compose/README.md"
+rm -f "$BUNDLE/deploy/compose/compose.override.yaml"
+: >"$LOG"
+expect_exit 0 "T-SV-740 bundle: the restored bundle runs again on the installed host" \
+  env FAKE_IMAGE_SERVER=argos-server:9.9.9 sh "$BUNDLE/argos-install.sh"
+output_has "bundle files match SHA256SUMS" "T-SV-740 bundle: the checksums match again"
 
 finish

@@ -6,6 +6,11 @@
 // (`GET /hosts/{entityId}`), and the EC2 facts of the AWS integration (`GET /aws/ec2/instances`,
 // `GET /aws/ec2/instances/{entityId}`, keyed by the host entity). Generated types only (03 §3.3);
 // host, tag and process names are collected strings (Untrusted, SafeText only).
+// ADR-0011 C-342~C-344 (docs/27 §3.3.11, §3.3.12): a host agent host's remote settings (the
+// `settings` of the list and detail), its top processes at a time (`GET /hosts/{id}/processes`,
+// executable names only, never a pid, command line or owner), its local HTTP checks (`/checks`,
+// names only, never the URL), the agent's own health (`/agent-health`) and its log sources,
+// configured against seen (`/log-sources`).
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 
 import { api, unwrap, type Enveloped, type EnvelopeOf } from './client';
@@ -23,6 +28,16 @@ export type HostNginx = Schemas['NginxRow'];
 export type HostInstanceRef = Schemas['InstanceRef'];
 export type Ec2Instance = Schemas['Ec2InstanceView'];
 export type Ec2ScheduledEvent = Schemas['ScheduledEventView'];
+export type HostSettings = Schemas['HostSettingsFacts'];
+export type HostTopProcesses = Schemas['HostProcesses'];
+export type HostTopProcess = Schemas['HostProcess'];
+export type HostHttpChecks = Schemas['HostHttpChecks'];
+export type HostHttpCheck = Schemas['HostHttpCheck'];
+export type HostAgentHealth = Schemas['HostAgentHealth'];
+export type HostAgentQueue = Schemas['HostAgentQueue'];
+export type HostLogSources = Schemas['LogSources'];
+export type HostLogSource = Schemas['LogSource'];
+export type HostSeenFile = Schemas['SeenFile'];
 
 /** Refresh of the host screens (the server's figures are the last five minutes). */
 export const HOSTS_REFRESH_MS = 30_000;
@@ -40,6 +55,12 @@ export const HOST_TAG_FILTERS_MAX = 20;
 /** Most rows of one host list request. */
 export const HOSTS_LIMIT = 500;
 
+/** The sorts of the top processes (HostAgentDataController). */
+export const HOST_PROCESS_SORTS = ['cpu', 'memory'] as const;
+export type HostProcessSort = (typeof HOST_PROCESS_SORTS)[number];
+/** Days the top processes are kept (CH V012 TTL): the earliest time worth asking for. */
+export const HOST_PROCESSES_KEPT_DAYS = 8;
+
 export interface HostListParams {
   /** Part of the name or an alias. */
   readonly q?: string;
@@ -55,6 +76,11 @@ export const hostKeys = {
   detail: (entityId: string) => ['hosts', 'detail', entityId] as const,
   ec2: () => ['hosts', 'ec2'] as const,
   ec2One: (entityId: string) => ['hosts', 'ec2', entityId] as const,
+  processes: (entityId: string, at: string | null, sort: HostProcessSort) =>
+    ['hosts', 'processes', entityId, at, sort] as const,
+  checks: (entityId: string) => ['hosts', 'checks', entityId] as const,
+  agentHealth: (entityId: string) => ['hosts', 'agent-health', entityId] as const,
+  logSources: (entityId: string) => ['hosts', 'log-sources', entityId] as const,
 };
 
 function signalOf(signal: AbortSignal | undefined): { signal?: AbortSignal } {
@@ -129,6 +155,67 @@ export async function getEc2Instance(entityId: string, signal?: AbortSignal): Pr
   return result.data;
 }
 
+/**
+ * The top processes scrape newest at or before `at` (ISO time; null: now) within 2 minutes, by
+ * executable name, sorted by CPU or resident memory.
+ */
+export async function getHostProcesses(
+  entityId: string,
+  at: string | null,
+  sort: HostProcessSort,
+  signal?: AbortSignal,
+): Promise<HostTopProcesses> {
+  const result = await unwrap<EnvelopeOf<'/api/v1/hosts/{entityId}/processes', 'get'>>(
+    api().client.GET('/api/v1/hosts/{entityId}/processes', {
+      params: { path: { entityId }, query: { ...(at === null ? {} : { at }), sort } },
+      ...signalOf(signal),
+    }),
+  );
+  return result.data;
+}
+
+/** The host's local HTTP checks of the last 12 hours (names only, never the URL). */
+export async function getHostChecks(
+  entityId: string,
+  signal?: AbortSignal,
+): Promise<HostHttpChecks> {
+  const result = await unwrap<EnvelopeOf<'/api/v1/hosts/{entityId}/checks', 'get'>>(
+    api().client.GET('/api/v1/hosts/{entityId}/checks', {
+      params: { path: { entityId } },
+      ...signalOf(signal),
+    }),
+  );
+  return result.data;
+}
+
+/** The host agent's own health: its queues, what it gave up sending or refused, memory, uptime. */
+export async function getHostAgentHealth(
+  entityId: string,
+  signal?: AbortSignal,
+): Promise<HostAgentHealth> {
+  const result = await unwrap<EnvelopeOf<'/api/v1/hosts/{entityId}/agent-health', 'get'>>(
+    api().client.GET('/api/v1/hosts/{entityId}/agent-health', {
+      params: { path: { entityId } },
+      ...signalOf(signal),
+    }),
+  );
+  return result.data;
+}
+
+/** The log sources of the applied settings with the files each matched in 24 hours. */
+export async function getHostLogSources(
+  entityId: string,
+  signal?: AbortSignal,
+): Promise<HostLogSources> {
+  const result = await unwrap<EnvelopeOf<'/api/v1/hosts/{entityId}/log-sources', 'get'>>(
+    api().client.GET('/api/v1/hosts/{entityId}/log-sources', {
+      params: { path: { entityId } },
+      ...signalOf(signal),
+    }),
+  );
+  return result.data;
+}
+
 export function useHosts(
   params: HostListParams,
   enabled = true,
@@ -170,6 +257,60 @@ export function useEc2Instance(entityId: string, enabled: boolean): UseQueryResu
     queryFn: ({ signal }) => getEc2Instance(entityId, signal),
     enabled,
     retry: false,
+    refetchInterval: HOSTS_REFRESH_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+/** The top processes at `at` (null: now, refreshed with the screen). */
+export function useHostProcesses(
+  entityId: string,
+  at: string | null,
+  sort: HostProcessSort,
+  enabled: boolean,
+): UseQueryResult<HostTopProcesses> {
+  return useQuery({
+    queryKey: hostKeys.processes(entityId, at, sort),
+    queryFn: ({ signal }) => getHostProcesses(entityId, at, sort, signal),
+    enabled,
+    placeholderData: keepPreviousData,
+    ...(at === null
+      ? { refetchInterval: HOSTS_REFRESH_MS, refetchIntervalInBackground: false }
+      : {}),
+  });
+}
+
+export function useHostChecks(entityId: string, enabled: boolean): UseQueryResult<HostHttpChecks> {
+  return useQuery({
+    queryKey: hostKeys.checks(entityId),
+    queryFn: ({ signal }) => getHostChecks(entityId, signal),
+    enabled,
+    refetchInterval: HOSTS_REFRESH_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useHostAgentHealth(
+  entityId: string,
+  enabled: boolean,
+): UseQueryResult<HostAgentHealth> {
+  return useQuery({
+    queryKey: hostKeys.agentHealth(entityId),
+    queryFn: ({ signal }) => getHostAgentHealth(entityId, signal),
+    enabled,
+    refetchInterval: HOSTS_REFRESH_MS,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useHostLogSources(
+  entityId: string,
+  enabled: boolean,
+): UseQueryResult<HostLogSources> {
+  return useQuery({
+    queryKey: hostKeys.logSources(entityId),
+    queryFn: ({ signal }) => getHostLogSources(entityId, signal),
+    enabled,
     refetchInterval: HOSTS_REFRESH_MS,
     refetchIntervalInBackground: false,
   });

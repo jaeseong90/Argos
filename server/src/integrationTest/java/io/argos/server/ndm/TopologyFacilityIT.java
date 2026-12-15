@@ -605,6 +605,57 @@ class TopologyFacilityIT {
     assertThat(last.reason()).isEqualTo("deleted");
   }
 
+  @Test
+  @Order(7)
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-846 a disabled device (monitoring off) draws none of the LLDP or CDP neighbours it"
+          + " reported before: its unmanaged neighbour and that link leave the topology, its own"
+          + " node stays with what enabled devices see of it; enabled again, they are back")
+  void disabledDeviceNeighbours() {
+    String query = "?include_unmanaged=true&include_dependencies=true";
+    server.bean(TopologyService.class).invalidate();
+    JsonNode before = graph(admin, query);
+    assertThat(byId(before.path("nodes")).keySet()).contains(entC, phoneNode);
+    assertThat(link(before, TopologyGraph.linkId(entC, phoneNode))).isNotNull();
+
+    ApiResponse off =
+        admin.put(
+            "/api/v1/admin/network/devices/" + deviceC,
+            Map.of("address", "127.0.0.7", "enabled", false));
+    assertThat(off.status()).as(off.body()).isEqualTo(200);
+    assertThat(off.json().path("data").path("enabled").asBoolean()).isFalse();
+    try {
+      server.bean(TopologyService.class).invalidate();
+      JsonNode g = graph(admin, query);
+      Map<String, JsonNode> nodes = byId(g.path("nodes"));
+      assertThat(nodes.keySet())
+          .as("the disabled device stays; its old neighbour does not")
+          .contains(entA, entB, entC)
+          .doesNotContain(phoneNode);
+      assertThat(link(g, TopologyGraph.linkId(entC, phoneNode))).isNull();
+      assertThat(nodes.get(entC).path("neighbors_stale").asBoolean())
+          .as("a disabled device's neighbour table is not stale, it is not read")
+          .isFalse();
+      assertThat(link(g, linkAb)).as("the enabled devices' link").isNotNull();
+      assertThat(g.path("dependencies").size())
+          .as("the administrator dependency is not a neighbour row")
+          .isEqualTo(1);
+      // the topology impact list reads the same graph
+      assertThat(g.toString()).doesNotContain("lobby-phone");
+    } finally {
+      ApiResponse on =
+          admin.put(
+              "/api/v1/admin/network/devices/" + deviceC,
+              Map.of("address", "127.0.0.7", "enabled", true));
+      assertThat(on.status()).as(on.body()).isEqualTo(200);
+    }
+    server.bean(TopologyService.class).invalidate();
+    JsonNode back = graph(admin, query);
+    assertThat(byId(back.path("nodes")).keySet()).contains(entC, phoneNode);
+    assertThat(link(back, TopologyGraph.linkId(entC, phoneNode))).isNotNull();
+  }
+
   // =============================================================================================
   // facility
   // =============================================================================================

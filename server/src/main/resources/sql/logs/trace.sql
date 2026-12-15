@@ -17,7 +17,11 @@ SELECT toUnixTimestamp64Milli(ts) AS ts_ms,
        exception_class,
        stack,
        truncated,
-       mdc
+       mdc,
+       entity_id,
+       source,
+       file,
+       attributes
 FROM {db}.{p}logs
 PREWHERE ts >= {from:DateTime64(3, 'UTC')} AND ts < {to:DateTime64(3, 'UTC')}
      AND ({all:UInt8} = 1 OR app_id IN {apps:Array(UInt32)})

@@ -11,7 +11,12 @@
 // and its connection test naming the failing step; host agents: a token shown once at issue and
 // never again, revoke with confirmation, retire and reactivate a host, the install command and the
 // collector configuration from the server for the chosen options. Collected strings are text.
-// Requirements (test/README.md §5): { type: 'req', description: 'C-333' }, { type: 'req', description: 'C-334' }, { type: 'req', description: 'C-335' }, { type: 'req', description: 'C-336' }, { type: 'req', description: 'SEC-141' }, { type: 'req', description: 'SEC-142' }
+// T-UI-669~674 (ADR-0011 C-339, C-340, C-341, LOGS-UI): a host token with its teams (at most 20)
+// and an expiry or the explicit "Never expires" (an empty days field is refused); the token list
+// with teams, hosts and expiry; each host's token and "Rebind" behind a confirmation that says what
+// happens (unbind, or bind to another active token); the log options of the install form with the
+// server's rules and the notes on CAP_DAC_READ_SEARCH and the disk queue.
+// Requirements (test/README.md §5): { type: 'req', description: 'C-333' }, { type: 'req', description: 'C-334' }, { type: 'req', description: 'C-335' }, { type: 'req', description: 'C-336' }, { type: 'req', description: 'SEC-141' }, { type: 'req', description: 'SEC-142' }, { type: 'req', description: 'C-339' }, { type: 'req', description: 'C-340' }, { type: 'req', description: 'C-341' }
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -30,7 +35,14 @@ import {
   resetShellState,
   signedIn,
 } from '../../../../test/renderApp';
-import { HOST_NGINX_MAX, isNginxStatusUrl } from '../../../api/admin/hostAgents';
+import {
+  HOST_JOURNALD_UNITS_MAX,
+  HOST_LOGS_MAX,
+  HOST_NGINX_MAX,
+  isLogLine,
+  isLogPath,
+  isNginxStatusUrl,
+} from '../../../api/admin/hostAgents';
 import {
   findInjectedMarkup,
   XSS_PAYLOADS,
@@ -56,12 +68,14 @@ import {
   TOKEN_ID,
 } from '../../infra/testing/fixtures';
 
+import { logProblems } from './HostAgentsTab';
+
 let stub: ApiStub;
 const FIND = { timeout: 5000 };
 const XSS = XSS_PAYLOADS[0] ?? '<img src=x onerror=alert(1)>';
 const FAKE_KEY_ID = 'AKIAFAKEFAKEFAKEFAKE';
 const FAKE_SECRET = 'fakeFAKEfakeFAKEfakeFAKEfakeFAKEfakeFAKE';
-const ISSUED_TOKEN = 'argos_h_ab12_9f8e7d6c5b4a39281706f5e4d3c2b1a0';
+const ISSUED_TOKEN = 'argos_h_ab12_9f8e7d6c5b4a39281706f5e4d3c2b1a0'; // gitleaks:allow (fake test token)
 
 beforeAll(preloadRoutes, PRELOAD_TIMEOUT_MS);
 
@@ -554,6 +568,37 @@ describe('T-UI-634~639 host agents', () => {
     expect(document.body).not.toHaveTextContent(ISSUED_TOKEN);
   });
 
+  // Rule changed by LOGS-UI (ADR-0011 C-339 (3), "the no-expiry choice explicit"): no expiry is
+  // the "Never expires" check box, no longer what an empty days field means (T-UI-670 checks that
+  // an empty field is refused).
+  it('T-UI-634 "Never expires" is the explicit choice of no expiry (the server default is 365 days)', async () => {
+    stub.on('POST /api/v1/admin/host-agents/tokens', () =>
+      envelope({
+        token_id: '44444444-4444-4555-8666-777777777777',
+        name: 'rocky-never',
+        prefix: 'argos_h_ab12',
+        token: ISSUED_TOKEN,
+        expires_at: null,
+        collector_address: null,
+      }),
+    );
+    await openTab('hosts', 'infra-host-tokens');
+    fireEvent.click(await screen.findByTestId('infra-host-token-issue', {}, FIND));
+    await screen.findByTestId('infra-host-token-form', {}, FIND);
+    type('infra-host-token-name', 'rocky-never');
+    fireEvent.click(screen.getByTestId('infra-host-token-no-expiry'));
+    expect(screen.getByTestId('infra-host-token-days')).toBeDisabled();
+    expect(screen.getByTestId('infra-host-token-no-expiry-warning')).toHaveTextContent(
+      enInfra.hostAdmin.token.noExpiryWarning,
+    );
+    fireEvent.click(screen.getByTestId('infra-host-token-submit'));
+    await screen.findByTestId('infra-host-token-issued', {}, FIND);
+    expect(lastBody('POST /api/v1/admin/host-agents/tokens')).toEqual({
+      name: 'rocky-never',
+      no_expiry: true,
+    });
+  });
+
   it('T-UI-635 revoking a token asks first and then calls the server', async () => {
     stub.on(`DELETE /api/v1/admin/host-agents/tokens/${TOKEN_ID}`, () => noContent());
     const tokens = await openTab('hosts', 'infra-host-tokens');
@@ -706,5 +751,409 @@ describe('T-UI-634~639 host agents', () => {
     expect(findInjectedMarkup(agents)).toEqual([]);
     expect(findInjectedMarkup(tokens)).toEqual([]);
     expect(xssFired()).toBe(false);
+  });
+});
+
+describe('T-UI-669~674 host tokens with teams and expiry, rebinding, log options', () => {
+  const PAYMENTS = 'aaaaaaaa-0000-4000-8000-000000000001';
+  const OTHER_TOKEN = '55555555-5555-4555-8555-555555555555';
+
+  function issued(name: string): Response {
+    return envelope({
+      token_id: '44444444-4444-4555-8666-777777777777',
+      name,
+      prefix: 'argos_h_ab12',
+      token: ISSUED_TOKEN,
+      expires_at: '2027-12-14T00:00:00.000Z',
+      collector_address: null,
+    });
+  }
+
+  async function openIssueForm(): Promise<HTMLElement> {
+    await openTab('hosts', 'infra-host-tokens');
+    fireEvent.click(await screen.findByTestId('infra-host-token-issue', {}, FIND));
+    return screen.findByTestId('infra-host-token-form', {}, FIND);
+  }
+
+  function lastConfigQuery(): URLSearchParams | undefined {
+    return stub.calls('GET /api/v1/admin/host-agents/config').at(-1)?.query;
+  }
+
+  it('T-UI-669 a token is issued with the chosen teams (the default expiry stays 365 days)', async () => {
+    stub.on('POST /api/v1/admin/host-agents/tokens', () => issued('rocky-pay'));
+    const form = await openIssueForm();
+    type('infra-host-token-name', 'rocky-pay');
+    expect(within(form).getByTestId('infra-host-token-team-picker')).toHaveTextContent(
+      enInfra.hostAdmin.token.teamsHelp.replace('{{max}}', '20'),
+    );
+    const teams = await within(form).findAllByTestId('infra-host-token-team', {}, FIND);
+    expect(teams).toHaveLength(1);
+    expect(teams[0]?.closest('label')).toHaveTextContent('Payments');
+    fireEvent.click(teams[0] as HTMLElement);
+    fireEvent.click(screen.getByTestId('infra-host-token-submit'));
+    await screen.findByTestId('infra-host-token-issued', {}, FIND);
+    expect(lastBody('POST /api/v1/admin/host-agents/tokens')).toEqual({
+      name: 'rocky-pay',
+      expires_in_days: 365,
+      teams: [PAYMENTS],
+    });
+  });
+
+  it('T-UI-669 at most 20 teams can be chosen: the others are disabled once 20 are ticked', async () => {
+    stub.on('GET /api/v1/teams', () =>
+      envelope(
+        Array.from({ length: 21 }, (_, i) => ({
+          id: `aaaaaaaa-0000-4000-8000-${String(i).padStart(12, '0')}`,
+          name: `Team ${String(i)}`,
+          description: null,
+          member_count: 0,
+          mine: false,
+          app_ids: [],
+        })),
+      ),
+    );
+    const form = await openIssueForm();
+    const boxes = await within(form).findAllByTestId('infra-host-token-team', {}, FIND);
+    expect(boxes).toHaveLength(21);
+    for (const box of boxes.slice(0, 20)) fireEvent.click(box);
+    expect(boxes[20]).toBeDisabled();
+    expect(boxes[0]).toBeEnabled();
+  });
+
+  it('T-UI-670 an empty expiry is refused: no expiry is only the explicit choice', async () => {
+    stub.on('POST /api/v1/admin/host-agents/tokens', () => issued('rocky-x'));
+    await openIssueForm();
+    type('infra-host-token-name', 'rocky-x');
+    type('infra-host-token-days', '');
+    fireEvent.click(screen.getByTestId('infra-host-token-submit'));
+    expect(await screen.findByTestId('infra-host-token-days-error', {}, FIND)).toHaveTextContent(
+      enInfra.hostAdmin.token.daysError.replace('{{max}}', '3650'),
+    );
+    expect(stub.calls('POST /api/v1/admin/host-agents/tokens')).toHaveLength(0);
+    type('infra-host-token-days', '30');
+    fireEvent.click(screen.getByTestId('infra-host-token-submit'));
+    await screen.findByTestId('infra-host-token-issued', {}, FIND);
+    expect(lastBody('POST /api/v1/admin/host-agents/tokens')).toEqual({
+      name: 'rocky-x',
+      expires_in_days: 30,
+    });
+  });
+
+  it('T-UI-671 the token list shows teams, bound hosts and the expiry, "Never" without one', async () => {
+    stub.on('GET /api/v1/admin/host-agents/tokens', () =>
+      envelope([
+        hostToken({ teams: [{ id: PAYMENTS, name: 'Payments' }], hosts: 2 }),
+        hostToken({
+          token_id: OTHER_TOKEN,
+          name: 'rocky-30d',
+          prefix: 'argos_h_cd34',
+          teams: [],
+          hosts: 0,
+          expires_at: '2027-01-13T00:00:00.000Z',
+        }),
+      ]),
+    );
+    const tokens = await openTab('hosts', 'infra-host-tokens');
+    const rows = await within(tokens.panel).findAllByTestId('infra-host-token-state', {}, FIND);
+    const first = rows[0]?.closest('tr') as HTMLElement;
+    const second = rows[1]?.closest('tr') as HTMLElement;
+    expect(within(first).getByTestId('infra-host-token-teams')).toHaveTextContent('Payments');
+    expect(within(first).getByTestId('infra-host-token-expires')).toHaveTextContent(
+      enInfra.hostAdmin.token.never,
+    );
+    expect(first).toHaveTextContent('2');
+    expect(second).toHaveTextContent(enInfra.hostAdmin.token.noTeams);
+    const expiry = within(second).getByTestId('infra-host-token-expires');
+    expect(expiry.querySelector('time')).toHaveAttribute('datetime', '2027-01-13T00:00:00.000Z');
+  });
+
+  it('T-UI-672 each host shows its token; Rebind says what it does, Cancel sends nothing, OK unbinds', async () => {
+    stub.on('GET /api/v1/admin/host-agents', () =>
+      envelope([
+        hostAgentRow(HOST_ROCKY, 'rocky-web-1'),
+        hostAgentRow(HOST_DOWN, 'rocky-db-1', { up: false, token_id: null, bound_at: null }),
+      ]),
+    );
+    stub.on(`POST /api/v1/admin/host-agents/${HOST_ROCKY}/rebind`, () =>
+      envelope(hostAgentRow(HOST_ROCKY, 'rocky-web-1', { token_id: null, bound_at: null })),
+    );
+    await openTab('hosts', 'infra-host-tokens');
+    const agents = await screen.findByTestId('infra-host-agents', {}, FIND);
+    await waitFor(() => {
+      expect(within(agents).getAllByTestId('infra-host-agent-token')[1]).toHaveTextContent(
+        'argos_h_ab12',
+      );
+    }, FIND);
+    const [down, rocky] = within(agents).getAllByTestId('infra-host-agent-link');
+    expect(
+      within(down?.closest('tr') as HTMLElement).getByTestId('infra-host-agent-token'),
+    ).toHaveTextContent(enInfra.hostAdmin.agent.unbound);
+    const row = rocky?.closest('tr') as HTMLElement;
+    let menu = await openRowMenu(row);
+    fireEvent.click(within(menu).getByTestId('infra-host-agent-rebind'));
+    let dialog = await screen.findByTestId('admin-confirm', {}, FIND);
+    expect(within(dialog).getByTestId('admin-confirm-impact')).toHaveTextContent(
+      enInfra.hostAdmin.agent.rebindUnbindImpact,
+    );
+    expect(within(dialog).getByTestId('infra-host-rebind-host')).toHaveTextContent('rocky-web-1');
+    fireEvent.click(within(dialog).getByTestId('admin-confirm-cancel'));
+    await waitFor(() => {
+      expect(screen.queryByTestId('admin-confirm')).toBeNull();
+    }, FIND);
+    expect(stub.calls(`POST /api/v1/admin/host-agents/${HOST_ROCKY}/rebind`)).toHaveLength(0);
+    menu = await openRowMenu(row);
+    fireEvent.click(within(menu).getByTestId('infra-host-agent-rebind'));
+    dialog = await screen.findByTestId('admin-confirm', {}, FIND);
+    fireEvent.click(within(dialog).getByTestId('admin-confirm-ok'));
+    await waitFor(() => {
+      expect(stub.calls(`POST /api/v1/admin/host-agents/${HOST_ROCKY}/rebind`)).toHaveLength(1);
+    }, FIND);
+    expect(lastBody(`POST /api/v1/admin/host-agents/${HOST_ROCKY}/rebind`)).toEqual({});
+  });
+
+  it('T-UI-672 Rebind to a chosen active token binds at once (other active tokens only)', async () => {
+    stub.on('GET /api/v1/admin/host-agents/tokens', () =>
+      envelope([
+        hostToken(),
+        hostToken({ token_id: OTHER_TOKEN, name: 'rocky-new', prefix: 'argos_h_cd34' }),
+        hostToken({
+          token_id: '66666666-6666-4666-8666-666666666666',
+          name: 'old',
+          prefix: 'argos_h_ef56',
+          state: 'revoked',
+        }),
+      ]),
+    );
+    stub.on(`POST /api/v1/admin/host-agents/${HOST_ROCKY}/rebind`, () =>
+      envelope(hostAgentRow(HOST_ROCKY, 'rocky-web-1', { token_id: OTHER_TOKEN })),
+    );
+    await openTab('hosts', 'infra-host-tokens');
+    const agents = await screen.findByTestId('infra-host-agents', {}, FIND);
+    const links = await within(agents).findAllByTestId('infra-host-agent-link', {}, FIND);
+    const menu = await openRowMenu(links[1]?.closest('tr') as HTMLElement);
+    fireEvent.click(within(menu).getByTestId('infra-host-agent-rebind'));
+    const dialog = await screen.findByTestId('admin-confirm', {}, FIND);
+    fireEvent.mouseDown(
+      within(within(dialog).getByTestId('infra-host-rebind-choice')).getByRole('combobox'),
+    );
+    // The bound token and a revoked one are not offered.
+    expect(screen.queryByTestId(`infra-host-rebind-token-${TOKEN_ID}`)).toBeNull();
+    expect(
+      screen.queryByTestId('infra-host-rebind-token-66666666-6666-4666-8666-666666666666'),
+    ).toBeNull();
+    fireEvent.click(await screen.findByTestId(`infra-host-rebind-token-${OTHER_TOKEN}`, {}, FIND));
+    await waitFor(() => {
+      expect(within(dialog).getByTestId('admin-confirm-impact')).toHaveTextContent(
+        enInfra.hostAdmin.agent.rebindBindImpact,
+      );
+    }, FIND);
+    fireEvent.click(within(dialog).getByTestId('admin-confirm-ok'));
+    await waitFor(() => {
+      expect(lastBody(`POST /api/v1/admin/host-agents/${HOST_ROCKY}/rebind`)).toEqual({
+        token_id: OTHER_TOKEN,
+      });
+    }, FIND);
+  });
+
+  it('T-UI-676 team names, token names and host names in the token list and the rebind dialog are text', async () => {
+    stub.on('GET /api/v1/teams', () =>
+      envelope([
+        { id: PAYMENTS, name: XSS, description: null, member_count: 1, mine: false, app_ids: [] },
+      ]),
+    );
+    stub.on('GET /api/v1/admin/host-agents/tokens', () =>
+      envelope([
+        hostToken({ name: XSS, teams: [{ id: PAYMENTS, name: XSS }] }),
+        hostToken({ token_id: OTHER_TOKEN, name: XSS, prefix: 'argos_h_cd34' }),
+      ]),
+    );
+    stub.on('GET /api/v1/admin/host-agents', () => envelope([hostAgentRow(HOST_ROCKY, XSS)]));
+    await openTab('hosts', 'infra-host-tokens');
+    const agents = await screen.findByTestId('infra-host-agents', {}, FIND);
+    const link = await within(agents).findByTestId('infra-host-agent-link', {}, FIND);
+    await waitFor(() => {
+      expect(within(agents).getByTestId('infra-host-agent-token')).toHaveTextContent(XSS);
+    }, FIND);
+    const menu = await openRowMenu(link.closest('tr') as HTMLElement);
+    fireEvent.click(within(menu).getByTestId('infra-host-agent-rebind'));
+    const dialog = await screen.findByTestId('admin-confirm', {}, FIND);
+    expect(within(dialog).getByTestId('infra-host-rebind-host')).toHaveTextContent(XSS);
+    fireEvent.mouseDown(
+      within(within(dialog).getByTestId('infra-host-rebind-choice')).getByRole('combobox'),
+    );
+    expect(
+      await screen.findByTestId(`infra-host-rebind-token-${OTHER_TOKEN}`, {}, FIND),
+    ).toHaveTextContent(XSS);
+    expect(findInjectedMarkup(dialog)).toEqual([]);
+    expect(
+      findInjectedMarkup(screen.getByTestId(`infra-host-rebind-token-${OTHER_TOKEN}`)),
+    ).toEqual([]);
+    fireEvent.click(within(dialog).getByTestId('admin-confirm-cancel'));
+    fireEvent.click(await screen.findByTestId('infra-host-token-issue', {}, FIND));
+    const form = await screen.findByTestId('infra-host-token-form', {}, FIND);
+    await waitFor(() => {
+      expect(within(form).getByTestId('infra-host-token-team-picker')).toHaveTextContent(XSS);
+    }, FIND);
+    expect(screen.getAllByTestId('infra-host-token-teams')[0]).toHaveTextContent(XSS);
+    // The issue form is the screen's own <form>; inside it nothing else may be markup.
+    expect(findInjectedMarkup(form).filter((f) => f !== 'element <form>')).toEqual([]);
+    expect(findInjectedMarkup(screen.getByTestId('infra-host-tokens'))).toEqual([]);
+    expect(findInjectedMarkup(agents)).toEqual([]);
+    expect(xssFired()).toBe(false);
+  });
+
+  it('T-UI-673 the log options reach the configuration request, with the notes on permissions and the queue', async () => {
+    await openTab('hosts', 'infra-host-tokens');
+    const install = await screen.findByTestId('infra-host-install', {}, FIND);
+    expect(within(install).queryByTestId('infra-host-install-logs-note')).toBeNull();
+    type('infra-host-install-logs', '/var/log/myapp/*.log=myapp\n/opt/app/logs/**/*.log');
+    type('infra-host-install-nginx-access', '/var/log/nginx/access.log');
+    type('infra-host-install-nginx-error', '/var/log/nginx/error.log');
+    fireEvent.click(within(install).getByTestId('infra-host-install-journald'));
+    type('infra-host-install-journald-units', 'sshd.service, crond.service');
+    await waitFor(
+      () => {
+        const query = lastConfigQuery();
+        expect(query?.getAll('log')).toEqual([
+          '/var/log/myapp/*.log=myapp',
+          '/opt/app/logs/**/*.log',
+        ]);
+        expect(query?.getAll('nginx_access_log')).toEqual(['/var/log/nginx/access.log']);
+        expect(query?.getAll('nginx_error_log')).toEqual(['/var/log/nginx/error.log']);
+        expect(query?.get('journald')).toBe('true');
+        expect(query?.getAll('journald_unit')).toEqual(['sshd.service', 'crond.service']);
+      },
+      { timeout: 5000 },
+    );
+    const note = within(install).getByTestId('infra-host-install-logs-note');
+    expect(within(note).getByTestId('infra-host-install-logs-capability')).toHaveTextContent(
+      'CAP_DAC_READ_SEARCH',
+    );
+    expect(note).toHaveTextContent('systemd-journal');
+    expect(within(note).getByTestId('infra-host-install-logs-queue')).toHaveTextContent(
+      '/var/lib/argos-host-agent',
+    );
+    // The journal alone needs no file permission: the note keeps only the journal and the queue.
+    type('infra-host-install-logs', '');
+    type('infra-host-install-nginx-access', '');
+    type('infra-host-install-nginx-error', '');
+    expect(within(install).queryByTestId('infra-host-install-logs-capability')).toBeNull();
+    expect(within(install).getByTestId('infra-host-install-logs-queue')).toBeInTheDocument();
+    // Units are sent only with the journal.
+    fireEvent.click(within(install).getByTestId('infra-host-install-journald'));
+    await waitFor(
+      () => {
+        const query = lastConfigQuery();
+        expect(query?.get('journald')).toBeNull();
+        expect(query?.getAll('journald_unit')).toEqual([]);
+        expect(query?.getAll('log')).toEqual([]);
+      },
+      { timeout: 5000 },
+    );
+  });
+
+  it('T-UI-674 the log options are checked with the server rules before any request', async () => {
+    await openTab('hosts', 'infra-host-tokens');
+    const install = await screen.findByTestId('infra-host-install', {}, FIND);
+    await waitFor(() => {
+      expect(stub.calls('GET /api/v1/admin/host-agents/config').length).toBeGreaterThan(0);
+    }, FIND);
+    const before = stub.calls('GET /api/v1/admin/host-agents/config').length;
+    // Every step below leaves at least one refused value, so no request may leave.
+    type('infra-host-install-logs', '/var/log/app.log=nginx');
+    expect(within(install).getByTestId('infra-host-install-log-error')).toHaveTextContent(
+      enInfra.hostAdmin.install.logsError.replace('{{max}}', '20'),
+    );
+    type('infra-host-install-logs', '/proc/1/status');
+    expect(within(install).getByTestId('infra-host-install-log-error')).toBeInTheDocument();
+    type('infra-host-install-nginx-access', '/var/log/app.log');
+    fireEvent.click(within(install).getByTestId('infra-host-install-journald'));
+    type('infra-host-install-journald-units', 'bad unit/name');
+    expect(within(install).getByTestId('infra-host-install-journald-error')).toBeInTheDocument();
+    // The same path in two lists is refused at the later field.
+    type('infra-host-install-logs', '/var/log/app.log');
+    expect(within(install).queryByTestId('infra-host-install-log-error')).toBeNull();
+    expect(within(install).getByTestId('infra-host-install-nginxAccess-error')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(stub.calls('GET /api/v1/admin/host-agents/config').length).toBe(before);
+    // Fixing the last refusals sends the settled choices once they are all accepted.
+    type('infra-host-install-nginx-access', '');
+    type('infra-host-install-journald-units', 'sshd.service');
+    await waitFor(
+      () => {
+        const query = lastConfigQuery();
+        expect(query?.getAll('log')).toEqual(['/var/log/app.log']);
+        expect(query?.getAll('journald_unit')).toEqual(['sshd.service']);
+      },
+      { timeout: 5000 },
+    );
+    for (const call of stub.calls('GET /api/v1/admin/host-agents/config').slice(before)) {
+      expect(call.query.getAll('log')).not.toContain('/proc/1/status');
+      expect(call.query.getAll('nginx_access_log')).toEqual([]);
+    }
+  });
+
+  it('T-UI-674 a log option the server refuses is named at its field', async () => {
+    stub.on('GET /api/v1/admin/host-agents/config', (request) =>
+      request.query.getAll('log').length > 0
+        ? errorBody(400, 'invalid_request', { details: [{ field: 'log', reason: 'invalid' }] })
+        : envelope(hostAgentConfig()),
+    );
+    await openTab('hosts', 'infra-host-tokens');
+    const install = await screen.findByTestId('infra-host-install', {}, FIND);
+    type('infra-host-install-logs', '/var/log/app/*.log');
+    expect(
+      await within(install).findByTestId('infra-host-install-log-error', {}, FIND),
+    ).toHaveTextContent(enInfra.hostAdmin.install.logServerError);
+    expect(within(install).queryByTestId('infra-host-install-error')).toBeNull();
+  });
+
+  it('T-UI-674 the path, source and unit rules are the server rules (HostAgentConfigRenderer)', () => {
+    for (const ok of [
+      '/var/log/app.log',
+      '/var/log/nginx/*.log',
+      '/opt/app/logs/**/*.log',
+      '/srv/app/log-[0-9].txt',
+    ]) {
+      expect(isLogPath(ok), ok).toBe(true);
+    }
+    for (const bad of [
+      'var/log/app.log',
+      '/app.log',
+      '/*/log/app.log',
+      '/var//log/app.log',
+      '/var/log/../etc/shadow',
+      '/var/log/',
+      '/proc/1/status',
+      '/run/app/x.log',
+      '/etc/argos-host-agent/token',
+      '/var/lib/argos-host-agent/queue',
+      '/var/log/a b.log',
+      `/var/${'a'.repeat(260)}`,
+    ]) {
+      expect(isLogPath(bad), bad).toBe(false);
+    }
+    expect(isLogLine('/var/log/app.log=myapp')).toBe(true);
+    expect(isLogLine('/var/log/app.log=my-app.v2')).toBe(true);
+    for (const reserved of ['java', 'nginx', 'nginx_error', 'journald']) {
+      expect(isLogLine(`/var/log/app.log=${reserved}`), reserved).toBe(false);
+    }
+    expect(isLogLine('/var/log/app.log=MyApp')).toBe(false);
+    expect(isLogLine('/var/log/app.log=')).toBe(false);
+    expect(HOST_LOGS_MAX).toBe(20);
+    expect(HOST_JOURNALD_UNITS_MAX).toBe(50);
+    const problems = logProblems({
+      logs: Array.from({ length: 21 }, (_, i) => `/var/log/a${String(i)}.log`),
+      nginxAccessLogs: ['/var/log/n.log'],
+      nginxErrorLogs: ['/var/log/n.log'],
+      journald: true,
+      journaldUnits: ['sshd.service', 'sshd.service'],
+    });
+    expect(problems).toEqual({
+      log: 'infra:hostAdmin.install.logsError',
+      nginxAccess: null,
+      nginxError: 'infra:hostAdmin.install.nginxLogsError',
+      journald: 'infra:hostAdmin.install.journaldError',
+    });
   });
 });

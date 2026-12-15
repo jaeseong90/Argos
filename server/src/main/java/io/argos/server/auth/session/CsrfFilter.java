@@ -43,7 +43,10 @@ import org.springframework.stereotype.Component;
  * C-12, WO-26): an application's agent token authenticates it, not the session cookies, and Spring
  * MVC dispatches every request with an {@code Authorization} header to the token handler, which
  * ignores the cookies; a browser cannot add the header across origins without a CORS preflight,
- * which the server refuses.
+ * which the server refuses. {@code POST /api/v1/host-agent/settings/status} with {@code
+ * Authorization: Bearer ...} ({@link #isHostTokenStatus}, docs/27 section 3.3.11, ADR-0011 C-342,
+ * SEC-145): the status report of a host agent's settings sync, authenticated by the host token the
+ * same way; the handler never reads cookies and never sets one.
  */
 @Component
 public class CsrfFilter implements ApiFilter {
@@ -62,6 +65,9 @@ public class CsrfFilter implements ApiFilter {
 
   /** The one operation an agent token authenticates (14 §2.2, 14 §4.12). */
   static final String EVENTS_PATH = "/api/v1/events";
+
+  /** The one state-changing operation a host token authenticates (docs/27 section 3.3.11). */
+  static final String HOST_SETTINGS_STATUS_PATH = "/api/v1/host-agent/settings/status";
 
   private static final Logger LOG = LoggerFactory.getLogger(CsrfFilter.class);
   private static final Set<String> UNSAFE = Set.of("POST", "PUT", "PATCH", "DELETE");
@@ -84,7 +90,8 @@ public class CsrfFilter implements ApiFilter {
     String path = path(request);
     if (UNSAFE.contains(request.getMethod())
         && !NOT_A_SESSION_REQUEST.contains(path)
-        && !isAgentTokenEvent(request, path)) {
+        && !isAgentTokenEvent(request, path)
+        && !isHostTokenStatus(request, path)) {
       Optional<String> refusal = refusal(request, path);
       if (refusal.isPresent()) {
         LOG.debug("CSRF check failed: {}", refusal.get());
@@ -129,6 +136,19 @@ public class CsrfFilter implements ApiFilter {
    */
   static boolean isAgentTokenEvent(HttpServletRequest request, String path) {
     if (!"POST".equals(request.getMethod()) || !EVENTS_PATH.equals(path)) {
+      return false;
+    }
+    String authorization = request.getHeader("Authorization");
+    return authorization != null && authorization.startsWith("Bearer ");
+  }
+
+  /**
+   * Whether the request is {@code POST /api/v1/host-agent/settings/status} with an {@code
+   * Authorization: Bearer} header: the host-token path of docs/27 section 3.3.11, authenticated by
+   * the host token, not by cookies.
+   */
+  static boolean isHostTokenStatus(HttpServletRequest request, String path) {
+    if (!"POST".equals(request.getMethod()) || !HOST_SETTINGS_STATUS_PATH.equals(path)) {
       return false;
     }
     String authorization = request.getHeader("Authorization");

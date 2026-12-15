@@ -5,6 +5,7 @@ import io.argos.server.audit.AuditService;
 import io.argos.server.config.ArgosProperties;
 import io.argos.server.config.TestingHooks;
 import io.argos.server.dbm.DbmWriter;
+import io.argos.server.hostagent.HostProcessWriter;
 import io.argos.server.logs.LogIngestService;
 import io.argos.server.metricstore.MetricStore;
 import io.argos.server.ndm.NdmEventWriter;
@@ -58,6 +59,7 @@ public class StorageConfiguration {
       ObjectProvider<DbmWriter> dbm,
       ObjectProvider<TrapService> traps,
       ObjectProvider<NdmEventWriter> ndmEvents,
+      ObjectProvider<HostProcessWriter> hostProcesses,
       MeterRegistry registry,
       ObjectProvider<Clock> clock) {
     EmergencyRetention.InsertGate gate =
@@ -92,6 +94,11 @@ public class StorageConfiguration {
             if (e != null) {
               e.pauseInserts();
             }
+            // The host agent's top-process writer (ADR-0011 C-343 (1), CH V012).
+            HostProcessWriter h = hostProcesses.getIfAvailable();
+            if (h != null) {
+              h.pauseInserts();
+            }
           }
 
           @Override
@@ -119,6 +126,10 @@ public class StorageConfiguration {
             NdmEventWriter e = ndmEvents.getIfAvailable();
             if (e != null) {
               e.resumeInserts();
+            }
+            HostProcessWriter h = hostProcesses.getIfAvailable();
+            if (h != null) {
+              h.resumeInserts();
             }
           }
         };

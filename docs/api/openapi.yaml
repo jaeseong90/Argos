@@ -12,7 +12,7 @@ servers:
 paths:
   /api/v1/about:
     get:
-      description: version and commit of the server build (the UI has the server's version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started and the repository document of the support policy.
+      description: 'version and commit of the server build (the UI has the server''s version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started, the repository document of the support policy and agent_download: the version and SHA-256 of /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a downloaded file before installing it (ADR-0011 C-339 (7); null for a build without them).'
       operationId: about_get
       responses:
         '200':
@@ -32,6 +32,7 @@ paths:
       - postgres:instances
       - postgres:apps
       - memory:build_info
+      - memory:build_resources
   /api/v1/about/licenses:
     get:
       description: Per part (server, ui, agent) the components of this build with their version and license, by name. A build without the generated list answers available=false, reason=not_generated (reason=unreadable for a list of the wrong form); at most 5,000 components per part (truncated). Read from the build, no network.
@@ -842,7 +843,8 @@ paths:
           type:
           - string
           - 'null'
-      - in: query
+      - description: 'The EC2 detector: true --ec2 on, false --ec2 off, omitted --ec2 auto (on when install.sh finds EC2 instance metadata; the preview has no detector)'
+        in: query
         name: ec2
         required: false
         schema:
@@ -856,6 +858,151 @@ paths:
           type:
           - boolean
           - 'null'
+      - description: 'Log files to send (ADR-0011 C-340): <glob>[=<source>], an absolute path with * ? [ ] and ** for directories; source default file'
+        in: query
+        name: log
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: nginx_access_log
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - in: query
+        name: nginx_error_log
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - description: Send the system journal (info and above)
+        in: query
+        name: journald
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      - description: The journal units to send (all when empty); implies journald
+        in: query
+        name: journald_unit
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - description: The top processes by CPU and by memory (0 to 50, 0 off; ADR-0011 C-343 (1))
+        in: query
+        name: top_processes
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      - description: HTTP checks <name>=<url> (at most 20, http or https, no user information; ADR-0011 C-343 (2))
+        in: query
+        name: http_check
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - description: Receive custom metrics by OTLP on 127.0.0.1:4317 and 4318
+        in: query
+        name: custom_metrics_otlp
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      - description: Receive custom metrics by DogStatsD on this UDP port of 127.0.0.1
+        in: query
+        name: custom_metrics_statsd
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
+      - description: The Argos address for remote settings (install.sh --api-url, https://host[:port][/path]; http only with plaintext). Turns on remote settings unless remote_settings is false
+        in: query
+        name: api_url
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: 'false: --remote-settings off (local mode with an api_url)'
+        in: query
+        name: remote_settings
+        required: false
+        schema:
+          type:
+          - boolean
+          - 'null'
+      - description: Extra log directories the local policy allows (--allow-log-root)
+        in: query
+        name: allow_log_root
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - description: Extra log file name patterns the local policy allows (--allow-log-pattern)
+        in: query
+        name: allow_log_pattern
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - description: 'Features the server may not turn on (--deny-remote): logs, journald, process, http_check, custom_metrics'
+        in: query
+        name: deny_remote
+        required: false
+        schema:
+          items:
+            type: string
+          type:
+          - array
+          - 'null'
+      - description: 'Remote mode: the collection profile whose configuration is shown (default the built-in Default)'
+        in: query
+        name: profile_id
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: 'The port on 127.0.0.1 where the agent serves its own metrics (install.sh --telemetry-port, both modes): 1024 to 65535, not 4317 or 4318; default 8888. The command carries --telemetry-port when it is not 8888 and the configuration uses it; never a remote setting'
+        in: query
+        name: telemetry_port
+        required: false
+        schema:
+          format: int32
+          type:
+          - integer
+          - 'null'
       responses:
         '200':
           content:
@@ -865,6 +1012,145 @@ paths:
           description: OK
       tags:
       - host-agents-controller
+      x-argos-role: admin
+  /api/v1/admin/host-agents/profile-assignments:
+    put:
+      description: 1 to 1000 host entities; profile_id null removes their assignment (they use their token's default profile, else Default).
+      operationId: host_agent_profile_assignments_update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAssignResponse'
+          description: OK
+      summary: Assign a collection profile to hosts
+      tags:
+      - host-agent-profiles-controller
+      x-argos-audit: HOST_AGENT_PROFILE_ASSIGNED
+      x-argos-role: admin
+  /api/v1/admin/host-agents/profiles:
+    get:
+      operationId: host_agent_profiles_list
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListProfileResponse'
+          description: OK
+      summary: List the collection profiles of the host agent
+      tags:
+      - host-agent-profiles-controller
+      x-argos-role: admin
+    post:
+      description: The options are checked with the rules of install.sh (400 with one detail options[<line>] per problem); 409 already_exists for a name in use.
+      operationId: host_agent_profiles_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProfileRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProfileResponse'
+          description: Created
+      summary: Create a collection profile
+      tags:
+      - host-agent-profiles-controller
+      x-argos-audit: HOST_AGENT_PROFILE_CHANGED
+      x-argos-role: admin
+  /api/v1/admin/host-agents/profiles/preview:
+    post:
+      description: The normalised option lines, the problems (the rules of install.sh), warnings for log paths hosts with the default local policy refuse, the settings body and the configuration a host renders in remote mode. Always 200 for a readable request.
+      operationId: host_agent_profiles_preview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopePreviewResponse'
+          description: OK
+      summary: Preview collection options
+      tags:
+      - host-agent-profiles-controller
+      x-argos-audit: none
+      x-argos-role: admin
+  /api/v1/admin/host-agents/profiles/{profileId}:
+    delete:
+      description: 409 invalid_state for the built-in Default (built_in) and for a profile assigned to hosts or the default of a host token (in_use).
+      operationId: host_agent_profiles_delete
+      parameters:
+      - in: path
+        name: profileId
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Delete a collection profile
+      tags:
+      - host-agent-profiles-controller
+      x-argos-audit: HOST_AGENT_PROFILE_CHANGED
+      x-argos-role: admin
+    get:
+      operationId: host_agent_profiles_get
+      parameters:
+      - in: path
+        name: profileId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProfileResponse'
+          description: OK
+      summary: Get a collection profile
+      tags:
+      - host-agent-profiles-controller
+      x-argos-role: admin
+    put:
+      description: A change of the options raises the version; the hosts apply it within about a minute. With version, 409 version_conflict when the profile changed meanwhile.
+      operationId: host_agent_profiles_update
+      parameters:
+      - in: path
+        name: profileId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProfileRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeProfileResponse'
+          description: OK
+      summary: Change a collection profile
+      tags:
+      - host-agent-profiles-controller
+      x-argos-audit: HOST_AGENT_PROFILE_CHANGED
       x-argos-role: admin
   /api/v1/admin/host-agents/tokens:
     get:
@@ -895,7 +1181,7 @@ paths:
           description: Created
       tags:
       - host-agents-controller
-      x-argos-audit: HOST_TOKEN_ISSUED
+      x-argos-audit: HOST_TOKEN_ISSUED,HOST_AGENT_PROFILE_ASSIGNED
       x-argos-role: admin
   /api/v1/admin/host-agents/tokens/{tokenId}:
     delete:
@@ -919,6 +1205,33 @@ paths:
       tags:
       - host-agents-controller
       x-argos-audit: HOST_TOKEN_REVOKED
+      x-argos-role: admin
+  /api/v1/admin/host-agents/tokens/{tokenId}/default-profile:
+    put:
+      description: 'The profile the token''s hosts use when no profile is assigned to them; null: the built-in Default.'
+      operationId: host_agent_tokens_default_profile_update
+      parameters:
+      - in: path
+        name: tokenId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TokenDefaultRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeTokenDefaultResponse'
+          description: OK
+      summary: Set the default collection profile of a host token
+      tags:
+      - host-agent-profiles-controller
+      x-argos-audit: HOST_AGENT_PROFILE_ASSIGNED
       x-argos-role: admin
   /api/v1/admin/host-agents/{entityId}:
     put:
@@ -944,6 +1257,31 @@ paths:
       tags:
       - host-agents-controller
       x-argos-audit: HOST_AGENT_RETIRED
+      x-argos-role: admin
+  /api/v1/admin/host-agents/{entityId}/rebind:
+    post:
+      operationId: host_agents_rebind
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostAgentRebindRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostAgentRow'
+          description: OK
+      tags:
+      - host-agents-controller
+      x-argos-audit: HOST_AGENT_REBOUND
       x-argos-role: admin
   /api/v1/admin/integrations/drivers:
     get:
@@ -2286,7 +2624,7 @@ paths:
       x-argos-role: admin
   /api/v1/admin/teams/{teamId}/entities:
     get:
-      description: 'The database entities assigned to the team (C-289: its members see them), by name, at most 200. Network devices assigned to the team (on the device, C-307 PD-5) are not listed here.'
+      description: 'The entities of one kind assigned to the team (C-289, C-341 (1): its members see them), by name, at most 200: databases (kind=database, the default) or hosts (kind=host). Network devices assigned to the team (on the device, C-307 PD-5) are not listed here.'
       operationId: admin_teams_entities_list
       parameters:
       - in: path
@@ -2294,6 +2632,14 @@ paths:
         required: true
         schema:
           type: string
+      - description: database (default) or host
+        in: query
+        name: kind
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
       responses:
         '200':
           content:
@@ -2301,7 +2647,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ResponseEnvelopeListEntity'
           description: OK
-      summary: Databases of a team
+      summary: Databases or hosts of a team
       tags:
       - admin-entities-controller
       x-argos-limits:
@@ -2310,7 +2656,7 @@ paths:
       x-argos-source:
       - memory:entity_catalog
     put:
-      description: 'entity_ids is the complete new set of database entity ids (at most 200). Members of the team see these databases and the team tag of each names the team. Only the team''s databases are replaced: its network devices (assigned on the device, C-307 PD-5) stay. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.'
+      description: 'entity_ids is the complete new set of entity ids of one kind (at most 200): databases (kind=database, the default) or hosts (kind=host, ADR-0011 C-341 (1): members of the team see these hosts and a host-down incident gets the team). Members of the team see these entities and the team tag of each names the team. Only the team''s entities of that kind are replaced: its other entities, and its network devices (assigned on the device, C-307 PD-5), stay. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database, not_host; kind: invalid), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.'
       operationId: admin_teams_entities_replace
       parameters:
       - in: path
@@ -2318,6 +2664,14 @@ paths:
         required: true
         schema:
           type: string
+      - description: database (default) or host
+        in: query
+        name: kind
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
       requestBody:
         content:
           application/json:
@@ -2330,7 +2684,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ResponseEnvelopeListEntity'
           description: OK
-      summary: Replace the databases of a team
+      summary: Replace the databases or hosts of a team
       tags:
       - admin-entities-controller
       x-argos-audit: TEAM_ENTITIES_CHANGED
@@ -2754,7 +3108,7 @@ paths:
       x-argos-role: admin
   /api/v1/alerts/events:
     get:
-      description: The state transitions of [from, to) (at most 366 days, the 365-day retention), newest first, with the delivery of each event per channel (F-S27; last_error_code is an error code, never a response body). delivery=failed keeps the events with a failed delivery. Pages of limit (default 100, at most 500) continue with cursor = meta.next_cursor. Every application's active alerts are GET /overview/alerts.
+      description: The state transitions of [from, to) (at most 366 days, the 365-day retention), newest first, with the delivery of each event per channel (F-S27; last_error_code is an error code, never a response body). delivery=failed keeps the events with a failed delivery. Pages of limit (default 100, at most 500) continue with cursor = meta.next_cursor. Every application's active alerts are GET /overview/alerts. A user who does not see every application also gets the events of no application that are linked to an incident of no application of one of their teams (ADR-0011 C-339 (8)).
       operationId: alerts_events_list
       parameters:
       - in: query
@@ -2840,6 +3194,7 @@ paths:
       - postgres:alert_events
       - postgres:alert_rules
       - postgres:notification_deliveries
+      - postgres:incident_alerts
   /api/v1/alerts/events/bulk-ack:
     post:
       description: 'ADR-0010 C-285 (4): 1 to 100 event ids of the active list, each acknowledged as POST /alerts/events/{eventId}/ack would (one RULE_ACKED per acknowledged alert). The answer has one result per id in request order: acked, not_found (unknown or an application the user may not see) or not_firing. 400 for more than 100 ids.'
@@ -2884,7 +3239,7 @@ paths:
       x-argos-role: operator
   /api/v1/alerts/events/{eventId}/ack:
     post:
-      description: 'eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications and escalations stop, the RESOLVED notification is still sent (F-S26). expires_in_hours (1, 4, 8 or 24; absent: never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert still fires it becomes FIRING again with an ACK expired notice. 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event. note at most 1 KB.'
+      description: 'eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications and escalations stop, the RESOLVED notification is still sent (F-S26). expires_in_hours (1, 4, 8 or 24; absent: never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert still fires it becomes FIRING again with an ACK expired notice. 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event or one the user may not see; an alert of no application linked to an incident of no application of one of the user''s teams counts as seen (ADR-0011 C-339 (8)). note at most 1 KB.'
       operationId: alerts_events_ack
       parameters:
       - in: path
@@ -9150,6 +9505,65 @@ paths:
       x-argos-source:
       - postgres:heap_dumps
       - file:artifacts
+  /api/v1/host-agent/settings:
+    get:
+      description: 'For argos-host-agent-sync with Authorization: Bearer argos_h_... (never a session): text/plain lines ''# argos-host-settings 1'', ''# profile <name>'', ''# version <n>'', then one option a line in install.sh syntax; ETag "<profile id>-<version>"; 304 when If-None-Match matches. The host is resolved like the OTLP intake (normalised name, aliases); 401 for a bad, revoked or expired token, 403 for a host bound to another token, 429 with Retry-After beyond one request per host and 10 s or 100 per token and second.'
+      operationId: host_agent_settings_get
+      parameters:
+      - description: The host name the host agent reports (host.name)
+        in: query
+        name: host
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: The EC2 instance id (i-...), when on EC2; checked, never merged
+        in: query
+        name: instance_id
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - description: The ETag of the settings the host runs
+        in: header
+        name: If-None-Match
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          content:
+            text/plain:
+              schema:
+                type: string
+          description: The settings body
+        '304':
+          description: Not modified (If-None-Match)
+      summary: Get the collection settings of a host (host token)
+      tags:
+      - host-agent-settings-controller
+      x-argos-role: public
+  /api/v1/host-agent/settings/status:
+    post:
+      description: 'For argos-host-agent-sync with Authorization: Bearer argos_h_...: text/plain lines ''key value'': host, version (0: none), state applied|rejected|unchanged, reason (with rejected, at most 500 characters), agent, sync, mode, policy, os. A rejection is audited at most once an hour per host and version. 204.'
+      operationId: host_agent_settings_status
+      requestBody:
+        content:
+          text/plain:
+            schema:
+              type: string
+      responses:
+        '204':
+          description: No Content
+      summary: Report the settings sync outcome of a host (host token)
+      tags:
+      - host-agent-settings-controller
+      x-argos-audit: HOST_AGENT_SETTINGS_REJECTED
+      x-argos-role: public
   /api/v1/hosts:
     get:
       operationId: hosts_list
@@ -9221,6 +9635,134 @@ paths:
       tags:
       - hosts-controller
       x-argos-role: viewer
+  /api/v1/hosts/{entityId}/agent-health:
+    get:
+      description: 'From the agent''s own telemetry: its sending queues (size, capacity, percent), the items it gave up sending and its receivers refused in the last hour by signal, its memory and uptime. reporting is false when the agent sent none in 5 minutes. 404 for a host the caller cannot see.'
+      operationId: hosts_agent_health
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostAgentHealth'
+          description: OK
+      summary: The host agent's own health
+      tags:
+      - host-agent-data-controller
+      x-argos-limits:
+        range_max: 1h
+        rows_max: 64
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - metric_point
+      - metric_point_1m
+      - postgres:metric_series
+  /api/v1/hosts/{entityId}/checks:
+    get:
+      description: 'Each check the host agent ran in the last 12 hours: up, the last status code (0 without a response), the last duration, since when it is in its state, and whether it is stale (no value for 3 minutes). 404 for a host the caller cannot see.'
+      operationId: hosts_checks
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostHttpChecks'
+          description: OK
+      summary: The local HTTP checks of a host
+      tags:
+      - host-agent-data-controller
+      x-argos-limits:
+        range_max: 12h
+        rows_max: 20
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - metric_point
+      - metric_point_1m
+      - postgres:metric_series
+  /api/v1/hosts/{entityId}/log-sources:
+    get:
+      description: The sources of the remote settings the host applied, each with its state (receiving, silent, not_seen) and the files it matched, then the files no applied setting names (option unconfigured). 404 for a host the caller cannot see.
+      operationId: hosts_log_sources
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeLogSources'
+          description: OK
+      summary: The log sources of a host and what each sent in the last 24 hours
+      tags:
+      - host-log-sources-controller
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:host_agent_sync
+      - postgres:host_agent_profile_versions
+  /api/v1/hosts/{entityId}/processes:
+    get:
+      description: 'The scrape of the host agent''s top processes newest at or before at (default now) within 2 minutes: per executable name the processes, CPU and resident memory, sorted by cpu (default) or memory. Kept 8 days. 404 for a host the caller cannot see.'
+      operationId: hosts_processes
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      - in: query
+        name: at
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: sort
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeHostProcesses'
+          description: OK
+      summary: The top processes of a host at a time
+      tags:
+      - host-agent-data-controller
+      x-argos-limits:
+        range_max: 2m
+        rows_max: 100
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - host_processes
   /api/v1/incidents:
     get:
       description: The incidents the caller may see (one of their applications visible; incidents without an application for the all scope only), newest start first. status is a comma list of active, stable, resolved and open (active and stable). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.
@@ -10184,7 +10726,7 @@ paths:
       - memory:sessions
   /api/v1/kafka/clusters:
     get:
-      description: 'Every visible Kafka cluster entity by name: clusters registered for the Kafka integration (source admin_client: the last poll''s brokers, partitions, topics and consumer groups) and MSK clusters of the AWS integration (source cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both.'
+      description: 'Every visible Kafka cluster entity by name: clusters registered for the Kafka integration (source admin_client: the last poll''s brokers, partitions, topics and consumer groups) and MSK clusters of the AWS integration (source cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both. While the last poll of a registered cluster failed (state down), brokers_up is null: the brokers are unknown (ADR-0011 C-341 (4)).'
       operationId: kafka_clusters_list
       responses:
         '200':
@@ -10201,7 +10743,7 @@ paths:
       x-argos-role: viewer
   /api/v1/kafka/clusters/{entityId}:
     get:
-      description: Brokers (up, host, rack), topics (inflow, partition state, watched inflow) and consumer groups (state, members, lag, estimated time lag, stall). Topics need the Admin API (admin_client); an MSK-only cluster shows its brokers and groups with CloudWatch figures.
+      description: Brokers (up, host, rack), topics (inflow, partition state, watched inflow) and consumer groups (state, members, lag, estimated time lag, stall). Topics need the Admin API (admin_client); an MSK-only cluster shows its brokers and groups with CloudWatch figures. While the last poll failed (cluster state down), each broker's up is null (unknown) and last_seen says when it was last in the metadata (ADR-0011 C-341 (4)).
       operationId: kafka_clusters_get
       parameters:
       - in: path
@@ -10283,6 +10825,144 @@ paths:
       x-argos-source:
       - memory:pulse
       - postgres:apps
+  /api/v1/logs/export:
+    post:
+      description: 'The filters of logs_search_all; up to 10,000 lines (more: 400 limit_exceeded), newest first; recorded as EXPORT_CSV.'
+      operationId: logs_export_all
+      parameters:
+      - description: csv (the only format; may be omitted)
+        in: query
+        name: format
+        required: false
+        schema:
+          enum:
+          - json
+          - csv
+          type: string
+      - description: IANA time zone of the CSV times (UTC by default)
+        in: query
+        name: tz
+        required: false
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogSearchRequest'
+      responses:
+        '200':
+          content:
+            text/csv:
+              schema:
+                format: binary
+                type: string
+          description: The export
+      summary: Export the collected log lines of every visible application and host as CSV
+      tags:
+      - logs-controller
+      x-argos-audit: EXPORT_CSV
+      x-argos-csv: true
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 10000
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:instances
+      - postgres:entities
+  /api/v1/logs/facets:
+    get:
+      description: 'Over every visible application and host, most lines first, at most 200 values each; ranges up to 24 h. truncated: more combinations than read, the lists hold the largest.'
+      operationId: logs_facets
+      parameters:
+      - description: Range start, ISO-8601 UTC
+        in: query
+        name: from
+        required: true
+        schema:
+          type: string
+      - description: Range end, exclusive
+        in: query
+        name: to
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeLogFacets'
+          description: OK
+      summary: The log sources, hosts and files of a time range
+      tags:
+      - logs-controller
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 200
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:entities
+  /api/v1/logs/histogram:
+    post:
+      description: The filters of logs_search_all (cursor and limit ignored); buckets of about a sixtieth of the range (10 s to 1 h), non-empty buckets only, oldest first.
+      operationId: logs_histogram_all
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogSearchRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResponseEnvelopeLogHistogram'
+          description: OK
+      summary: Log lines per level over time of every visible application and host
+      tags:
+      - logs-controller
+      x-argos-audit: none
+      x-argos-limits:
+        range_max: 24h
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:entities
+  /api/v1/logs/search:
+    post:
+      description: The Java agent lines of the applications the caller may see and the host agent lines (files, nginx access and error logs, the journal) of the hosts the caller may see. Filters of logs_search plus app_id and host_entity_id (with either, the lines of the named applications and hosts only, a host with the Java lines of the instances running on it; a value the caller may not see selects nothing), source and a file path prefix. Newest first, keyset paging, at most 500 lines a page, ranges up to 24 h.
+      operationId: logs_search_all
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogSearchRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogSearchResponse'
+          description: A page
+      summary: Search the collected log lines of every visible application and host
+      tags:
+      - logs-controller
+      x-argos-audit: none
+      x-argos-limits:
+        range_max: 24h
+        rows_max: 500
+        timeout_s: 10
+      x-argos-role: viewer
+      x-argos-source:
+      - logs
+      - postgres:instances
+      - postgres:entities
   /api/v1/map:
     get:
       description: 'Every application of env (every environment without it), the databases and hosts they call and the calls between them. Nodes are applications (status, transactions, TPS, p95, error rate), databases (JDBC targets with their SQL time) and outgoing call hosts that are not instrumented applications; edges carry calls, calls per minute, average and p95 time, error rate, timeout rate (outgoing calls) and the share of the caller''s transaction time. Application to database and host edges come from the complete SQL and outgoing call statistics of [from, to) (sql_stat_*, ext_stat_*, basis client; p95 estimated from the buckets, C-14). Application to application edges come from the parent/child relation of distributed traces in the raw xlog rows of data.trace_window (the last hour of the range at most; basis trace), or, when the caller''s outgoing call host is an instance of the callee (instance name host:port, instance host and port, or the application name in the same environment), from that host''s statistics (basis client, which wins for the pair). At most 200 nodes: the centre, then the largest volume; meta.truncated and data.nodes_total when more exist. meta.source follows the source rule of 14 §3 (at most 1 year). 64-bit ids (db_id, host_id) are unsigned decimal strings.'
@@ -11831,7 +12511,7 @@ paths:
       - memory:alerts
   /api/v1/overview/alerts:
     get:
-      description: 'The active (FIRING and ACKED) alerts of every application and of the server itself, newest first, at most 1,000 (meta.truncated beyond): the 14 §4.13 event schema subset of the alert engine''s current state (ADR-0010 C-212 (2)). event_id is the FIRING event of the current firing (the acknowledgement target and the deep link''s alert); duration_s counts from the firing to now. env keeps that environment''s application alerts and the server self alerts.'
+      description: 'The active (FIRING and ACKED) alerts of every application and of the server itself, newest first, at most 1,000 (meta.truncated beyond): the 14 §4.13 event schema subset of the alert engine''s current state (ADR-0010 C-212 (2)). event_id is the FIRING event of the current firing (the acknowledgement target and the deep link''s alert); duration_s counts from the firing to now. env keeps that environment''s application alerts and the server self alerts. A user who does not see every application also gets the alerts of no application that are linked to an incident of no application of one of their teams (ADR-0011 C-339 (8)).'
       operationId: overview_alerts_list
       parameters:
       - in: query
@@ -11872,6 +12552,7 @@ paths:
       x-argos-role: viewer
       x-argos-source:
       - memory:alerts
+      - postgres:incident_alerts
   /api/v1/profiling-sessions/{sessionId}:
     get:
       description: The session with its state and remaining time (404 when it does not exist).
@@ -12885,6 +13566,10 @@ components:
   schemas:
     About:
       properties:
+        agent_download:
+          anyOf:
+          - $ref: '#/components/schemas/AboutAgentDownload'
+          - type: 'null'
         agent_versions:
           items:
             $ref: '#/components/schemas/AboutAgentVersion'
@@ -12905,11 +13590,26 @@ components:
           type: string
           x-argos-untrusted: true
       required:
+      - agent_download
       - agent_versions
       - commit
       - protocol_version
       - support_policy_url
       - uptime_s
+      - version
+      type: object
+    AboutAgentDownload:
+      properties:
+        jar_sha256:
+          type: string
+        tarball_sha256:
+          type: string
+        version:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - jar_sha256
+      - tarball_sha256
       - version
       type: object
     AboutAgentVersion:
@@ -13712,11 +14412,19 @@ components:
       type: object
     AgentFacts:
       properties:
+        agent_outdated:
+          description: Whether the collector is older than expected_version (ADR-0011 C-344 (2)); null when the version is unknown
+          type:
+          - boolean
+          - 'null'
         agent_version:
           type:
           - string
           - 'null'
           x-argos-untrusted: true
+        expected_version:
+          description: The collector version this server pins (install.sh --upgrade)
+          type: string
         first_report:
           format: date-time
           type: string
@@ -13728,6 +14436,11 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        settings:
+          anyOf:
+          - $ref: '#/components/schemas/HostSettingsFacts'
+          - type: 'null'
+          description: The remote collection settings; null when they cannot be read
         state:
           enum:
           - active
@@ -13736,10 +14449,13 @@ components:
         up:
           type: boolean
       required:
+      - agent_outdated
       - agent_version
+      - expected_version
       - first_report
       - last_report
       - os
+      - settings
       - state
       - up
       type: object
@@ -17018,6 +17734,34 @@ components:
       - token
       - token_id
       type: object
+    AssignRequest:
+      properties:
+        entity_ids:
+          description: Host entity ids (1 to 1000)
+          items:
+            type: string
+          type: array
+        profile_id:
+          description: 'The profile; null: remove the assignment (the hosts use their token''s default profile, else Default)'
+          format: uuid
+          type: string
+      required:
+      - entity_ids
+      type: object
+    AssignResponse:
+      properties:
+        changed:
+          description: Hosts whose profile changed
+          format: int32
+          type: integer
+        hosts:
+          description: Hosts named
+          format: int32
+          type: integer
+      required:
+      - changed
+      - hosts
+      type: object
     AuditActor:
       properties:
         id:
@@ -19062,6 +19806,21 @@ components:
       required:
       - name
       - type
+      type: object
+    CreateProfileRequest:
+      properties:
+        description:
+          description: Optional note
+          maxLength: 512
+          type: string
+        name:
+          maxLength: 64
+          type: string
+        options:
+          description: 'Option lines in install.sh syntax: --env, --top-processes, --process, --nginx-status-url, --log, --nginx-access-log, --nginx-error-log, --journald[=units], --http-check, --custom-metrics-otlp, --custom-metrics-statsd. Optional: none (host metrics only)'
+          type: string
+      required:
+      - name
       type: object
     CreateTeamRequest:
       properties:
@@ -24849,6 +25608,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAssignResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/AssignResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeAwsAccountTestResult:
       properties:
         data:
@@ -25269,6 +26038,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeHostAgentHealth:
+      properties:
+        data:
+          $ref: '#/components/schemas/HostAgentHealth'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeHostAgentRow:
       properties:
         data:
@@ -25289,10 +26068,30 @@ components:
       - data
       - meta
       type: object
+    EnvelopeHostHttpChecks:
+      properties:
+        data:
+          $ref: '#/components/schemas/HostHttpChecks'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeHostList:
       properties:
         data:
           $ref: '#/components/schemas/HostList'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeHostProcesses:
+      properties:
+        data:
+          $ref: '#/components/schemas/HostProcesses'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -25859,6 +26658,18 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListProfileResponse:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/ProfileResponse'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListProfilingSession:
       properties:
         data:
@@ -25973,6 +26784,16 @@ components:
           items:
             $ref: '#/components/schemas/TopologyMapSummary'
           type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeLogSources:
+      properties:
+        data:
+          $ref: '#/components/schemas/LogSources'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -26239,6 +27060,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopePreviewResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/PreviewResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopePrivacyJobView:
       properties:
         data:
@@ -26253,6 +27084,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/PrivacySettingsView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeProfileResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/ProfileResponse'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -26483,6 +27324,16 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/TlsReloadView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeTokenDefaultResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/TokenDefaultResponse'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -28744,19 +29595,122 @@ components:
         install_command:
           description: The install.sh command line with the same choices (no token)
           type: string
+        mode:
+          description: 'remote: the host takes its collection options from the server (install.sh --api-url, ADR-0011 C-342 (2)); the install command then has no collection option and the configuration shows the profile''s options'
+          enum:
+          - local
+          - remote
+          type: string
       required:
       - collector_version
       - config
       - file_name
       - install_command
+      - mode
+      type: object
+    HostAgentHealth:
+      properties:
+        entity_id:
+          type: string
+        memory_bytes:
+          description: The agent's resident memory
+          format: double
+          type:
+          - number
+          - 'null'
+        queues:
+          items:
+            $ref: '#/components/schemas/HostAgentQueue'
+          type: array
+        refused_1h:
+          additionalProperties:
+            format: double
+            type: number
+          description: Items its receivers refused in the last hour, by signal
+          type: object
+        reporting:
+          description: Whether the agent sent its own telemetry in the last 5 minutes
+          type: boolean
+        send_failed_1h:
+          additionalProperties:
+            format: double
+            type: number
+          description: Items the agent gave up sending in the last hour, by signal
+          type: object
+        uptime_seconds:
+          description: Seconds since the agent started
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - entity_id
+      - memory_bytes
+      - queues
+      - refused_1h
+      - reporting
+      - send_failed_1h
+      - uptime_seconds
+      type: object
+    HostAgentQueue:
+      properties:
+        capacity:
+          description: The queue's capacity in the same unit
+          format: double
+          type:
+          - number
+          - 'null'
+        exporter:
+          description: The collector's exporter name
+          type: string
+          x-argos-untrusted: true
+        percent:
+          description: size / capacity in percent
+          format: double
+          type:
+          - number
+          - 'null'
+        signal:
+          description: metrics, logs or traces
+          type: string
+        size:
+          description: Items (bytes for the log queue) waiting
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - capacity
+      - exporter
+      - percent
+      - signal
+      - size
+      type: object
+    HostAgentRebindRequest:
+      properties:
+        token_id:
+          description: 'The host token to bind the host to now (it must authenticate). Omitted: the host is unbound and its next accepted report binds it.'
+          format: uuid
+          type: string
       type: object
     HostAgentRow:
       properties:
+        agent_outdated:
+          description: Whether the collector is older than the version this server pins (ADR-0011 C-344 (2)); null when unknown
+          type:
+          - boolean
+          - 'null'
         agent_version:
           type:
           - string
           - 'null'
           x-argos-untrusted: true
+        bound_at:
+          description: When the host was bound to its token
+          format: date-time
+          type:
+          - string
+          - 'null'
         entity_id:
           description: The host entity
           type: string
@@ -28784,13 +29738,18 @@ components:
           type:
           - string
           - 'null'
+        settings:
+          anyOf:
+          - $ref: '#/components/schemas/HostSettingsFacts'
+          - type: 'null'
+          description: The remote collection settings; null when they cannot be read
         state:
           enum:
           - active
           - retired
           type: string
         token_id:
-          description: The host token of the last report
+          description: 'The host token the host is bound to (ADR-0011 C-339 (2)); null: unbound, the next report binds it'
           format: uuid
           type:
           - string
@@ -28799,7 +29758,9 @@ components:
           description: Whether the last report is within 60 seconds
           type: boolean
       required:
+      - agent_outdated
       - agent_version
+      - bound_at
       - entity_id
       - first_report
       - host
@@ -28807,6 +29768,7 @@ components:
       - nginx
       - os
       - retired_at
+      - settings
       - state
       - token_id
       - up
@@ -28885,6 +29847,70 @@ components:
       - swap_utilization
       - uptime_seconds
       type: object
+    HostHttpCheck:
+      properties:
+        duration_ms:
+          description: How long the last request took
+          format: double
+          type:
+          - number
+          - 'null'
+        last_at:
+          description: The start of the newest minute with a value
+          format: date-time
+          type:
+          - string
+          - 'null'
+        name:
+          description: The check name
+          type: string
+          x-argos-untrusted: true
+        since:
+          description: 'The first minute of the current state (up or down) within the last 12 hours: the last change, or the check''s first value when it is newer'
+          format: date-time
+          type:
+          - string
+          - 'null'
+        since_window_start:
+          description: 'The state held for the whole 12 hours (values from the window start, no change): since is the window start'
+          type: boolean
+        stale:
+          description: 'No value for 3 minutes: the agent stopped running the check'
+          type: boolean
+        status:
+          description: The last status code, 0 when there was no response
+          format: int32
+          type:
+          - integer
+          - 'null'
+        up:
+          description: Whether the last response had status 100 to 399; null without a value
+          type:
+          - boolean
+          - 'null'
+      required:
+      - duration_ms
+      - last_at
+      - name
+      - since
+      - since_window_start
+      - stale
+      - status
+      - up
+      type: object
+    HostHttpChecks:
+      properties:
+        checks:
+          description: By name
+          items:
+            $ref: '#/components/schemas/HostHttpCheck'
+          type: array
+        entity_id:
+          type: string
+      required:
+      - checks
+      - entity_id
+      type: object
     HostList:
       properties:
         hosts:
@@ -28897,8 +29923,74 @@ components:
       - hosts
       - truncated
       type: object
+    HostProcess:
+      properties:
+        cpu_percent:
+          description: CPU of the processes in percent of one core (over 100 on several cores); null when the agent could not read it
+          format: double
+          type:
+          - number
+          - 'null'
+        name:
+          description: The executable name (never a pid, command line or owner); the processes of one name are added up
+          type: string
+          x-argos-untrusted: true
+        processes:
+          description: Processes of this name
+          format: int32
+          type: integer
+        rss_bytes:
+          description: Resident memory in bytes
+          format: int64
+          type: integer
+      required:
+      - cpu_percent
+      - name
+      - processes
+      - rss_bytes
+      type: object
+    HostProcesses:
+      properties:
+        at:
+          description: The time asked for
+          format: date-time
+          type: string
+        entity_id:
+          type: string
+        processes:
+          description: 'The names of the scrape: the top n by CPU and the top n by memory, n the host''s --top-processes'
+          items:
+            $ref: '#/components/schemas/HostProcess'
+          type: array
+        snapshot_at:
+          description: 'The scrape shown: the newest at or before at within 2 minutes; null when there is none (the host sends no top processes, or at is outside the 8 days kept)'
+          format: date-time
+          type:
+          - string
+          - 'null'
+        sort:
+          description: cpu or memory
+          type: string
+      required:
+      - at
+      - entity_id
+      - processes
+      - snapshot_at
+      - sort
+      type: object
     HostRow:
       properties:
+        agent_outdated:
+          description: Whether the collector is older than the version this server pins (expected_version of the host detail); null when unknown
+          type:
+          - boolean
+          - 'null'
+        agent_version:
+          description: The host agent's collector version; null without a host agent
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
         cpu_utilization:
           format: double
           type:
@@ -28939,6 +30031,11 @@ components:
         name:
           type: string
           x-argos-untrusted: true
+        settings:
+          anyOf:
+          - $ref: '#/components/schemas/HostSettingsFacts'
+          - type: 'null'
+          description: The remote collection settings of a host agent host; null without a host agent
         sources:
           description: 'Who reports the host: host_agent, ec2, java_agent'
           items:
@@ -28959,6 +30056,8 @@ components:
           type: object
           x-argos-untrusted: true
       required:
+      - agent_outdated
+      - agent_version
       - cpu_utilization
       - disk_max_utilization
       - entity_id
@@ -28968,9 +30067,122 @@ components:
       - load_5m_per_cpu
       - memory_utilization
       - name
+      - settings
       - sources
       - status
       - tags
+      type: object
+    HostSettingsFacts:
+      properties:
+        applied_version:
+          description: 'The version the host reports as applied; 0: none'
+          format: int32
+          type: integer
+        desired_version:
+          description: The profile's current version
+          format: int32
+          type: integer
+        last_status:
+          description: The host's last status report
+          format: date-time
+          type:
+          - string
+          - 'null'
+        last_sync:
+          description: The host's last call of the settings endpoints
+          format: date-time
+          type:
+          - string
+          - 'null'
+        mode:
+          description: The settings mode the host last reported
+          enum:
+          - remote
+          - local
+          - null
+          type:
+          - string
+          - 'null'
+        policy:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: The host's local policy summary (logs, log_roots, journald, process, http_check, custom_metrics, caps); empty when unknown
+          type: object
+          x-argos-untrusted: true
+        profile_id:
+          type: string
+        profile_name:
+          type: string
+        profile_source:
+          description: 'Where the profile comes from: assigned to the host, the default profile of the host''s token, or the built-in Default'
+          enum:
+          - host
+          - token
+          - default
+          type: string
+        reason:
+          description: Why the host refused the desired version (the host's text)
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        reported_mode:
+          description: argos.settings.mode of the host's exports
+          enum:
+          - remote
+          - local
+          - null
+          type:
+          - string
+          - 'null'
+        reported_version:
+          description: argos.settings.version of the host's exports
+          format: int32
+          type:
+          - integer
+          - 'null'
+        sync_state:
+          description: 'applied: the host runs the desired version; pending: not yet; rejected: the host refused the desired version (see reason); never: no status report yet (local mode or not installed with --api-url)'
+          enum:
+          - applied
+          - pending
+          - rejected
+          - never
+          type: string
+        sync_version:
+          description: The version of the host's sync script
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - applied_version
+      - desired_version
+      - last_status
+      - last_sync
+      - mode
+      - policy
+      - profile_id
+      - profile_name
+      - profile_source
+      - reason
+      - reported_mode
+      - reported_version
+      - sync_state
+      - sync_version
+      type: object
+    HostTokenTeam:
+      properties:
+        id:
+          format: uuid
+          type: string
+        name:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - id
+      - name
       type: object
     HostTokenView:
       properties:
@@ -28983,12 +30195,22 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        default_profile_id:
+          description: 'The collection profile the token''s hosts use when they have no assigned profile (ADR-0011 C-342 (1)); null: the built-in Default'
+          format: uuid
+          type:
+          - string
+          - 'null'
         expires_at:
           description: 'null: the token does not expire'
           format: date-time
           type:
           - string
           - 'null'
+        hosts:
+          description: Active hosts bound to the token (at most argos.host-agent.max-hosts-per-token)
+          format: int32
+          type: integer
         last_used_at:
           format: date-time
           type:
@@ -29011,18 +30233,26 @@ components:
           - revoked
           - expired
           type: string
+        teams:
+          description: The teams the token gives the hosts bound to it (ADR-0011 C-341 (1)), chosen at issuance
+          items:
+            $ref: '#/components/schemas/HostTokenTeam'
+          type: array
         token_id:
           format: uuid
           type: string
       required:
       - created_at
       - created_by
+      - default_profile_id
       - expires_at
+      - hosts
       - last_used_at
       - name
       - prefix
       - revoked_at
       - state
+      - teams
       - token_id
       type: object
     Incident:
@@ -30311,8 +31541,12 @@ components:
       type: object
     IssueHostTokenRequest:
       properties:
+        default_profile_id:
+          description: 'The collection profile the token''s hosts use when no profile is assigned to them (ADR-0011 C-342 (1)). Optional: the built-in Default.'
+          format: uuid
+          type: string
         expires_in_days:
-          description: Days until the token expires. Optional; no expiry when omitted.
+          description: 'Days until the token expires. Optional: 365 when omitted (ADR-0011 C-339 (5)); not together with no_expiry.'
           format: int32
           maximum: 3650
           minimum: 1
@@ -30321,6 +31555,14 @@ components:
           description: A label for the token, for example the environment or host group
           maxLength: 64
           type: string
+        no_expiry:
+          description: 'true: the token never expires (an explicit choice). Optional, default false.'
+          type: boolean
+        teams:
+          description: Team ids (at most 20) the token gives the hosts bound to it (ADR-0011 C-341 (1)). Optional.
+          items:
+            type: string
+          type: array
       required:
       - name
       type: object
@@ -31026,6 +32268,57 @@ components:
       - instance_id
       - state
       type: object
+    LogFacetHost:
+      properties:
+        count:
+          format: int64
+          type: integer
+        entity_id:
+          type: string
+        name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+      required:
+      - count
+      - entity_id
+      - name
+      type: object
+    LogFacetValue:
+      properties:
+        count:
+          format: int64
+          type: integer
+        value:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - count
+      - value
+      type: object
+    LogFacets:
+      properties:
+        files:
+          items:
+            $ref: '#/components/schemas/LogFacetValue'
+          type: array
+        hosts:
+          items:
+            $ref: '#/components/schemas/LogFacetHost'
+          type: array
+        sources:
+          items:
+            $ref: '#/components/schemas/LogFacetValue'
+          type: array
+        truncated:
+          type: boolean
+      required:
+      - files
+      - hosts
+      - sources
+      - truncated
+      type: object
     LogHistogram:
       properties:
         buckets:
@@ -31076,6 +32369,13 @@ components:
         app_id:
           format: int32
           type: integer
+        attributes:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          description: Parsed fields of a host agent line, for example http.status, http.path, nginx.request_time, nginx.upstream_failure, journald.unit
+          type: object
+          x-argos-untrusted: true
         env:
           type: string
           x-argos-untrusted: true
@@ -31084,6 +32384,21 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        file:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        host:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        host_entity_id:
+          description: Host entity of a host agent line (unsigned decimal)
+          type:
+          - string
+          - 'null'
         instance:
           type:
           - string
@@ -31110,6 +32425,9 @@ components:
         message:
           type: string
           x-argos-untrusted: true
+        source:
+          type: string
+          x-argos-untrusted: true
         stack:
           type:
           - string
@@ -31134,14 +32452,19 @@ components:
           - 'null'
       required:
       - app_id
+      - attributes
       - env
       - exception_class
+      - file
+      - host
+      - host_entity_id
       - instance
       - instance_id
       - level
       - logger
       - mdc
       - message
+      - source
       - stack
       - thread
       - trace_id
@@ -31151,8 +32474,22 @@ components:
       type: object
     LogSearchFilters:
       properties:
+        app_id:
+          description: 'Applications (POST /logs/* only): with host_entity_id, the lines of these applications and hosts; neither: every visible application and host'
+          items:
+            format: int32
+            type: integer
+          type: array
         env:
           type: string
+        file:
+          description: File path prefix (lines of the host agent)
+          type: string
+        host_entity_id:
+          description: 'Host entities, unsigned decimal (POST /logs/* only): the host agent lines of these hosts and the Java lines of the instances running on them (of the applications the caller may see)'
+          items:
+            type: string
+          type: array
         instance_id:
           items:
             format: int32
@@ -31175,6 +32512,11 @@ components:
         q:
           description: Search text
           type: string
+        source:
+          description: 'Sources: java (Java agent), file (a --log file without a name) or the name given with --log <glob>=<name>, nginx, nginx_error, journald; none: every source'
+          items:
+            type: string
+          type: array
         trace_id:
           type: string
         tx_id:
@@ -31209,6 +32551,78 @@ components:
       required:
       - data
       - meta
+      type: object
+    LogSource:
+      properties:
+        files:
+          description: The files that matched
+          items:
+            $ref: '#/components/schemas/SeenFile'
+          type: array
+        last_line:
+          description: The newest line of the source in 24 hours
+          format: date-time
+          type:
+          - string
+          - 'null'
+        lines_1h:
+          format: int64
+          type: integer
+        lines_24h:
+          format: int64
+          type: integer
+        option:
+          description: 'log, nginx_access_log, nginx_error_log, journald; unconfigured: lines of a file no applied setting names (local options, an older version)'
+          type: string
+        pattern:
+          description: The configured path glob (the units for journald with units); null for the whole journal and for files no setting names
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        source:
+          description: The source of its lines (file, nginx, nginx_error, journald or a name)
+          type: string
+          x-argos-untrusted: true
+        state:
+          description: 'receiving (lines in the last hour), silent (lines in the last 24 hours only), not_seen (no line in 24 hours: a wrong path, a refusal of the host''s local policy, an empty file)'
+          type: string
+      required:
+      - files
+      - last_line
+      - lines_1h
+      - lines_24h
+      - option
+      - pattern
+      - source
+      - state
+      type: object
+    LogSources:
+      properties:
+        entity_id:
+          type: string
+        mode:
+          description: remote or local as the host last said; null when it never reported
+          type:
+          - string
+          - 'null'
+        settings_version:
+          description: 'The settings version the configured sources come from (0: none)'
+          format: int32
+          type: integer
+        sources:
+          items:
+            $ref: '#/components/schemas/LogSource'
+          type: array
+        truncated:
+          description: More files than 500
+          type: boolean
+      required:
+      - entity_id
+      - mode
+      - settings_version
+      - sources
+      - truncated
       type: object
     LoginRequest:
       properties:
@@ -31679,7 +33093,7 @@ components:
             $ref: '#/components/schemas/MetricQueryItem'
           type: array
         step:
-          description: '10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most 300 steps)'
+          description: '10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most 300 steps, never finer than the interval the series are collected at)'
           type: string
         to:
           description: Range end, exclusive, at most 366 days after from
@@ -34997,6 +36411,26 @@ components:
       - last_seen
       - up
       type: object
+    OptionProblem:
+      properties:
+        code:
+          description: A fixed snake_case reason
+          type: string
+        line:
+          description: '1-based line; 0: the whole text'
+          format: int32
+          type: integer
+        message:
+          type: string
+        option:
+          description: The option name, or empty
+          type: string
+      required:
+      - code
+      - line
+      - message
+      - option
+      type: object
     Outage:
       properties:
         from:
@@ -35323,6 +36757,60 @@ components:
       - last_attempt_at
       - name
       type: object
+    PreviewRequest:
+      properties:
+        options:
+          description: 'The option lines to check; omitted: the options of profile_id'
+          type: string
+        profile_id:
+          description: A stored profile to preview at its version
+          format: uuid
+          type: string
+      type: object
+    PreviewResponse:
+      properties:
+        collector_version:
+          type: string
+        config:
+          description: The configuration a host renders from these options in remote mode (TLS, the collector address of the server, no EC2 detector; the host keeps its own installation settings); null when the options are invalid
+          type:
+          - string
+          - 'null'
+        lines:
+          description: The normalised option lines
+          items:
+            type: string
+          type: array
+        problems:
+          items:
+            $ref: '#/components/schemas/OptionProblem'
+          type: array
+        settings_body:
+          description: The body the host gets from GET /host-agent/settings; null when the options are invalid
+          type:
+          - string
+          - 'null'
+        valid:
+          type: boolean
+        version:
+          description: 'The settings version the configuration carries (0: not stored)'
+          format: int32
+          type: integer
+        warnings:
+          description: Log paths hosts with the default local policy refuse (outside the default log directories, a file name that does not look like a log)
+          items:
+            $ref: '#/components/schemas/OptionProblem'
+          type: array
+      required:
+      - collector_version
+      - config
+      - lines
+      - problems
+      - settings_body
+      - valid
+      - version
+      - warnings
+      type: object
     PrivacyJobView:
       properties:
         app_id:
@@ -35460,6 +36948,65 @@ components:
       - cpu_percent
       - memory_rss_bytes
       - process
+      type: object
+    ProfileResponse:
+      properties:
+        built_in:
+          description: 'The built-in Default: editable, never deleted'
+          type: boolean
+        description:
+          type: string
+        hosts:
+          description: Hosts it is assigned to
+          format: int32
+          type: integer
+        id:
+          format: uuid
+          type: string
+        lines:
+          description: The option lines one by one
+          items:
+            type: string
+          type: array
+        name:
+          type: string
+        options:
+          description: The normalised option lines (install.sh syntax, one option a line, LF ends)
+          type: string
+        tokens:
+          description: Host tokens whose default profile it is
+          format: int32
+          type: integer
+        updated_at:
+          format: date-time
+          type: string
+        updated_by:
+          description: Name of the user of the last change
+          type:
+          - string
+          - 'null'
+        version:
+          description: 1 at creation, +1 at every change of the options (the hosts' ETag is <id>-<version>)
+          format: int32
+          type: integer
+        warnings:
+          description: 'Log paths a host with the default local policy refuses (log_root_not_default, log_name_not_default): hosts whose policy install.sh --allow-log-root or --allow-log-pattern widened accept them. Empty when there are none'
+          items:
+            $ref: '#/components/schemas/OptionProblem'
+          type: array
+      required:
+      - built_in
+      - description
+      - hosts
+      - id
+      - lines
+      - name
+      - options
+      - tokens
+      - updated_at
+      - updated_by
+      - version
+      - warnings
       type: object
     ProfilingMethodSummary:
       properties:
@@ -37725,6 +39272,16 @@ components:
       - data
       - meta
       type: object
+    ResponseEnvelopeLogFacets:
+      properties:
+        data:
+          $ref: '#/components/schemas/LogFacets'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     ResponseEnvelopeLogHistogram:
       properties:
         data:
@@ -38267,6 +39824,26 @@ components:
       required:
       - params
       - route
+      type: object
+    SeenFile:
+      properties:
+        file:
+          type: string
+          x-argos-untrusted: true
+        last_line:
+          format: date-time
+          type: string
+        lines_1h:
+          format: int64
+          type: integer
+        lines_24h:
+          format: int64
+          type: integer
+      required:
+      - file
+      - last_line
+      - lines_1h
+      - lines_24h
       type: object
     ServerHealth:
       properties:
@@ -40121,6 +41698,28 @@ components:
       - not_after
       - reloaded
       - serial
+      type: object
+    TokenDefaultRequest:
+      properties:
+        profile_id:
+          description: 'The profile; null: the built-in Default'
+          format: uuid
+          type: string
+      type: object
+    TokenDefaultResponse:
+      properties:
+        default_profile_id:
+          description: 'null: the built-in Default'
+          format: uuid
+          type:
+          - string
+          - 'null'
+        token_id:
+          format: uuid
+          type: string
+      required:
+      - default_profile_id
+      - token_id
       type: object
     TopicRow:
       properties:
@@ -42471,6 +44070,24 @@ components:
           type: string
         version:
           type: string
+      type: object
+    UpdateProfileRequest:
+      properties:
+        description:
+          description: 'Optional: unchanged when omitted'
+          maxLength: 512
+          type: string
+        name:
+          description: 'Optional: unchanged when omitted'
+          maxLength: 64
+          type: string
+        options:
+          description: 'Optional: unchanged when omitted'
+          type: string
+        version:
+          description: 'The version the change was made on: 409 version_conflict when the profile changed meanwhile. Optional'
+          format: int32
+          type: integer
       type: object
     UsedByView:
       properties:

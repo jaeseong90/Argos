@@ -1,0 +1,14 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+
+/* A host's settings state (badge, profile) or agent version with its marks, on one line. */
+.infra-settings-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+.infra-settings-state__profile {
+  min-width: 0;
+}

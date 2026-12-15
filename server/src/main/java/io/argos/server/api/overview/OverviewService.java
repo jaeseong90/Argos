@@ -28,6 +28,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
 import org.springframework.stereotype.Service;
 
 /**
@@ -117,11 +119,40 @@ public class OverviewService {
 
   /** The active alerts that {@code visible} contains (a server self alert needs every one). */
   public Alerts alerts(String env, String severity, String state, VisibleApps visible) {
+    return alerts(env, severity, state, visible, a -> Set.of());
+  }
+
+  /**
+   * The active alerts that {@code visible} contains, plus those of no application whose event
+   * {@code teamEvents} keeps (ADR-0011 C-339 (8): the alerts of an incident of the user's team).
+   *
+   * @param teamEvents given the event ids of the active alerts of no application, the ones to show;
+   *     asked only when {@code visible} is not every application
+   */
+  public Alerts alerts(
+      String env,
+      String severity,
+      String state,
+      VisibleApps visible,
+      Function<List<UUID>, Set<UUID>> teamEvents) {
     Instant now = alerts.now();
+    List<ActiveAlert> active = alerts.active();
+    Set<UUID> extra = Set.of();
+    if (!visible.all()) {
+      List<UUID> appless = new ArrayList<>();
+      for (ActiveAlert a : active) {
+        if (a.appId() == null && a.eventId() != null) {
+          appless.add(a.eventId());
+        }
+      }
+      extra = appless.isEmpty() ? Set.of() : teamEvents.apply(appless);
+    }
     List<AlertViews.AlertEventItem> out = new ArrayList<>();
     boolean truncated = false;
-    for (ActiveAlert a : alerts.active()) {
-      if (!visible.containsOrAll(a.appId())
+    for (ActiveAlert a : active) {
+      boolean shown =
+          visible.containsOrAll(a.appId()) || (a.appId() == null && extra.contains(a.eventId()));
+      if (!shown
           || !inEnv(a, env)
           || (severity != null && !severity.equals(a.severity()))
           || (state != null && !state.equals(a.state()))) {

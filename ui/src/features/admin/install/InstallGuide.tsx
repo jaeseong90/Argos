@@ -3,7 +3,8 @@
 // Agent install guide drawer (05 §2.11-7, docs/15 §9.10 "설치 안내", WO-39 §1.4 `admin-install`,
 // ADR-0010 C-273, docs/install/agent.md). The main path, in four numbered steps with a copy button
 // each: the token (install.sh asks for it; administrators get a link to issue one), download the
-// agent from this server (`wget <this server>/downloads/argos-agent.tar.gz`, `tar xzf`), run
+// agent from this server (`wget <this server>/downloads/argos-agent.tar.gz`, then `sha256sum -c`
+// against the SHA-256 the server publishes in `GET /about` (ADR-0011 C-339 (7)), `tar xzf`), run
 // `install.sh` as root with the application, environment, application user and the collector
 // address, and add the one `-javaagent` option. Then how to upgrade (the same commands again;
 // `--status`, `--rollback`; a new version applies at the next restart). The manual path for other
@@ -15,6 +16,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
 
+import { useAbout } from '../../../api/admin/about';
 import type { App } from '../../../api/apps';
 import { CodeBlock } from '../../../components/CodeBlock';
 import { Notice } from '../../../components/Notice';
@@ -28,6 +30,7 @@ import {
   installCommand,
   javaagentLine,
   javaagentOptions,
+  plainHttp,
   statusCommands,
   TOKEN_FILE,
   upgradeCommands,
@@ -85,11 +88,16 @@ export function InstallGuide({
 
   const name = String(app.name);
   const env = String(app.env);
+  // ADR-0011 C-339 (7): the SHA-256 the server publishes for its agent files.
+  const about = useAbout();
+  const published = about.data?.data.agent_download ?? null;
+  const tarballSha = published?.tarball_sha256 ?? null;
+  const jarSha = published?.jar_sha256 ?? null;
   const snippets: Record<SnippetKind, string> = {
-    download: downloadCommands(),
-    install: installCommand(name, env, undefined, publicAddress),
+    download: downloadCommands(undefined, tarballSha),
+    install: installCommand(name, env, undefined, publicAddress, jarSha),
     line: javaagentLine(),
-    upgrade: upgradeCommands(),
+    upgrade: upgradeCommands(undefined, { tarball: tarballSha, jar: jarSha }),
     status: statusCommands(),
     javaagent: javaagentOptions(name, env, undefined, publicAddress),
     yml: agentYaml(name, env, undefined, publicAddress),
@@ -219,7 +227,21 @@ export function InstallGuide({
           t('admin:install.downloadTitle'),
           <>
             <p className="admin-note">{t('admin:install.downloadHelp')}</p>
+            {plainHttp() ? (
+              <Notice tone="warn" data-testid="admin-install-http-warning">
+                {t('admin:install.httpWarning')}
+              </Notice>
+            ) : null}
             {code('download', t('admin:install.downloadTitle'))}
+            {tarballSha === null ? (
+              <p className="admin-field__help" data-testid="admin-install-checksum-unknown">
+                {t('admin:install.checksumUnknown')}
+              </p>
+            ) : (
+              <p className="admin-field__help" data-testid="admin-install-checksum">
+                {t('admin:install.checksumHelp')}
+              </p>
+            )}
           </>,
         )}
         {step(

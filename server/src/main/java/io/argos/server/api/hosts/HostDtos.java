@@ -43,7 +43,22 @@ final class HostDtos {
       @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted Map<String, String> tags,
       @Schema(description = "The last host agent report") @JsonProperty("last_report")
           @Nullable Instant lastReport,
-      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("last_seen") Instant lastSeen) {}
+      @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("last_seen") Instant lastSeen,
+      @Schema(description = "The host agent's collector version; null without a host agent")
+          @ArgosUntrusted
+          @JsonProperty("agent_version")
+          @Nullable String agentVersion,
+      @Schema(
+              description =
+                  "Whether the collector is older than the version this server pins"
+                      + " (expected_version of the host detail); null when unknown")
+          @JsonProperty("agent_outdated")
+          @Nullable Boolean agentOutdated,
+      @Schema(
+              description =
+                  "The remote collection settings of a host agent host; null without a host"
+                      + " agent")
+          @Nullable HostSettingsFacts settings) {}
 
   /** {@code GET /hosts}: the rows and whether the limit cut the list. */
   record HostList(
@@ -93,7 +108,20 @@ final class HostDtos {
           Instant firstReport,
       @Schema(requiredMode = RequiredMode.REQUIRED) @JsonProperty("last_report") Instant lastReport,
       @ArgosUntrusted @JsonProperty("agent_version") @Nullable String agentVersion,
-      @ArgosUntrusted @Nullable String os) {}
+      @ArgosUntrusted @Nullable String os,
+      @Schema(
+              description =
+                  "Whether the collector is older than expected_version (ADR-0011 C-344 (2)); null"
+                      + " when the version is unknown")
+          @JsonProperty("agent_outdated")
+          @Nullable Boolean agentOutdated,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "The collector version this server pins (install.sh --upgrade)")
+          @JsonProperty("expected_version")
+          String expectedVersion,
+      @Schema(description = "The remote collection settings; null when they cannot be read")
+          @Nullable HostSettingsFacts settings) {}
 
   /** {@code GET /hosts/{entityId}}. */
   record HostDetail(

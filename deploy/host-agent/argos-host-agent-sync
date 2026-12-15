@@ -1,0 +1,499 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# argos-host-agent-sync: applies this host's collection profile from the Argos server
+# (docs/27 section 3.3.11, ADR-0011 C-342). Run by argos-host-agent-sync.timer every minute as the
+# agent user (never root), with the host token from /etc/argos-host-agent/token in
+# ARGOS_HOST_TOKEN (the unit's EnvironmentFile).
+#
+# 1. GET {api}/api/v1/host-agent/settings?host=<uname -n> with If-None-Match: 304 means nothing
+#    changed, 429 waits for Retry-After, 401 and 403 back off.
+# 2. A new body is parsed by the same code as install.sh (lib.sh: option lines only, nothing is
+#    evaluated) within the local policy /etc/argos-host-agent/policy, rendered from the installed
+#    template, checked with otelcol-contrib validate, and swapped in atomically. A port the new
+#    configuration listens on that another process holds (the agent's own metrics, custom metrics)
+#    rejects the settings before the swap; the next run checks again.
+# 3. The collector reloads on SIGHUP (or restarts on SIGTERM; systemd starts it again). Unless it
+#    serves its own metrics with a new instance id on 127.0.0.1:<telemetry port> (8888 unless
+#    install.sh --telemetry-port) within 30 s and stays up, the previous configuration is put back.
+# 4. POST {api}/api/v1/host-agent/settings/status: applied, rejected (with the reason) or, at most
+#    once an hour, unchanged.
+#
+# The token is passed to curl on standard input (never on a command line) and never printed.
+# Exit codes: 0 done (also: nothing to do, waiting for Retry-After, settings rejected), 1 failure.
+
+set -eu
+set -f
+umask 077
+
+OPT_DIR=/opt/argos-host-agent
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$OPT_DIR/lib.sh"
+HA_TEMPLATE=$OPT_DIR/config.yaml.tmpl
+
+SERVICE=argos-host-agent.service
+CONF=$HA_CONF_DIR/install.conf
+POLICY_FILE=$HA_CONF_DIR/policy
+SYNC=$HA_STATE_DIR/sync
+# Test hooks (the shell tests shorten the waits); the values are numbers, nothing else.
+HEALTH_TIMEOUT=${ARGOS_HA_SYNC_HEALTH_TIMEOUT:-30}
+STABLE_SECONDS=${ARGOS_HA_SYNC_STABLE_SECONDS:-5}
+case $HEALTH_TIMEOUT$STABLE_SECONDS in
+  *[!0-9]*) HEALTH_TIMEOUT=30; STABLE_SECONDS=5 ;;
+esac
+UNCHANGED_EVERY=3600
+MAX_BACKOFF=3600
+
+log() {
+  echo "argos-host-agent-sync: $*"
+}
+
+warn() {
+  echo "argos-host-agent-sync: WARN: $*" >&2
+}
+
+ha_fail() {
+  echo "argos-host-agent-sync: ERROR: $*" >&2
+  exit 1
+}
+
+now() {
+  date +%s
+}
+
+read_state() {
+  # read_state <name>: the first line of a state file, or empty.
+  if [ -f "$SYNC/$1" ]; then head -n 1 "$SYNC/$1"; fi
+}
+
+write_state() {
+  # write_state <name> <value>
+  printf '%s\n' "$2" >"$SYNC/$1.new"
+  mv -f "$SYNC/$1.new" "$SYNC/$1"
+}
+
+mask() {
+  sed 's/argos_h_[A-Za-z0-9_-]*/argos_h_****/g'
+}
+
+[ "$(id -u)" != 0 ] ||
+  ha_fail "runs as the agent user; start it with: systemctl start argos-host-agent-sync.service"
+
+ha_conf_read "$CONF"
+if [ "$INSTALL_MODE" != remote ]; then
+  log "remote settings are off on this host (local mode); nothing to do"
+  exit 0
+fi
+[ -n "$API_URL" ] || ha_fail "$CONF has no api_url"
+TOKEN=${ARGOS_HOST_TOKEN:-}
+ha_matches "$TOKEN" '^argos_h_[A-Za-z0-9_-]{43}$' ||
+  ha_fail "no host token in ARGOS_HOST_TOKEN (the unit reads it from $HA_CONF_DIR/token)"
+command -v curl >/dev/null 2>&1 || ha_fail "curl is missing"
+[ -d "$HA_STATE_DIR" ] && [ -w "$HA_STATE_DIR" ] || ha_fail "$HA_STATE_DIR is not writable by $(id -un)"
+mkdir -p "$SYNC"
+
+# One run at a time (the timer never overlaps, a manual start might).
+if ! mkdir "$SYNC/lock" 2>/dev/null; then
+  lock_pid=$(cat "$SYNC/lock/pid" 2>/dev/null || true)
+  case $lock_pid in
+    '' | *[!0-9]*) lock_pid= ;;
+  esac
+  if [ -n "$lock_pid" ] && [ -d "/proc/$lock_pid" ]; then
+    log "another run (pid $lock_pid) is in progress"
+    exit 0
+  fi
+  rm -rf "$SYNC/lock"
+  mkdir "$SYNC/lock" || ha_fail "cannot lock $SYNC"
+fi
+echo $$ >"$SYNC/lock/pid"
+HA_WORK=$(mktemp -d "${TMPDIR:-/tmp}/argos-host-agent-sync.XXXXXX")
+trap 'rm -rf "$HA_WORK" "$SYNC/lock"' EXIT
+trap 'exit 1' INT TERM
+
+# Backoff after failures and Retry-After (429).
+NOW=$(now)
+NEXT=$(read_state next)
+case $NEXT in '' | *[!0-9]*) NEXT=0 ;; esac
+if [ "$NOW" -lt "$NEXT" ]; then
+  log "waiting until $(date -d "@$NEXT" 2>/dev/null || echo "$NEXT") before the next request (backoff or Retry-After)"
+  exit 0
+fi
+
+backoff() {
+  # backoff <message>: the next attempt after 60 s, doubling up to an hour; exit 1.
+  failures=$(read_state failures)
+  case $failures in '' | *[!0-9]*) failures=0 ;; esac
+  failures=$((failures + 1))
+  write_state failures "$failures"
+  delay=60
+  i=1
+  while [ "$i" -lt "$failures" ] && [ "$delay" -lt "$MAX_BACKOFF" ]; do
+    delay=$((delay * 2))
+    i=$((i + 1))
+  done
+  if [ "$delay" -gt "$MAX_BACKOFF" ]; then delay=$MAX_BACKOFF; fi
+  write_state next $(($(now) + delay))
+  echo "argos-host-agent-sync: ERROR: $1 (next try in $delay s)" >&2
+  exit 1
+}
+
+succeeded() {
+  rm -f "$SYNC/failures" "$SYNC/next"
+}
+
+# --- what this host is -------------------------------------------------------------------------
+
+HOST=$(uname -n | tr '[:upper:]' '[:lower:]')
+ha_matches "$HOST" '^[a-z0-9._-]{1,253}$' || ha_fail "the host name '$HOST' cannot be sent (letters, digits, '.', '_', '-')"
+INSTANCE_ID=
+if [ -n "$EC2" ]; then
+  INSTANCE_ID=$(read_state instance-id)
+  if ! ha_matches "$INSTANCE_ID" '^i-[0-9a-f]{8,17}$'; then
+    # IMDSv2, as the collector's EC2 detector does; only the instance id is read.
+    imds=$(curl -sS --noproxy '*' -m 2 -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 60' \
+      http://169.254.169.254/latest/api/token 2>/dev/null || true)
+    INSTANCE_ID=
+    if ha_matches "$imds" '^[A-Za-z0-9_=+/-]{1,200}$'; then
+      INSTANCE_ID=$(printf 'header = "X-aws-ec2-metadata-token: %s"\n' "$imds" |
+        curl -sS --noproxy '*' -m 2 -K - http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null || true)
+    fi
+    if ha_matches "$INSTANCE_ID" '^i-[0-9a-f]{8,17}$'; then
+      write_state instance-id "$INSTANCE_ID"
+    else
+      INSTANCE_ID=
+    fi
+  fi
+fi
+
+OS_TEXT=
+if [ -r /etc/os-release ]; then
+  os_name=$(sed -n 's/^NAME=//p' /etc/os-release | head -n 1 | tr -d '"'"'")
+  os_version=$(sed -n 's/^VERSION_ID=//p' /etc/os-release | head -n 1 | tr -d '"'"'")
+  OS_TEXT=$(printf '%s %s' "$os_name" "$os_version" | LC_ALL=C tr -cd 'A-Za-z0-9 ._()/+-' | cut -c1-128)
+fi
+
+ha_policy_load "$POLICY_FILE"
+if [ "$POLICY_REMOTE" != on ]; then
+  log "remote settings are turned off in $POLICY_FILE; nothing to do"
+  exit 0
+fi
+CAPS_TEXT=full
+if [ "$UNIT_KIND" = compat ]; then CAPS_TEXT=none; fi
+POLICY_TEXT=$(ha_policy_summary "$CAPS_TEXT")
+
+# The rendering inputs: when the template, this library, the installation settings, the policy or
+# the collector change (an upgrade, a policy edit), the profile is fetched and rendered again.
+RENDER_ID=$(cat "$OPT_DIR/lib.sh" "$HA_TEMPLATE" "$CONF" "$POLICY_FILE" | cksum | awk '{print $1 "-" $2}')
+APPLIED_RENDER=$(read_state applied-render)
+APPLIED_VERSION=$(read_state applied-version)
+case $APPLIED_VERSION in '' | *[!0-9]*) APPLIED_VERSION=0 ;; esac
+SEEN_ETAG=$(read_state seen-etag)
+SEEN_RENDER=$(read_state seen-render)
+
+# --- requests ------------------------------------------------------------------------------------
+
+PROTO='=https'
+if [ -n "$PLAINTEXT" ]; then PROTO='=http,https'; fi
+
+api() {
+  # api <output file> <header file> <curl options...> <url>: sets API_CODE to the HTTP status (000
+  # when no answer) and CURL_ERROR. The Authorization header goes through curl's configuration on
+  # standard input. A CA file given at installation is tried first, then the system trust (the API
+  # address may carry a public certificate while the collector port uses a private one).
+  a_out=$1
+  a_head=$2
+  shift 2
+  API_CODE=000
+  CURL_ERROR=
+  for a_trust in ca system; do
+    if [ "$a_trust" = ca ] && [ -z "$CA_PATH" ]; then continue; fi
+    if [ "$a_trust" = ca ]; then
+      set -- --cacert "$CA_PATH" "$@"
+    fi
+    a_rc=0
+    {
+      printf 'header = "Authorization: Bearer %s"\n' "$TOKEN"
+      if [ -n "${IF_NONE_MATCH:-}" ]; then
+        printf 'header = "If-None-Match: %s"\n' "$(printf '%s' "$IF_NONE_MATCH" | sed 's/"/\\"/g')"
+      fi
+    } | curl -sS -K - --proto "$PROTO" --tlsv1.2 --max-time 30 --connect-timeout 10 \
+      --max-filesize "$HA_SETTINGS_MAX_BYTES" -A "argos-host-agent-sync/$HA_SYNC_VERSION" \
+      -o "$a_out" -D "$a_head" -w '%{http_code}' "$@" >"$HA_WORK/code" 2>"$HA_WORK/curl.err" || a_rc=$?
+    if [ "$a_trust" = ca ]; then
+      shift 2
+    fi
+    API_CODE=$(head -c 3 "$HA_WORK/code" 2>/dev/null || true)
+    case $API_CODE in [0-9][0-9][0-9]) ;; *) API_CODE=000 ;; esac
+    # 35, 60 and 77: the certificate is not trusted by this source; try the next.
+    case $a_rc in 35 | 60 | 77) continue ;; esac
+    break
+  done
+  if [ "$API_CODE" = 000 ]; then
+    CURL_ERROR=$(head -n 1 "$HA_WORK/curl.err" 2>/dev/null | mask | LC_ALL=C tr -cd '[:print:]' | cut -c1-300)
+  fi
+}
+
+header_value() {
+  # header_value <header file> <lower-case name>: the value of the last such header.
+  tr -d '\r' <"$1" | awk -v n="$2" 'index(tolower($0), n ":") == 1 { v = substr($0, length(n) + 2); sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v) } END { print v }'
+}
+
+post_status() {
+  # post_status <state> [<reason>]: the status report; a failure is a warning only.
+  {
+    printf 'host %s\n' "$HOST"
+    printf 'version %s\n' "$APPLIED_VERSION"
+    printf 'state %s\n' "$1"
+    if [ "$1" = rejected ]; then
+      printf 'reason %s\n' "$(printf '%s' "${2:-no reason given}" | LC_ALL=C tr -cd '[:print:]' | mask | cut -c1-500)"
+    fi
+    printf 'agent %s\n' "$VERSION"
+    printf 'sync %s\n' "$HA_SYNC_VERSION"
+    printf 'mode remote\n'
+    printf 'policy %s\n' "$POLICY_TEXT"
+    if [ -n "$OS_TEXT" ]; then printf 'os %s\n' "$OS_TEXT"; fi
+  } >"$HA_WORK/status"
+  cp "$HA_WORK/status" "$SYNC/last-status.new"
+  mv -f "$SYNC/last-status.new" "$SYNC/last-status"
+  write_state last-post "$(now)"
+  IF_NONE_MATCH=
+  api "$HA_WORK/post.out" "$HA_WORK/post.head" -X POST -H 'Content-Type: text/plain' \
+    --data-binary "@$HA_WORK/status" "$API_URL/api/v1/host-agent/settings/status"
+  case $API_CODE in
+    2??) ;;
+    *) warn "the status report was not accepted (HTTP $API_CODE${CURL_ERROR:+: $CURL_ERROR})" ;;
+  esac
+}
+
+# --- fetch -----------------------------------------------------------------------------------------
+
+URL="$API_URL/api/v1/host-agent/settings?host=$HOST"
+if [ -n "$INSTANCE_ID" ]; then URL="$URL&instance_id=$INSTANCE_ID"; fi
+IF_NONE_MATCH=
+if [ "$SEEN_RENDER" = "$RENDER_ID" ] && [ -n "$SEEN_ETAG" ]; then IF_NONE_MATCH=$SEEN_ETAG; fi
+api "$HA_WORK/body" "$HA_WORK/head" "$URL"
+CODE=$API_CODE
+
+case $CODE in
+  304)
+    succeeded
+    LAST_POST=$(read_state last-post)
+    case $LAST_POST in '' | *[!0-9]*) LAST_POST=0 ;; esac
+    if [ $(($(now) - LAST_POST)) -ge "$UNCHANGED_EVERY" ]; then
+      if [ "$(read_state last-state)" = rejected ]; then
+        post_status rejected "$(read_state last-reason)"
+      else
+        post_status unchanged
+      fi
+    fi
+    exit 0
+    ;;
+  200) ;;
+  401) backoff "the Argos server refused the host token (HTTP 401); issue a new one and run install.sh again" ;;
+  403) backoff "the Argos server refused this host (HTTP 403): the host name $HOST is bound to another host token" ;;
+  404) backoff "the Argos server has no remote settings at $API_URL (HTTP 404); check --api-url or upgrade the server" ;;
+  429)
+    retry=$(header_value "$HA_WORK/head" retry-after)
+    case $retry in '' | *[!0-9]*) retry=60 ;; esac
+    retry=$(ha_strip_zeros "$retry")
+    if [ "$retry" -lt 10 ]; then retry=10; fi
+    if [ "$retry" -gt 86400 ]; then retry=86400; fi
+    write_state next $(($(now) + retry))
+    log "the Argos server asked to wait $retry s (HTTP 429)"
+    exit 0
+    ;;
+  000) backoff "the Argos server at $API_URL did not answer${CURL_ERROR:+: $CURL_ERROR}" ;;
+  *) backoff "the Argos server answered HTTP $CODE" ;;
+esac
+
+ETAG=$(header_value "$HA_WORK/head" etag)
+ha_matches "$ETAG" '^"[A-Za-z0-9._-]{1,100}"$' || backoff "the settings answer has no valid ETag"
+succeeded
+
+# --- apply -------------------------------------------------------------------------------------------
+
+reject() {
+  # reject <reason>: keeps the running configuration (or, when it was rendered under another policy
+  # or template, falls back to the installation's defaults) and reports the reason.
+  log "settings $ETAG rejected: $1"
+  write_state seen-etag "$ETAG"
+  write_state seen-render "$RENDER_ID"
+  write_state last-state rejected
+  write_state last-reason "$1"
+  post_status rejected "$1"
+  exit 0
+}
+
+reject_again() {
+  # reject_again <reason>: like reject, but the next run fetches and checks again (a port another
+  # process holds may be free a minute later); the status is reported when the reason changes, else
+  # at most once an hour.
+  log "settings $ETAG not applied: $1 (checked again in a minute)"
+  ra_state=$(read_state last-state)
+  ra_reason=$(read_state last-reason)
+  ra_post=$(read_state last-post)
+  case $ra_post in '' | *[!0-9]*) ra_post=0 ;; esac
+  rm -f "$SYNC/seen-etag" "$SYNC/seen-render"
+  write_state last-state rejected
+  write_state last-reason "$1"
+  if [ "$ra_state" != rejected ] || [ "$ra_reason" != "$1" ] || [ $(($(now) - ra_post)) -ge "$UNCHANGED_EVERY" ]; then
+    post_status rejected "$1"
+  fi
+  exit 0
+}
+
+reason_of() {
+  # reason_of <stderr file>: the first error line without its prefix.
+  sed -n 's/^\(argos-host-agent-sync: \)\{0,1\}ERROR: //p' "$1" | head -n 1 | mask | LC_ALL=C tr -cd '[:print:]' | cut -c1-480
+}
+
+main_pid() {
+  p=$(systemctl show -p MainPID "$SERVICE" 2>/dev/null | sed -n 's/^MainPID=//p')
+  case $p in '' | *[!0-9]*) p=0 ;; esac
+  printf '%s' "$p"
+}
+
+telemetry_port() {
+  # telemetry_port <configuration file>: where that configuration serves the collector's own metrics.
+  t_port=$(ha_config_ports "$1" | awk '$3 == "telemetry" { print $2; exit }')
+  printf '%s' "${t_port:-$HA_DEFAULT_TELEMETRY_PORT}"
+}
+
+instance_id() {
+  # instance_id <port>: the collector's own service.instance.id (a new one after every reload or
+  # restart).
+  curl -s --noproxy '*' -m 2 "http://127.0.0.1:$1/metrics" 2>/dev/null |
+    sed -n 's/^target_info{.*service_instance_id="\([^"]*\)".*/\1/p' | head -n 1
+}
+
+wait_healthy() {
+  # wait_healthy <old instance id> <port>: the collector serves a new instance id and still does
+  # after STABLE_SECONDS.
+  w_end=$(($(now) + HEALTH_TIMEOUT))
+  while [ "$(now)" -le "$w_end" ]; do
+    w_id=$(instance_id "$2")
+    if [ -n "$w_id" ] && [ "$w_id" != "$1" ]; then
+      sleep "$STABLE_SECONDS"
+      w_pid=$(main_pid)
+      if [ "$w_pid" != 0 ] && kill -0 "$w_pid" 2>/dev/null && [ "$(instance_id "$2")" = "$w_id" ]; then
+        return 0
+      fi
+      return 1
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+reload() {
+  # reload <old instance id> <port>: SIGHUP, else SIGTERM (systemd starts the collector again).
+  r_pid=$(main_pid)
+  if [ "$r_pid" != 0 ] && kill -HUP "$r_pid" 2>/dev/null; then
+    if wait_healthy "$1" "$2"; then return 0; fi
+    r_pid=$(main_pid)
+    if [ "$r_pid" != 0 ]; then kill -TERM "$r_pid" 2>/dev/null || true; fi
+  fi
+  wait_healthy "$1" "$2"
+}
+
+# Parse and render in a subshell: an option error ends only the subshell, its message is the reason.
+if ! (
+  HA_POLICY=1
+  ha_parse_settings "$HA_WORK/body"
+  if [ -n "$FILE_LOGS" ]; then
+    n=$(ha_count_all_logs 0)
+    [ "$n" -le "$HA_MAX_LOG_FILES" ] ||
+      ha_usage "the log options match more than $HA_MAX_LOG_FILES files on this host"
+  fi
+  printf '%s\n' "$SETTINGS_VERSION" >"$HA_WORK/version"
+  printf '%s\n' "$SETTINGS_PROFILE" >"$HA_WORK/profile"
+  SETTINGS_MODE=remote
+  ha_render "$VERSION" "$CA_PATH" >"$HA_WORK/config.yaml"
+) 2>"$HA_WORK/parse.err"; then
+  REASON=$(reason_of "$HA_WORK/parse.err")
+  REASON=${REASON:-the settings could not be read}
+  if [ "$APPLIED_RENDER" != "$RENDER_ID" ] && [ -f "$CONFIG_PATH" ]; then
+    # The running configuration was accepted under another policy or template: it may not hold
+    # under this one, so the installation's defaults replace it until the profile is fixed.
+    FALLBACK=1
+  else
+    FALLBACK=
+  fi
+  if [ -z "$FALLBACK" ]; then reject "$REASON"; fi
+  log "the running configuration was rendered under another policy or template; using the installation's defaults"
+  ha_reset
+  ha_finish
+  SETTINGS_MODE=remote
+  SETTINGS_VERSION=0
+  ha_render "$VERSION" "$CA_PATH" >"$HA_WORK/config.yaml"
+  NEW_VERSION=0
+  PROFILE=
+  REJECTED_REASON=$REASON
+else
+  NEW_VERSION=$(head -n 1 "$HA_WORK/version")
+  PROFILE=$(head -n 1 "$HA_WORK/profile")
+  REJECTED_REASON=
+fi
+
+if [ -f "$CONFIG_PATH" ] && [ "$(cksum <"$HA_WORK/config.yaml")" = "$(cksum <"$CONFIG_PATH")" ]; then
+  SAME=1
+else
+  SAME=
+fi
+
+# A port the new configuration listens on that another process holds would stop the collector.
+if [ -z "$SAME" ] && ! PORT_HIT=$(ha_port_check "$HA_WORK/config.yaml" "$CONFIG_PATH" "$(main_pid)"); then
+  # shellcheck disable=SC2086 # port, protocol and role
+  REASON=$(ha_port_reason $PORT_HIT)
+  if [ -n "$REJECTED_REASON" ]; then REASON="$REJECTED_REASON; $REASON"; fi
+  reject_again "$REASON"
+fi
+
+if ! "$BINARY" validate --config="$HA_WORK/config.yaml" >"$HA_WORK/validate.log" 2>&1; then
+  REASON="otelcol-contrib refused the configuration: $(grep -v '^[[:space:]]*$' "$HA_WORK/validate.log" | tail -n 1 | mask | LC_ALL=C tr -cd '[:print:]' | cut -c1-400)"
+  if [ -n "$REJECTED_REASON" ]; then REASON=$REJECTED_REASON; fi
+  reject "$REASON"
+fi
+
+if [ -z "$SAME" ]; then
+  PORT_RUNNING=$(telemetry_port "$CONFIG_PATH")
+  PORT_NEW=$(telemetry_port "$HA_WORK/config.yaml")
+  OLD_ID=$(instance_id "$PORT_RUNNING")
+  if [ -f "$CONFIG_PATH" ]; then cp -p "$CONFIG_PATH" "$SYNC/config.prev"; fi
+  cp "$HA_WORK/config.yaml" "$CONFIG_PATH.new"
+  chmod 0640 "$CONFIG_PATH.new"
+  mv -f "$CONFIG_PATH.new" "$CONFIG_PATH"
+  if ! reload "$OLD_ID" "$PORT_NEW"; then
+    REASON="the collector did not run with the new configuration (rolled back; journalctl -u argos-host-agent on the host)"
+    if [ -n "$REJECTED_REASON" ]; then REASON="$REJECTED_REASON; $REASON"; fi
+    if [ -f "$SYNC/config.prev" ]; then
+      cp -p "$SYNC/config.prev" "$CONFIG_PATH.new"
+      mv -f "$CONFIG_PATH.new" "$CONFIG_PATH"
+      reload "$(instance_id "$PORT_NEW")" "$PORT_RUNNING" || warn "the collector did not come back with the previous configuration either"
+    fi
+    reject "$REASON"
+  fi
+fi
+
+if [ -n "$REJECTED_REASON" ]; then
+  APPLIED_VERSION=0
+  write_state applied-version 0
+  write_state applied-render "$RENDER_ID"
+  write_state applied-etag ""
+  reject "$REJECTED_REASON"
+fi
+
+APPLIED_VERSION=$NEW_VERSION
+write_state applied-version "$NEW_VERSION"
+write_state applied-etag "$ETAG"
+write_state applied-render "$RENDER_ID"
+write_state seen-etag "$ETAG"
+write_state seen-render "$RENDER_ID"
+write_state last-state applied
+rm -f "$SYNC/last-reason"
+if [ -n "$SAME" ]; then
+  log "settings version $NEW_VERSION${PROFILE:+ (profile $PROFILE)} give the running configuration; nothing to reload"
+else
+  log "applied settings version $NEW_VERSION${PROFILE:+ (profile $PROFILE)}"
+fi
+post_status applied

@@ -5,6 +5,8 @@ import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
 import io.argos.server.integrations.spi.snmp.AuthProtocol;
 import io.argos.server.integrations.spi.snmp.PrivProtocol;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -19,18 +21,24 @@ import java.util.regex.Pattern;
  * §8.6~8.8) at create and change: the destination through {@link DestinationValidator} (422 {@code
  * webhook_destination_blocked}), every other field with a 422 {@code invalid_request} detail
  * ({@link ErrorCode#CHANNEL_SETTING_INVALID}), a missing required field with 400 {@code required}.
- * A change keeps every field it does not give ({@code current}).
+ * A change keeps every field it does not give ({@code current}), except the secrets bound to the
+ * destination (ADR-0011 C-339 (4), 16 §8.6): when a change moves the channel to another destination
+ * (Telegram {@code api_base}, the templated webhook URL, the SNMP receiver host or port) the stored
+ * secret is dropped and the request must carry it again, else 422 {@code secret_required}, so a
+ * stolen administrator session cannot send a stored secret to a server of its own.
  *
- * <p>Detail codes: {@code target: variable_not_allowed}, {@code secret: required|invalid}, {@code
- * chat_id: invalid}, {@code api_base: invalid}, {@code allow_http: not_supported}, {@code port:
- * invalid}, {@code version: invalid}, {@code pdu: invalid}, {@code community: invalid}, {@code
- * user: invalid}, {@code security_level: not_allowed|invalid}, {@code auth_protocol:
- * not_allowed|invalid}, {@code auth_passphrase: too_short|invalid}, {@code priv_protocol:
- * not_allowed|invalid}, {@code priv_passphrase: too_short|invalid}, {@code context_name: invalid},
- * {@code base_oid: invalid}, {@code method: invalid}, {@code content_type: invalid}, {@code
- * headers: too_many|invalid_name:<name>|forbidden_name:<name>|duplicate:<name>|
- * value_too_long:<name>|invalid_value:<name>|variable_not_allowed:<name>|value_required:<name>},
- * {@code body_template:
+ * <p>Detail codes: {@code target: variable_not_allowed}, {@code secret:
+ * required|invalid|secret_required}, {@code chat_id: invalid}, {@code api_base: invalid}, {@code
+ * allow_http: not_supported}, {@code port: invalid}, {@code version: invalid}, {@code pdu:
+ * invalid}, {@code community: invalid}, {@code user: invalid}, {@code security_level:
+ * not_allowed|invalid}, {@code auth_protocol: not_allowed|invalid}, {@code auth_passphrase:
+ * too_short|invalid}, {@code priv_protocol: not_allowed|invalid}, {@code priv_passphrase:
+ * too_short|invalid}, {@code context_name: invalid}, {@code
+ * community|auth_passphrase|priv_passphrase: secret_required}, {@code base_oid: invalid}, {@code
+ * method: invalid}, {@code content_type: invalid}, {@code headers:
+ * too_many|invalid_name:<name>|forbidden_name:<name>|duplicate:<name>|
+ * value_too_long:<name>|invalid_value:<name>|variable_not_allowed:<name>|value_required:<name>|
+ * secret_required:<name>}, {@code body_template:
  * required|too_long|invalid_syntax|unknown_variable:<name>|invalid_json|variable_outside_string|
  * invalid_form|rendered_too_long}, {@code success_match: invalid}.
  *
@@ -86,6 +94,9 @@ final class ChannelSettings {
           "proxy-connection",
           "x-argos-signature");
 
+  /** The detail reason of a destination change without the secret (ADR-0011 C-339 (4)). */
+  static final String SECRET_REQUIRED = "secret_required";
+
   private final DestinationValidator validator;
 
   ChannelSettings(DestinationValidator validator) {
@@ -107,15 +118,13 @@ final class ChannelSettings {
   /** Telegram: bot token, chat id, API address, silent warnings. */
   Parsed telegram(ChannelInput in, ChannelConfig current) {
     ChannelConfig.Telegram old = current == null ? null : current.telegram();
-    String token;
+    String token = null;
     if (in.secret() != null) {
       token = in.secret().strip();
       if (!TelegramChannel.TOKEN.matcher(token).matches()) {
         throw invalid("secret", "invalid");
       }
-    } else if (old != null) {
-      token = old.botToken();
-    } else {
+    } else if (old == null) {
       throw required("secret");
     }
     String chatId = in.chatId() != null ? in.chatId().strip() : old == null ? null : old.chatId();
@@ -144,6 +153,14 @@ final class ChannelSettings {
       validator.validate(apiBase, allowHttp);
     } catch (DestinationBlockedException e) {
       throw e.about("api_base");
+    }
+    if (token == null) {
+      // C-339 (4): the bot token travels in the request path, so it only goes on to the API
+      // address it was entered for.
+      if (!sameDestination(apiBase, old.apiBase())) {
+        throw invalid("secret", SECRET_REQUIRED);
+      }
+      token = old.botToken();
     }
     boolean silent = in.silentWarn() != null ? in.silentWarn() : old == null || old.silentWarn();
     return new Parsed(
@@ -194,8 +211,13 @@ final class ChannelSettings {
       throw invalid("base_oid", "invalid");
     }
     boolean sameVersion = old != null && old.version().equals(version);
+    // C-339 (4): the community and the passphrases stay only while the receiver stays.
+    boolean moved = old != null && (!host.equalsIgnoreCase(old.host()) || port != old.port());
     List<String> warnings = new ArrayList<>();
     if (version.equals("v2c")) {
+      if (moved && sameVersion && in.community() == null) {
+        throw invalid("community", SECRET_REQUIRED);
+      }
       String community =
           in.community() != null ? in.community() : sameVersion ? old.community() : null;
       if (community == null || community.isEmpty()) {
@@ -242,6 +264,9 @@ final class ChannelSettings {
     if (auth == AuthProtocol.SHA1) {
       warnings.add("snmp_sha1");
     }
+    if (moved && sameVersion && in.authPassphrase() == null) {
+      throw invalid("auth_passphrase", SECRET_REQUIRED);
+    }
     String authPass =
         in.authPassphrase() != null
             ? in.authPassphrase()
@@ -264,6 +289,9 @@ final class ChannelSettings {
         throw invalid("priv_protocol", "not_allowed");
       }
       privKey = priv.key();
+      if (moved && sameVersion && in.privPassphrase() == null && old.privPassphrase() != null) {
+        throw invalid("priv_passphrase", SECRET_REQUIRED);
+      }
       privPass =
           in.privPassphrase() != null
               ? in.privPassphrase()
@@ -327,7 +355,9 @@ final class ChannelSettings {
     }
     BodyTemplate.Format format =
         BodyTemplate.Format.of(contentType).orElseThrow(() -> invalid("content_type", "invalid"));
-    List<ChannelConfig.Header> headers = headers(in.headers(), old);
+    // C-339 (4): stored secret header values go only to the URL they were entered for.
+    boolean moved = old != null && current.url() != null && !sameDestination(url, current.url());
+    List<ChannelConfig.Header> headers = headers(in.headers(), old, moved);
     String body =
         in.bodyTemplate() != null ? in.bodyTemplate() : old == null ? null : old.bodyTemplate();
     checkTemplate(body, format);
@@ -374,9 +404,19 @@ final class ChannelSettings {
   }
 
   private static List<ChannelConfig.Header> headers(
-      List<ChannelInput.HeaderInput> given, ChannelConfig.Template old) {
+      List<ChannelInput.HeaderInput> given, ChannelConfig.Template old, boolean moved) {
     if (given == null) {
-      return old == null ? List.of() : old.headers();
+      if (old == null) {
+        return List.of();
+      }
+      if (moved) {
+        for (ChannelConfig.Header o : old.headers()) {
+          if (o.secret()) {
+            throw invalid("headers", SECRET_REQUIRED + ":" + o.name());
+          }
+        }
+      }
+      return old.headers();
     }
     if (given.size() > MAX_HEADERS) {
       throw invalid("headers", "too_many");
@@ -400,6 +440,9 @@ final class ChannelSettings {
       if (value == null && secret && old != null) {
         for (ChannelConfig.Header o : old.headers()) {
           if (o.secret() && o.name().equalsIgnoreCase(name)) {
+            if (moved) {
+              throw invalid("headers", SECRET_REQUIRED + ":" + name);
+            }
             value = o.value();
           }
         }
@@ -432,6 +475,52 @@ final class ChannelSettings {
     }
     validator.validate(url, allowHttp);
     return url;
+  }
+
+  /**
+   * Whether two URLs name the same destination (ADR-0011 C-339 (4)): the same scheme, host and port
+   * (case of the scheme and host and an explicit default port ignored), the same path (a trailing
+   * slash ignored) and the same query. Anything else, an unparsable URL included, is another
+   * destination: a path or query can select another tenant of a shared host.
+   */
+  static boolean sameDestination(String a, String b) {
+    if (a == null || b == null) {
+      return false;
+    }
+    if (a.equals(b)) {
+      return true;
+    }
+    try {
+      URI x = new URI(a.strip());
+      URI y = new URI(b.strip());
+      String sx = lower(x.getScheme());
+      String sy = lower(y.getScheme());
+      if (sx == null || !sx.equals(sy) || x.getHost() == null || y.getHost() == null) {
+        return false;
+      }
+      return x.getHost().equalsIgnoreCase(y.getHost())
+          && port(sx, x.getPort()) == port(sy, y.getPort())
+          && path(x.getRawPath()).equals(path(y.getRawPath()))
+          && Objects.equals(x.getRawQuery(), y.getRawQuery())
+          && Objects.equals(x.getRawUserInfo(), y.getRawUserInfo());
+    } catch (URISyntaxException e) {
+      return false;
+    }
+  }
+
+  private static int port(String scheme, int port) {
+    if (port >= 0) {
+      return port;
+    }
+    return "http".equals(scheme) ? 80 : "https".equals(scheme) ? 443 : -1;
+  }
+
+  private static String path(String raw) {
+    String p = raw == null ? "" : raw;
+    while (p.endsWith("/")) {
+      p = p.substring(0, p.length() - 1);
+    }
+    return p;
   }
 
   private static ChannelConfig requireCurrent(ChannelConfig current) {

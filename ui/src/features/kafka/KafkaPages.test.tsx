@@ -7,7 +7,10 @@
 // host), topics with inflow stopped, consumer groups (stalled, inactive with lag) linked to their
 // page, the MSK facts and CloudWatch charts; one group's lag per topic with the stalled topic first
 // and its lag charts. Collected strings render as text; unknown ids are not found.
-// Requirements (test/README.md §5): { type: 'req', description: 'C-335' }, { type: 'req', description: 'C-333' }, { type: 'req', description: 'SEC-60' }
+// T-UI-654: while the cluster does not answer, its brokers are unknown (ADR-0011 C-341 (4)).
+// T-UI-710: a group's State cell holds the state only (one line, the rows have a fixed height); the
+// problem (stalled, no members while lag waits) is in its own Progress column (ADR-0011 C-345 (3)).
+// Requirements (test/README.md §5): { type: 'req', description: 'C-335' }, { type: 'req', description: 'C-333' }, { type: 'req', description: 'SEC-60' }, { type: 'req', description: 'C-341' }, { type: 'req', description: 'C-345' }
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -291,6 +294,79 @@ describe('T-UI-614~617 one Kafka cluster', () => {
       within(inactive as HTMLElement).getByTestId('infra-kafka-group-inactive'),
     ).toHaveTextContent(enInfra.kafka.group.inactiveWithLag);
     expect(within(inactive as HTMLElement).queryByTestId('infra-kafka-group-link')).toBeNull();
+  });
+
+  it('T-UI-710 the group State cell holds the state only (one line); the problem is in its own Progress column', async () => {
+    stub.on(`GET ${BASE}`, () =>
+      envelope(
+        clusterDetail(DEGRADED_DETAIL_ROW, {
+          groups: [
+            groupRow('order-consumer'),
+            groupRow('payment-consumer', { entity_id: '8102', stalled: true }),
+            groupRow('refund-consumer', {
+              entity_id: null,
+              members: 0,
+              stalled: null,
+              inactive_with_lag: true,
+              state: 'Empty',
+            }),
+            groupRow('audit-consumer', { entity_id: '8104', stalled: null }),
+          ],
+        }),
+      ),
+    );
+    await openCluster();
+    const groups = screen.getByTestId('infra-kafka-groups');
+    const header = [...groups.querySelectorAll('th[data-column="progress"]')];
+    expect(header).toHaveLength(1);
+    expect(header[0]).toHaveTextContent(enInfra.kafka.group.stalledColumn);
+    function cell(group: string, column: string): HTMLElement {
+      const row = groups.querySelector<HTMLElement>(`tr[data-group="${group}"]`);
+      const found = row?.querySelector<HTMLElement>(`td[data-column="${column}"]`);
+      if (found === null || found === undefined) throw new Error(`${group} ${column} not shown`);
+      return found;
+    }
+    const expected: [string, string, string][] = [
+      ['order-consumer', 'Stable', enInfra.kafka.group.consuming],
+      ['payment-consumer', 'Stable', enInfra.kafka.group.stalled],
+      ['refund-consumer', 'Empty', enInfra.kafka.group.inactiveWithLag],
+      ['audit-consumer', 'Stable', '—'],
+    ];
+    for (const [group, state, progress] of expected) {
+      const stateCell = cell(group, 'state');
+      expect(stateCell.textContent).toBe(state);
+      expect(stateCell.querySelector('.infra-list-rows, .infra-bad')).toBeNull();
+      expect(cell(group, 'progress')).toHaveTextContent(progress);
+    }
+    expect(
+      within(cell('payment-consumer', 'progress')).getByTestId('infra-kafka-group-stalled'),
+    ).toHaveClass('infra-bad');
+    expect(
+      within(cell('refund-consumer', 'progress')).getByTestId('infra-kafka-group-inactive'),
+    ).toHaveAttribute('title', enInfra.kafka.group.inactiveWithLag);
+  });
+
+  it('T-UI-654 while the cluster does not answer its brokers are unknown with when they were last seen, not up', async () => {
+    stub.on(`GET ${BASE}`, () =>
+      envelope(
+        clusterDetail(UNREACHABLE, {
+          brokers: [brokerRow('1', { up: null }), brokerRow('2', { up: null })],
+        }),
+      ),
+    );
+    await openCluster();
+    expect(screen.getByTestId('infra-kafka-cluster-brokers')).toHaveTextContent('—');
+    const brokers = screen.getByTestId('infra-kafka-brokers');
+    expect(within(brokers).getByTestId('infra-kafka-brokers-unknown')).toHaveTextContent(
+      enInfra.kafka.broker.unknownHelp,
+    );
+    const first = brokers.querySelector<HTMLElement>('tr[data-broker="1"]');
+    expect(first).toHaveAttribute('data-up', 'unknown');
+    expect(
+      within(first as HTMLElement).getByTestId('infra-kafka-broker-unknown'),
+    ).toHaveTextContent(enInfra.kafka.broker.unknown);
+    expect(within(brokers).queryByText(enInfra.kafka.broker.online)).toBeNull();
+    expect(within(brokers).getAllByTestId('infra-kafka-broker-unknown')).toHaveLength(2);
   });
 
   it('T-UI-616 an MSK cluster shows the MSK facts and asks for its CloudWatch series', async () => {

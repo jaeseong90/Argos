@@ -711,6 +711,11 @@ function about(): Schemas['About'] {
       { version: u('0.0.9'), count: 4 },
       { version: null, count: 1 },
     ],
+    agent_download: {
+      version: u('0.1.0-SNAPSHOT'),
+      tarball_sha256: '3f6c1e0b9a2d4c8e7f5a1b3c9d0e2f4a6b8c0d1e3f5a7b9c2d4e6f8a0b1c3d5e',
+      jar_sha256: '9a8b7c6d5e4f30211f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f0',
+    },
   };
 }
 

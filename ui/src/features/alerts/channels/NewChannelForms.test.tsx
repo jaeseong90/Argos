@@ -461,3 +461,157 @@ describe('T-UI-380 no secret in the DOM after a save', () => {
     expect(document.body.textContent).toContain('****');
   });
 });
+
+async function openEdit(id: string): Promise<HTMLElement> {
+  await screen.findByTestId('alert-channels', {}, FIND);
+  await waitFor(() => {
+    expect(document.querySelector(`[data-row-key="${id}"]`)).not.toBeNull();
+  }, FIND);
+  fireEvent.click(
+    within(
+      document.querySelector<HTMLElement>(`[data-row-key="${id}"]`) ?? document.body,
+    ).getByTestId('row-actions-more'),
+  );
+  fireEvent.click(within(screen.getByTestId('row-actions-menu')).getByTestId('alert-channel-edit'));
+  return screen.findByTestId('alert-channel-editor', {}, FIND);
+}
+
+export const REQ_C339 = { type: 'req', description: 'C-339' };
+
+describe('T-UI-650 a new destination needs the secrets again (C-339 (4))', () => {
+  it('Telegram: a typed API address shows the note and needs the bot token before saving', async () => {
+    channels = [
+      channel('g-2', {
+        type: 'telegram',
+        target_masked: '****',
+        settings: {
+          chat_id: untrusted('-1001'),
+          api_base_host: 'api.telegram.org',
+          silent_warn: true,
+        },
+      }),
+    ];
+    stub.on('PUT /api/v1/alerts/channels/g-2', () => envelope(channels[0]));
+    renderPage();
+    const edit = await openEdit('g-2');
+    expect(within(edit).queryByTestId('alert-channel-secret-reenter')).toBeNull();
+    type(edit, 'alert-channel-field-api-base', 'https://bot-relay.example.test');
+    expect(within(edit).getByTestId('alert-channel-secret-reenter')).toHaveTextContent(
+      'enter them again',
+    );
+    expect(within(edit).getByTestId('alert-channel-save')).toBeDisabled();
+    type(edit, 'alert-channel-field-bot-token', BOT_TOKEN);
+    expect(within(edit).getByTestId('alert-channel-save')).toBeEnabled();
+    await saveAndClose(edit);
+    expect(stub.calls('PUT /api/v1/alerts/channels/g-2')[0]?.body).toEqual({
+      secret: BOT_TOKEN,
+      api_base: 'https://bot-relay.example.test',
+    });
+  });
+
+  it('SNMP: another port needs the passphrases; a PDU change alone keeps them', async () => {
+    channels = [
+      channel('s-4', {
+        type: 'snmp_trap',
+        target_masked: 'udp://ems:162',
+        settings: {
+          host: untrusted('ems'),
+          port: 162,
+          version: 'v3',
+          pdu: 'trap',
+          security_level: 'authPriv',
+          auth_protocol: 'sha256',
+          priv_protocol: 'aes128',
+          user: untrusted('argos'),
+          base_oid: '1.3.6.1.4.1.32473.1',
+          local_engine_id: ENGINE,
+        },
+      }),
+    ];
+    renderPage();
+    const edit = await openEdit('s-4');
+    fireEvent.change(within(edit).getByTestId('alert-channel-field-pdu'), {
+      target: { value: 'inform' },
+    });
+    expect(within(edit).queryByTestId('alert-channel-secret-reenter')).toBeNull();
+    expect(within(edit).getByTestId('alert-channel-save')).toBeEnabled();
+    type(edit, 'alert-channel-field-port', '1162');
+    expect(within(edit).getByTestId('alert-channel-secret-reenter')).toBeInTheDocument();
+    expect(within(edit).getByTestId('alert-channel-save')).toBeDisabled();
+    type(edit, 'alert-channel-field-auth-passphrase', AUTH_PASS);
+    expect(within(edit).getByTestId('alert-channel-save')).toBeDisabled();
+    type(edit, 'alert-channel-field-priv-passphrase', PRIV_PASS);
+    expect(within(edit).getByTestId('alert-channel-save')).toBeEnabled();
+    type(edit, 'alert-channel-field-port', '162');
+    expect(within(edit).queryByTestId('alert-channel-secret-reenter')).toBeNull();
+  });
+
+  it('templated webhook: a new URL needs the secret header value; the stored placeholder goes', async () => {
+    channels = [
+      channel('w-2', {
+        type: 'webhook_template',
+        target_masked: 'https://relay.example.test/****',
+        settings: {
+          method: 'POST',
+          content_type: 'json',
+          header_names: [untrusted('Authorization'), untrusted('X-Team')],
+          secret_header_names: [untrusted('Authorization')],
+          body_template: untrusted('{"m":"{{title}}"}'),
+          per_item: false,
+          sign: false,
+        },
+      }),
+    ];
+    stub.on('PUT /api/v1/alerts/channels/w-2', () => envelope(channels[0]));
+    renderPage();
+    const edit = await openEdit('w-2');
+    const values = within(edit).getAllByTestId('alert-channel-header-value');
+    expect(values[0]).toHaveAttribute('placeholder', 'Stored (leave empty to keep)');
+    type(edit, 'alert-channel-field-target', 'https://relay2.example.test/send');
+    expect(within(edit).getByTestId('alert-channel-secret-reenter')).toBeInTheDocument();
+    expect(within(edit).getAllByTestId('alert-channel-header-value')[0]).toHaveAttribute(
+      'placeholder',
+      '',
+    );
+    expect(within(edit).getByTestId('alert-channel-save')).toBeDisabled();
+    const secretValue = within(edit).getAllByTestId('alert-channel-header-value')[0];
+    if (secretValue === undefined) throw new Error('no header value field');
+    fireEvent.change(secretValue, { target: { value: HEADER_SECRET } });
+    expect(within(edit).getByTestId('alert-channel-save')).toBeEnabled();
+    await saveAndClose(edit);
+    const body = stub.calls('PUT /api/v1/alerts/channels/w-2')[0]?.body as Record<string, unknown>;
+    expect(body.target).toBe('https://relay2.example.test/send');
+    expect(body.headers).toEqual([
+      { name: 'Authorization', value: HEADER_SECRET, secret: true },
+      { name: 'X-Team', value: '', secret: false },
+    ]);
+  });
+});
+
+describe('T-UI-651 the server refusal secret_required is shown under the secret field', () => {
+  it('names the field to type again, also for a secret header', async () => {
+    channels = [
+      channel('g-3', {
+        type: 'telegram',
+        target_masked: '****',
+        settings: {
+          chat_id: untrusted('-1001'),
+          api_base_host: 'api.telegram.org',
+          silent_warn: true,
+        },
+      }),
+    ];
+    stub.on('PUT /api/v1/alerts/channels/g-3', () =>
+      errorBody(422, 'invalid_request', {
+        details: [{ field: 'secret', reason: 'secret_required' }],
+      }),
+    );
+    renderPage();
+    const edit = await openEdit('g-3');
+    type(edit, 'alert-channel-field-chat-id', '-1002');
+    fireEvent.click(within(edit).getByTestId('alert-channel-save'));
+    expect(
+      await within(edit).findByTestId('alert-channel-field-bot-token-error', {}, FIND),
+    ).toHaveTextContent('Enter the secret again');
+  });
+});

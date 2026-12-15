@@ -1,0 +1,23 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The host agent sections of a host page (docs/27 §3.3.11~§3.3.13). Tokens only. */
+
+/* The sort and time controls in the top processes card header. */
+.infra-host-agent-toolbar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The files of a log source in a hint: one name a line. */
+.infra-host-agent-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: 480px;
+}
+
+/* A configured log source that sends nothing now stands out. */
+.infra-host-agent-sources [data-quiet='true'] {
+  background: var(--color-warning-bg);
+}

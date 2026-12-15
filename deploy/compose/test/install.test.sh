@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# req: N-11, SEC-74, SEC-75
-# test-ids: T-BLD-042, T-BLD-043
+# req: N-11, SEC-74, SEC-75, C-339
+# test-ids: T-BLD-042, T-BLD-043, T-SV-740
 #
 # Tests of argos-install.sh without a stack (ADR-0010 C-272) in pinned Linux containers
 # (container/install-cases.sh): the PostgreSQL image (Debian dash with openssl) runs every case

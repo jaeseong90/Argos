@@ -48,6 +48,10 @@ sudo ./argos-install.sh --domain argos.example.com --cert fullchain.pem --key pr
 `sudo ./argos-install.sh --help`가 모든 옵션을 보여 줍니다. 종료 코드: `0` 설치 완료, `1` 단계 실패(고친
 뒤 같은 명령을 다시 실행), `2` 사용법 오류나 사전 조건 부족(아무것도 바꾸지 않음).
 
+번들의 파일이 `SHA256SUMS`와 맞지 않으면 새 호스트든 설치된 호스트든 아무것도 바꾸기 전에 종료 코드
+`1`로 멈춥니다. 번들을 만들 때의 파일이 아니라는 뜻이므로 번들을 새로 복사해 그 파일을 되돌리세요. 로컬
+설정은 `SHA256SUMS`가 다루지 않는 `.env`와 `compose.override.yaml`에 둡니다.
+
 ClickHouse, PostgreSQL, nginx 이미지는 첫 기동 때 Docker Hub에서 내려받습니다. 인터넷이 없는 호스트는
 [3장](#인터넷이-없는-호스트)을 보세요. 그다음 애플리케이션을 연결합니다:
 [에이전트 설치](agent.md)(Argos 서버에서 내려받기, `install.sh`, 업그레이드, 영어). 이 가이드의 나머지는
@@ -222,7 +226,8 @@ deploy/compose/offline-bundle.sh bundle
 `argos-<version>/` 아래에 `argos-install.sh`, `argos-server-image.tar.gz`(`docker save`, gzip),
 `argos-agent-<version>.tar.gz`, 커밋된 `deploy/` 트리(빠진 `deploy/` 아래 로컬 변경은 경고로 알림),
 `README`, `SHA256SUMS`가 있고, `argos-install.sh`는 무엇이든 바꾸기 전에 `SHA256SUMS`를 검사합니다.
-Argos 호스트로 복사하세요(예: `scp`). ClickHouse, PostgreSQL, nginx 이미지는 들어 있지 않습니다.
+Argos 호스트로 복사하고(예: `scp`), 풀기 전에 아카이브의 SHA-256(`sha256sum argos-<version>.tar.gz`)을
+빌드가 출력한 값과 비교하세요. 아카이브 안의 `SHA256SUMS`는 파일끼리 맞는다는 것만 보여 줍니다. ClickHouse, PostgreSQL, nginx 이미지는 들어 있지 않습니다.
 호스트가 Docker Hub에서 내려받습니다.
 
 ### 인터넷이 없는 호스트
@@ -852,12 +857,15 @@ sudo ./argos-compose.sh token create --app order-api --env prod
 권한, 설정, 토큰 파일, 사전 점검, 업그레이드)를 하게 하는 것입니다: [에이전트 설치](agent.md)(영어).
 
 ```sh
-wget https://argos.example.com/downloads/argos-agent.tar.gz && tar xzf argos-agent.tar.gz
-sudo ./argos-agent/install.sh --app order-api --env prod --user app --server argos.example.com:9100
+wget https://argos.example.com/downloads/argos-agent.tar.gz
+echo '<tarball SHA-256>  argos-agent.tar.gz' | sha256sum -c -
+tar xzf argos-agent.tar.gz
+sudo ./argos-agent/install.sh --app order-api --env prod --user app --server argos.example.com:9100 --jar-sha256 <jar SHA-256>
 ```
 
-서버는 `/downloads/argos-agent.tar.gz`와 `/downloads/argos-agent.jar`를 로그인 없이 제공하며, 늘 서버
-자신과 같은 버전의 에이전트입니다. 아래는 수동 단계입니다.
+서버는 `/downloads/argos-agent.tar.gz`와 `/downloads/argos-agent.jar`를 로그인 없이 HTTPS로 제공하며, 늘 서버
+자신과 같은 버전의 에이전트입니다. UI의 설치 안내가 서버가 밝힌 SHA-256(`GET /api/v1/about`의
+`agent_download`)을 채워 주므로 오는 길에 바뀐 파일은 설치 전에 거부됩니다. 아래는 수동 단계입니다.
 
 [3장](#3-파일과-서버-이미지-준비)의 빌드 장비에서, 저장소 루트에서 에이전트 jar를 빌드합니다. 서버
 이미지처럼 이 빌드도 [시간 예산](#13-시간-예산과-테스터-체크리스트)에서 따로 기록합니다.

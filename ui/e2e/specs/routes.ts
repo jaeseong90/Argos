@@ -76,8 +76,10 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   // Reports (C-275, F-S12): the list with its schedules tab, and one report.
   { pattern: '/reports', kind: 'screen', role: 'viewer' },
   { pattern: '/reports/:reportId', kind: 'screen', role: 'viewer' },
-  // Logs (C-280, F-S13): the collected application log lines of one application.
+  // Logs (C-280, F-S13): the collected application log lines of one application, and the lines
+  // of every application and host (ADR-0011 C-340).
   { pattern: '/apps/:appId/logs', kind: 'screen', role: 'viewer' },
+  { pattern: '/logs', kind: 'screen', role: 'viewer' },
   // SLOs (ADR-0010 C-285 (9)): the list and one SLO.
   { pattern: '/slos', kind: 'screen', role: 'viewer' },
   { pattern: '/slos/:sloId', kind: 'screen', role: 'viewer' },

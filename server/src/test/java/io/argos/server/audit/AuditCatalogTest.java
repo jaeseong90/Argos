@@ -181,7 +181,10 @@ class AuditCatalogTest {
     // 124: UI_MENU_CHANGED added by ADR-0011 C-332 (1) (the menu display setting, SEC-139).
     // 135: the host agent (HOST_TOKEN_ISSUED, HOST_TOKEN_REVOKED, HOST_AGENT_RETIRED, C-336), AWS
     // account and Kafka cluster events of ADR-0011 C-334 and C-335.
-    assertThat(names).hasSize(135).doesNotHaveDuplicates();
+    // 137: HOST_AGENT_BINDING_REFUSED and HOST_AGENT_REBOUND (host-to-token binding, C-339 (2)).
+    // 140: HOST_AGENT_PROFILE_CHANGED, HOST_AGENT_PROFILE_ASSIGNED and
+    // HOST_AGENT_SETTINGS_REJECTED (remote collection settings of the host agent, C-342).
+    assertThat(names).hasSize(140).doesNotHaveDuplicates();
   }
 
   @Test

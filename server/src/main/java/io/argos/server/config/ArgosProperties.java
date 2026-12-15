@@ -100,6 +100,7 @@ import org.springframework.util.unit.DataSize;
  * @param artifacts stored heap dumps (ADR-0010 C-282 (3))
  * @param integrations the server-embedded integrations runner (ADR-0011 C-295 (4))
  * @param ndm network device monitoring (SNMP polling, ADR-0011 C-307)
+ * @param hostAgent the host agent's OTLP intake limits (docs/27 section 3.3.2, ADR-0011 C-339 (3))
  * @param testing test hooks of development builds, ignored by release builds (18 §15)
  */
 @ConfigurationProperties("argos")
@@ -138,6 +139,7 @@ public record ArgosProperties(
     @Valid @DefaultValue Artifacts artifacts,
     @Valid @DefaultValue Integrations integrations,
     @Valid @DefaultValue Ndm ndm,
+    @Valid @DefaultValue HostAgent hostAgent,
     @Valid @DefaultValue Testing testing) {
 
   public ArgosProperties {
@@ -221,6 +223,8 @@ public record ArgosProperties(
         + integrations
         + ", ndm="
         + ndm
+        + ", hostAgent="
+        + hostAgent
         + ", testing="
         + testing
         + "]";
@@ -550,6 +554,58 @@ public record ArgosProperties(
       @NotBlank @DefaultValue("/data/ndm/traps") String trapDir,
       @NotBlank @DefaultValue("0.0.0.0") String trapBind,
       @Min(0) @Max(65535) @DefaultValue("9162") int trapPort) {}
+
+  /**
+   * Limits of the host agent's OTLP intake (docs/27 section 3.3.2, ADR-0011 C-339 (3), SEC-142):
+   * what one host token (one compromised host's credentials) may put on the shared intake and
+   * metric store. Data beyond a limit is not stored, answered as an OTLP partial success (the
+   * collector does not retry) and counted by reason ({@code argos_collector_rejected_total}).
+   *
+   * @param pointsPerSecond raw OTLP data points one host token may send per second, averaged over a
+   *     minute (a token bucket of a minute's worth); a request beyond it is rejected as a whole
+   *     ({@code host_token_points}). The default fits about 1,000 typical hosts (about 250 points
+   *     per 15 s scrape each)
+   * @param newHostsPerMinute hosts a host token may add (bind) within a minute ({@code
+   *     host_new_hosts})
+   * @param maxHostsPerToken active hosts bound to one host token ({@code host_token_hosts})
+   * @param maxSeriesPerHost active {@code host_*} and {@code nginx_*} series of one host entity in
+   *     the metric store ({@code cap_origin_entity})
+   * @param logLinesPerSecond log lines one host token may send per second (ADR-0011 C-340), a token
+   *     bucket of 60 seconds' worth; a request beyond it is refused as a whole and retryably
+   *     ({@code RESOURCE_EXHAUSTED} with a retry delay, {@code host_log_token_rate}): the agent
+   *     keeps the lines in its disk queue and sends them later
+   * @param logBytesPerSecond log bytes (decompressed requests) one host token may send per second,
+   *     the same bucket rules
+   * @param logLinesPerHostPerSecond log lines one host may send per second ({@code
+   *     host_log_host_rate}, retryable), 60 seconds' worth of burst
+   * @param logBytesPerHostPerSecond log bytes one host may send per second
+   * @param maxCustomSeriesPerHost active {@code custom_*} series of one host entity (the local
+   *     custom metrics of docs/27 section 3.3.12, ADR-0011 C-343 (3)), apart from {@code
+   *     maxSeriesPerHost}; beyond it new series are dropped ({@code cap_custom_entity}). They count
+   *     in the host agent's share of the total
+   */
+  public record HostAgent(
+      @Min(1) @Max(10_000_000) @DefaultValue("20000") int pointsPerSecond,
+      @Min(1) @Max(100_000) @DefaultValue("60") int newHostsPerMinute,
+      @Min(1) @Max(20_000) @DefaultValue("1000") int maxHostsPerToken,
+      @Min(10) @Max(2_000) @DefaultValue("500") int maxSeriesPerHost,
+      @Min(1) @Max(1_000_000) @DefaultValue("20000") int logLinesPerSecond,
+      @DefaultValue("20MB") DataSize logBytesPerSecond,
+      @Min(1) @Max(1_000_000) @DefaultValue("5000") int logLinesPerHostPerSecond,
+      @DefaultValue("5MB") DataSize logBytesPerHostPerSecond,
+      @Min(0) @Max(1_500) @DefaultValue("1000") int maxCustomSeriesPerHost) {
+
+    /** Checks the byte budgets (1 KiB to 1 GiB a second). */
+    public HostAgent {
+      for (DataSize d : new DataSize[] {logBytesPerSecond, logBytesPerHostPerSecond}) {
+        if (d == null || d.toBytes() < 1024 || d.toBytes() > (1L << 30)) {
+          throw new IllegalArgumentException(
+              "argos.host-agent.log-bytes-per-second and log-bytes-per-host-per-second are 1KB"
+                  + " to 1GB");
+        }
+      }
+    }
+  }
 
   // --- other sections of 12 §10
   // ---------------------------------------------------------------------
@@ -1453,6 +1509,8 @@ public record ArgosProperties(
    * @param awsEndpoint a base URL ({@code http://127.0.0.1:<port>}) that the CloudWatch, RDS and
    *     STS clients call instead of the regional AWS endpoints (the fake AWS endpoint of the tests,
    *     docs/21 section 5.4)
+   * @param metricSeriesTotal the metric store's total active series cap instead of 600,000 (0 = the
+   *     default), so a test reaches the origin shares of ADR-0011 C-339 (3) with few series
    */
   public record Testing(
       PhaseOrder holdBeforePhase,
@@ -1463,7 +1521,8 @@ public record ArgosProperties(
       String diskUsageFile,
       String ingestFaultFile,
       @DefaultValue("false") boolean ndmAllowLoopback,
-      String awsEndpoint) {
+      String awsEndpoint,
+      @DefaultValue("0") int metricSeriesTotal) {
 
     public Testing {
       holdFile = blankToNull(holdFile);
@@ -1483,7 +1542,8 @@ public record ArgosProperties(
           || diskUsageFile != null
           || ingestFaultFile != null
           || ndmAllowLoopback
-          || awsEndpoint != null;
+          || awsEndpoint != null
+          || metricSeriesTotal > 0;
     }
   }
 }

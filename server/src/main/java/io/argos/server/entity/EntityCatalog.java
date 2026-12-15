@@ -1124,6 +1124,14 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
    * assignments (network devices, assigned on the device: ADR-0011 C-307 PD-5) stay.
    */
   void teamEntitiesCommitted(UUID teamId, Set<Long> entityIds) {
+    teamEntitiesCommitted(teamId, EntityKind.DATABASE, entityIds);
+  }
+
+  /**
+   * Sets the entities of one kind assigned to a team after the store committed them (databases,
+   * hosts: ADR-0011 C-341 (1)). The team's other assignments stay.
+   */
+  void teamEntitiesCommitted(UUID teamId, EntityKind kind, Set<Long> entityIds) {
     lock.writeLock().lock();
     try {
       Set<Long> current = entitiesByTeam.get(teamId);
@@ -1131,7 +1139,7 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
         for (Iterator<Long> it = current.iterator(); it.hasNext(); ) {
           long id = it.next();
           Node n = nodes.get(id);
-          if (n != null && n.kind != EntityKind.DATABASE) {
+          if (n != null && n.kind != kind) {
             continue;
           }
           it.remove();

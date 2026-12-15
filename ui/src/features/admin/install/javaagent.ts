@@ -132,9 +132,31 @@ export function checkCommand(): string {
   return `java -jar ${AGENT_JAR} --check --config ${AGENT_CONFIG}`;
 }
 
-/** Download and unpack the agent on the application host (docs/install/agent.md section 2). */
-export function downloadCommands(origin: string = serverOrigin()): string {
-  return [`wget ${downloadUrl(origin)}`, `tar xzf ${AGENT_TARBALL}`].join('\n');
+/** A SHA-256 the server published (64 lower-case hex digits), or null for anything else. */
+function sha256Value(value: string | null | undefined): string | null {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value) ? value : null;
+}
+
+/** Whether this page was opened over plain HTTP (ADR-0011 C-339 (7): download over HTTPS only). */
+export function plainHttp(origin: string = serverOrigin()): boolean {
+  return origin.startsWith('http:');
+}
+
+/**
+ * Download, check and unpack the agent on the application host (docs/install/agent.md section 2).
+ * With the tarball's SHA-256 the server published (`GET /about` `agent_download`, ADR-0011 C-339
+ * (7)) a `sha256sum -c` line stops before unpacking a file that differs.
+ */
+export function downloadCommands(
+  origin: string = serverOrigin(),
+  tarballSha256: string | null = null,
+): string {
+  const sha = sha256Value(tarballSha256);
+  return [
+    `wget ${downloadUrl(origin)}`,
+    ...(sha === null ? [] : [`echo '${sha}  ${AGENT_TARBALL}' | sha256sum -c -`]),
+    `tar xzf ${AGENT_TARBALL}`,
+  ].join('\n');
 }
 
 /**
@@ -147,13 +169,16 @@ export function installCommand(
   env: string,
   host = collectorHost(),
   publicAddress: string | null = null,
+  jarSha256: string | null = null,
 ): string {
+  const sha = sha256Value(jarSha256);
   return [
     `sudo ${INSTALL_SCRIPT}`,
     `--app ${shellWord(name)}`,
     `--env ${shellWord(env)}`,
     `--user ${APP_USER_PLACEHOLDER}`,
     `--server ${shellWord(collectorAddress(host, publicAddress))}`,
+    ...(sha === null ? [] : [`--jar-sha256 ${sha}`]),
   ].join(' ');
 }
 
@@ -161,8 +186,15 @@ export function installCommand(
  * Upgrade on an application host after the server was upgraded (docs/install/agent.md section 5):
  * the same download, then the script without options (it keeps argos-agent.yml and the token).
  */
-export function upgradeCommands(origin: string = serverOrigin()): string {
-  return [downloadCommands(origin), `sudo ${INSTALL_SCRIPT}`].join('\n');
+export function upgradeCommands(
+  origin: string = serverOrigin(),
+  checksums: { readonly tarball: string | null; readonly jar: string | null } | null = null,
+): string {
+  const jar = sha256Value(checksums?.jar);
+  return [
+    downloadCommands(origin, checksums?.tarball ?? null),
+    jar === null ? `sudo ${INSTALL_SCRIPT}` : `sudo ${INSTALL_SCRIPT} --jar-sha256 ${jar}`,
+  ].join('\n');
 }
 
 /** Versions installed and in use, and the way back (docs/install/agent.md section 5). */

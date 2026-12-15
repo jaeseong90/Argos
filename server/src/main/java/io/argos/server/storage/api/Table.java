@@ -167,7 +167,11 @@ public enum Table {
           c("max_ms", "UInt32"),
           c("buckets", "Array(UInt32)"))),
 
-  /** 13 §3.6 ({@code V004__logs.sql}, ADR-0010 C-280), one row per collected log line. */
+  /**
+   * 13 §3.6 ({@code V004__logs.sql}, ADR-0010 C-280), one row per collected log line; {@code
+   * V011__logs_sources.sql} (ADR-0011 C-340) adds the host agent's entity, source, file and
+   * attributes.
+   */
   LOGS(
       6,
       "logs",
@@ -187,7 +191,11 @@ public enum Table {
           c("stack", "String"),
           c("truncated", "UInt8"),
           c("mdc", "Map(LowCardinality(String), String)"),
-          c("late", "UInt8"))),
+          c("late", "UInt8"),
+          c("entity_id", "UInt64"),
+          c("source", Types.LOW_CARDINALITY_STRING),
+          c("file", Types.LOW_CARDINALITY_STRING),
+          c("attributes", "Map(LowCardinality(String), String)"))),
 
   /**
    * 13 §3.7 ({@code V005__gc_events.sql}, ADR-0010 C-282 (1)), one row per {@code GcEvent} of a
@@ -451,7 +459,23 @@ public enum Table {
           c("type", Types.LOW_CARDINALITY_STRING),
           c("from_state", Types.LOW_CARDINALITY_STRING),
           c("to_state", Types.LOW_CARDINALITY_STRING),
-          c("detail", "String")));
+          c("detail", "String"))),
+
+  /**
+   * The host agent's top processes (docs/27 section 3.3.12, V012, ADR-0011 C-343 (1)): one process
+   * name of one scrape of one host, 8 days. Written by the host process writer ({@code
+   * io.argos.server.hostagent.HostProcessWriter}, no WAL).
+   */
+  HOST_PROCESSES(
+      17,
+      "host_processes",
+      List.of(
+          c("ts", Types.DATETIME_S),
+          c("entity_id", "UInt64"),
+          c("name", Types.LOW_CARDINALITY_STRING),
+          c("processes", "UInt32"),
+          c("cpu_percent", "Float32"),
+          c("rss_bytes", "UInt64")));
 
   private final int code;
   private final String tableName;
@@ -470,11 +494,12 @@ public enum Table {
    * Whether the WAL batch writer feeds the table: every table but {@link #LOGS}, which the log
    * component writes on its own (ADR-0010 C-280 (10)), {@link #METRIC_POINT}, which the metric
    * store writes on its own (ADR-0011 C-295 (2)), the {@code DBM_*} tables of the DBM core
-   * (ADR-0011 C-306) and the {@code NDM_*} tables of network device monitoring (ADR-0011 C-307,
-   * PD-8: no WAL).
+   * (ADR-0011 C-306), the {@code NDM_*} tables of network device monitoring (ADR-0011 C-307, PD-8:
+   * no WAL) and {@link #HOST_PROCESSES}, which the host agent intake writes on its own (ADR-0011
+   * C-343 (1)).
    */
   public boolean walFed() {
-    return this != LOGS && this != METRIC_POINT && !isDbm() && !isNdm();
+    return this != LOGS && this != METRIC_POINT && this != HOST_PROCESSES && !isDbm() && !isNdm();
   }
 
   /** Whether network device monitoring writes the table on its own (ADR-0011 C-307). */

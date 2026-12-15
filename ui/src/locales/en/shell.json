@@ -156,6 +156,7 @@
     "globalMap": "Application map (all)",
     "explore": "Transaction explorer",
     "logs": "Logs",
+    "globalLogs": "Logs (all applications and hosts)",
     "compare": "Compare periods",
     "reports": "Reports",
     "report": "Report",

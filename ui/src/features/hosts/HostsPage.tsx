@@ -9,6 +9,8 @@
 // Worst state first by default; CPU, memory, disk, load and name sort on the server. Refreshes
 // every 30 seconds. Without hosts the empty state points administrators to the host agent install
 // tab. Host names, tags and team names are collected or operator-typed strings: SafeText only.
+// ADR-0011 C-342: the host agent's settings state (applied vN, pending, rejected with the host's
+// reason in a hint, never synced) and its version with an "Outdated" mark.
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -38,6 +40,7 @@ import { useTeamFilter } from '../../state/teamFilter';
 import { useClock } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 import { MISSING_DASH } from '../../utils/missing';
+import { AgentVersion, SettingsState } from '../infra/hostSettings';
 import {
   AlertCount,
   alertCounts,
@@ -284,6 +287,29 @@ export function HostsPage() {
         width: 80,
         align: 'end',
         render: (v) => <AlertCount count={alerts.get(String(v.row.name))} />,
+      },
+      {
+        // The remote settings of a host agent host (C-342): applied vN, pending, rejected (the
+        // host's reason in a hint), never synced or local settings; a dash without a host agent.
+        id: 'settings',
+        header: t('infra:hosts.column.settings'),
+        value: (v) => v.row.settings?.sync_state ?? null,
+        width: 140,
+        render: (v) => <SettingsState settings={v.row.settings} />,
+      },
+      {
+        id: 'agent',
+        header: t('infra:hosts.column.agent'),
+        value: (v) => v.row.agent_version,
+        width: 150,
+        render: (v) =>
+          v.row.agent_version === null ? (
+            <span className="infra-muted">{MISSING_DASH}</span>
+          ) : (
+            <AgentVersion outdated={v.row.agent_outdated}>
+              <SafeText value={v.row.agent_version} mono />
+            </AgentVersion>
+          ),
       },
       {
         id: 'last',

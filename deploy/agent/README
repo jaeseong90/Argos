@@ -12,6 +12,12 @@ the Argos administration; install.sh asks for it (hidden input) and stores it in
 
   sudo ./install.sh --app order-api --env prod --user <user of the application> --server argos.example.com:9100
 
+Download this tarball only over HTTPS and check it before you unpack it: Admin > Applications >
+Install the agent shows the SHA-256 values the server states (also GET /api/v1/about,
+agent_download). Check the tarball with "echo '<tarball SHA-256>  argos-agent.tar.gz' | sha256sum
+-c -" and add --jar-sha256 <jar SHA-256> to install.sh, which then refuses a jar that does not
+match (exit code 1, nothing changed).
+
 Add --ca-file <CA certificate (PEM)> when the application's JVM does not trust the CA of the Argos
 server certificate. install.sh creates /opt/argos-agent (0750, owned by that user), writes
 argos-agent.yml (0640) when it does not exist, runs "java -jar argos-agent.jar --check" as that user

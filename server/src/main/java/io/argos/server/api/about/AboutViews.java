@@ -24,6 +24,8 @@ public final class AboutViews {
    * @param uptimeS whole seconds since the server started
    * @param supportPolicyUrl the repository document that states the supported versions, a relative
    *     path (no outbound call, the UI links it as a document of the source distribution)
+   * @param agentDownload the version and SHA-256 of the agent files this server serves at {@code
+   *     /downloads} (ADR-0011 C-339 (7)), null for a build without them
    */
   @Schema(name = "About")
   public record About(
@@ -35,12 +37,29 @@ public final class AboutViews {
       @JsonProperty("agent_versions") @Schema(requiredMode = RequiredMode.REQUIRED)
           List<AgentVersion> agentVersions,
       @JsonProperty("uptime_s") @Schema(requiredMode = RequiredMode.REQUIRED) long uptimeS,
-      @JsonProperty("support_policy_url") @Nullable String supportPolicyUrl) {
+      @JsonProperty("support_policy_url") @Nullable String supportPolicyUrl,
+      @JsonProperty("agent_download") @Nullable AgentDownload agentDownload) {
 
     public About {
       agentVersions = List.copyOf(agentVersions);
     }
   }
+
+  /**
+   * The agent files of this server (ADR-0011 C-339 (7)): an operator compares a downloaded file
+   * with these values ({@code sha256sum -c}, {@code install.sh --jar-sha256}) before installing it.
+   *
+   * @param version the agent version of the files
+   * @param tarballSha256 SHA-256 of {@code /downloads/argos-agent.tar.gz}, 64 lower-case hex digits
+   * @param jarSha256 SHA-256 of {@code /downloads/argos-agent.jar} and of the jar inside the
+   *     tarball, 64 lower-case hex digits
+   */
+  @Schema(name = "AboutAgentDownload")
+  public record AgentDownload(
+      @ArgosUntrusted @Schema(requiredMode = RequiredMode.REQUIRED) String version,
+      @JsonProperty("tarball_sha256") @Schema(requiredMode = RequiredMode.REQUIRED)
+          String tarballSha256,
+      @JsonProperty("jar_sha256") @Schema(requiredMode = RequiredMode.REQUIRED) String jarSha256) {}
 
   /**
    * An agent version in use.

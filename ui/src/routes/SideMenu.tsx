@@ -52,7 +52,7 @@ import { useUiStore } from '../state/uiStore';
 import { AREA_ICONS, AREAS, HIDDEN_AREAS, type Area } from './areas';
 import { hiddenFromMenu, isBeta } from './menuVisibility';
 import { useAppId, useCarriedNavigation, useCurrentScreen } from './navigation';
-import { SCREENS, type ScreenDef } from './screens';
+import { screenById, SCREENS, type ScreenDef } from './screens';
 import { useApps } from './TopBar';
 
 /** Shorter menu labels for names that do not fit the 200px menu (O-03); others use the screen's. */
@@ -184,6 +184,23 @@ export function menuAreas(
  * True for a menu screen whose path is a prefix of another menu screen's path: it is matched
  * exactly (NavLink `end`), so "Alert history" (/alerts) is not highlighted on /alerts/rules.
  */
+/**
+ * The screen an application item opens instead (ADR-0011 C-340): its global screen
+ * (`globalAlternative`) when no application can be chosen, or while that global screen is the
+ * current one (the item is then the current item). Otherwise none: the item opens its own screen.
+ */
+export function menuTarget(
+  screen: ScreenDef,
+  linkAppId: number | null,
+  currentId: string | undefined,
+): ScreenDef | undefined {
+  const alternative = screen.globalAlternative;
+  if (alternative === undefined || (linkAppId !== null && currentId !== alternative)) {
+    return undefined;
+  }
+  return screenById(alternative);
+}
+
 export function needsExactMatch(screen: ScreenDef): boolean {
   return SCREENS.some(
     (other) =>
@@ -374,6 +391,7 @@ export function SideMenu() {
               <MenuItem
                 key={screen.id}
                 screen={screen}
+                target={menuTarget(screen, linkAppId, current?.id)}
                 area={single ? undefined : area}
                 appId={screen.scope === 'app' ? linkAppId : appId}
                 collapsed={collapsed}
@@ -477,6 +495,7 @@ export function SideMenu() {
 /** One menu item: a link, or the unavailable entry of an application screen without one. */
 function MenuItem({
   screen,
+  target,
   area,
   appId,
   collapsed,
@@ -486,6 +505,8 @@ function MenuItem({
   onKeyDown,
 }: {
   readonly screen: ScreenDef;
+  /** The screen the item opens when it is not `screen` itself (menuTarget). */
+  readonly target?: ScreenDef | undefined;
   /** The foldable area the item is in (Left moves to its heading); none for a single item. */
   readonly area: Area | undefined;
   /** The application the item opens (application screens), or the route's. */
@@ -512,7 +533,8 @@ function MenuItem({
       {hasNavIcon(screen.id) && <NavIcon name={screen.id} />}
     </span>
   );
-  if (screen.scope === 'app' && appId === null) {
+  const opens = target ?? screen;
+  if (opens.scope === 'app' && appId === null) {
     // Not a link: the screen needs an application (docs/15 §3.3).
     return (
       <li>
@@ -534,8 +556,8 @@ function MenuItem({
   return (
     <li>
       <NavLink
-        to={hrefFor(screen, appId)}
-        end={needsExactMatch(screen)}
+        to={hrefFor(opens, appId)}
+        end={needsExactMatch(opens)}
         className={({ isActive }) =>
           isActive ? 'side-menu__link side-menu__link--active' : 'side-menu__link'
         }

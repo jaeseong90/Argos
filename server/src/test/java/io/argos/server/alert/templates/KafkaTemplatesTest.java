@@ -3,6 +3,7 @@ package io.argos.server.alert.templates;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.argos.server.alert.metric.MetricQueries;
 import io.argos.server.alert.rule.RuleSpec;
 import io.argos.server.alert.templates.DefaultTemplates.Scope;
 import io.argos.server.alert.templates.DefaultTemplates.Template;
@@ -11,7 +12,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -117,6 +120,27 @@ class KafkaTemplatesTest {
     assertThat(idle.forDuration()).isEqualTo(Duration.ZERO);
     assertThat(declares(idle)).isTrue();
     assertThat(KafkaTemplates.all()).hasSize(10);
+  }
+
+  @Test
+  @Tag("req:C-341")
+  @DisplayName(
+      "T-SV-745 C-341 (2): kafka_consumer_lag takes the last value of a 1-minute window for 5"
+          + " minutes, so a lag that cleared in the last poll no longer counts (the largest value"
+          + " of a 5-minute window kept it and fired after it cleared)")
+  void consumerLagIsCurrent() {
+    RuleSpec lag = spec(KafkaTemplates.CONSUMER_LAG);
+    assertThat(lag.query().timeAggregation()).isEqualTo(Aggregation.LAST);
+    assertThat(lag.query().spaceAggregation()).isEqualTo(Aggregation.MAX);
+    assertThat(lag.window()).isEqualTo(Duration.ofMinutes(1));
+    assertThat(lag.forDuration()).isEqualTo(Duration.ofMinutes(5));
+    // The steps of one series: 20 minutes of lag that cleared at the last poll.
+    List<Double> cleared = Arrays.asList(1200.0, null, 1230.0, 4.0);
+    assertThat(MetricQueries.reduce(cleared, lag.query().timeAggregation())).isEqualTo(4.0);
+    assertThat(MetricQueries.reduce(cleared, Aggregation.MAX)).isEqualTo(1230.0);
+    // A lag that is still there counts.
+    assertThat(MetricQueries.reduce(Arrays.asList(4.0, 950.0), lag.query().timeAggregation()))
+        .isGreaterThanOrEqualTo(lag.condition().critical());
   }
 
   @Test

@@ -159,6 +159,60 @@ class LogIngestServiceTest {
     assertThat(registry.get("argos.logs.insert.errors").counter().count()).isEqualTo(2);
   }
 
+  @Test
+  @DisplayName(
+      "T-SV-762: a host agent line (ADR-0011 C-340) is written with its host entity, source, file"
+          + " and attributes, the attribute values masked like the message; the application"
+          + " quotas do not apply to host lines (the intake's host budgets do) and hasRoom tells"
+          + " whether the queue takes a request")
+  void hostLines() throws Exception {
+    LogIngestService s = service(1, 1, 10);
+    Recording inserter = new Recording(0);
+    s.start(inserter);
+    long now = System.currentTimeMillis();
+    LogLine host =
+        new LogLine(
+            now,
+            LogLine.Level.WARN,
+            "nginx",
+            "",
+            "GET /x 404 from ARGOS_SEED_HOSTLOG kim@example.com",
+            0,
+            0,
+            0,
+            0,
+            "",
+            "",
+            false,
+            Map.of(),
+            "nginx",
+            "/var/log/nginx/access.log",
+            Map.of("http.status", "404", "http.user_agent", "curl kim@example.com"));
+    List<LogLine> batch = new ArrayList<>();
+    for (int i = 0; i < 5; i++) {
+      batch.add(host);
+    }
+    LogIntake.Result r =
+        s.accept(LogOrigin.host("otlp", 0xFFFF_0000_0000_0001L, "prod", IpMode.MASKED, now), batch);
+    // quotas of 1 line a second would keep 2 of 5 application lines
+    assertThat(r.accepted()).isEqualTo(5);
+    assertThat(dropped("quota")).isZero();
+    awaitWritten(5);
+    String bytes = inserter.blocks.get(0).toString(StandardCharsets.ISO_8859_1);
+    assertThat(bytes)
+        .contains("/var/log/nginx/access.log")
+        .contains("http.status")
+        .contains("curl <email>")
+        .doesNotContain("kim@example.com");
+    // entity_id 0xFFFF000000000001 little-endian in the row
+    assertThat(bytes)
+        .contains(new String(new byte[] {1, 0, 0, 0, 0, 0, -1, -1}, StandardCharsets.ISO_8859_1));
+    assertThat(s.hasRoom(5, 1_000)).isTrue();
+    assertThat(s.hasRoom(11, 1_000)).isFalse();
+    assertThat(LogOrigin.host("otlp", 1, "", IpMode.OFF, now).host()).isTrue();
+    assertThat(origin(1, 1, now).host()).isFalse();
+  }
+
   private void awaitWritten(double expected) throws InterruptedException {
     long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
     while (System.nanoTime() < deadline) {

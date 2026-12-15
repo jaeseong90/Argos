@@ -25,9 +25,9 @@ import org.junit.jupiter.api.Test;
  * The column catalogue of {@link Table} against the ClickHouse schema scripts: every {@code
  * deploy/clickhouse/schema/V<NNN>__*.sql} is parsed in version order ({@code CREATE TABLE} column
  * lists, then {@code ALTER TABLE ... ADD COLUMN IF NOT EXISTS ... [AFTER x | FIRST]} and the Enum
- * extensions {@code MODIFY COLUMN x Enum8(...)} of ADR-0011 C-310, which replace the type in
- * place), and the resulting columns of the raw tables must equal the catalogue in name, type and
- * position.
+ * extensions {@code MODIFY COLUMN x Enum8(...)} of ADR-0011 C-310, which replace the type in place;
+ * {@code ADD INDEX IF NOT EXISTS} adds no column), and the resulting columns of the raw tables must
+ * equal the catalogue in name, type and position.
  */
 @Tag("req:C-17")
 @Tag("req:C-67")
@@ -42,6 +42,8 @@ class TableCatalogueTest {
       Pattern.compile("(?is)^ALTER\\s+TABLE\\s+\\{db}\\.\\{p}([a-z0-9_]+)\\s+(.*)$");
   private static final Pattern ADD_COLUMN =
       Pattern.compile("(?is)^ADD\\s+COLUMN\\s+IF\\s+NOT\\s+EXISTS\\s+(.*)$");
+  private static final Pattern ADD_INDEX =
+      Pattern.compile("(?is)^ADD\\s+INDEX\\s+IF\\s+NOT\\s+EXISTS\\s+.*$");
   private static final Pattern MODIFY_ENUM =
       Pattern.compile(
           "(?is)^MODIFY\\s+COLUMN\\s+(?:IF\\s+EXISTS\\s+)?([a-z0-9_]+)\\s+(Enum(?:8|16)\\s*\\(.*)$");
@@ -148,7 +150,8 @@ class TableCatalogueTest {
     // Code 6 is the log lines of ADR-0010 C-280, 7 the GC events of C-282 (1), 8 the generic metric
     // points of ADR-0011 C-290 (not WAL-fed), 9 to 14 the DBM tables of C-306 (not WAL-fed), 15
     // the received SNMP traps of C-307 (not WAL-fed, PD-8), 16 the network state events of C-307
-    // (not WAL-fed, CH V010); the next is free.
+    // (not WAL-fed, CH V010), 17 the host agent's top processes of C-343 (1) (not WAL-fed, CH
+    // V012); the next is free.
     assertThat(Table.fromCode(6)).hasValue(Table.LOGS);
     assertThat(Table.fromCode(7)).hasValue(Table.GC_EVENTS);
     assertThat(Table.GC_EVENTS.walFed()).isTrue();
@@ -160,16 +163,19 @@ class TableCatalogueTest {
     assertThat(Table.NDM_TRAP.isNdm()).isTrue();
     assertThat(Table.fromCode(16)).hasValue(Table.NDM_EVENT);
     assertThat(Table.NDM_EVENT.isNdm()).isTrue();
+    assertThat(Table.fromCode(17)).hasValue(Table.HOST_PROCESSES);
+    assertThat(Table.HOST_PROCESSES.walFed()).isFalse();
     for (Table table : Table.values()) {
       assertThat(table.walFed())
           .as(table.name())
           .isEqualTo(
               table != Table.LOGS
                   && table != Table.METRIC_POINT
+                  && table != Table.HOST_PROCESSES
                   && !table.tableName().startsWith("dbm_")
                   && !table.tableName().startsWith("ndm_"));
     }
-    assertThat(Table.fromCode(17)).isEmpty();
+    assertThat(Table.fromCode(18)).isEmpty();
   }
 
   @Test
@@ -265,6 +271,9 @@ class TableCatalogueTest {
           if (add.matches()) {
             addColumn(columns, add.group(1).strip());
             continue;
+          }
+          if (ADD_INDEX.matcher(action.strip()).matches()) {
+            continue; // a skip index (V011) is no column
           }
           Matcher modify = MODIFY_ENUM.matcher(action.strip());
           if (!modify.matches()) {

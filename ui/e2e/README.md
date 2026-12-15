@@ -96,6 +96,11 @@ objects with the run's label.
     (`STACK_MEMORY_BYTES`, checked by `stack.test.ts`).
   - Ready when `/actuator/health/readiness` on the management port is UP. That check includes the
     migrations.
+  - Its API, management and gRPC ports are published on fixed, distinct free ports of 127.0.0.1
+    (`serverPortArgs`, checked by `stack.test.ts`). `node e2e/stack/cli.ts restart-server` swaps the
+    jar and restarts the container on the same ports, so Java agents started against the stack's
+    gRPC port reconnect by themselves. A stack started before this change keeps Docker-chosen
+    management and gRPC ports, which move on a restart (`run.json` records the new ones).
   - Refused before anything starts when the jar has no `BOOT-INF/classes/static/index.html` (built
     with `-Pargos.ui.skip=true`; ADR-0010 C-227 (5), `jars.ts`), also with
     `ARGOS_E2E_ALLOW_STALE_JARS`.

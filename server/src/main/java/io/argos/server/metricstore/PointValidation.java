@@ -91,6 +91,14 @@ final class PointValidation {
     CAP_ENTITY(true),
     CAP_NAME(true),
     CAP_TOTAL(true),
+    /** The series' origin holds its share of the total (ADR-0011 C-339 (3)). */
+    CAP_ORIGIN(true),
+    /** The host entity holds its host agent series cap (ADR-0011 C-339 (3)). */
+    CAP_ORIGIN_ENTITY(true),
+    /** The host entity holds its custom series cap (ADR-0011 C-343 (3)). */
+    CAP_CUSTOM_ENTITY(true),
+    /** Too many distinct {@code custom_*} names (ADR-0011 C-343 (3)). */
+    CUSTOM_NAME_LIMIT(true),
     /** The writer's buffer is full (ClickHouse slow or down for long). */
     QUEUE_FULL(false),
     /** The series dictionary could not be read from PostgreSQL. */

@@ -323,6 +323,34 @@ describe('T-UI-606~609 one host', () => {
     expect(screen.getByTestId('infra-host-facts')).toHaveTextContent(enInfra.host.noAgent);
   });
 
+  it('T-UI-668 "View logs" opens the logs of every application and host for this host, with the range', async () => {
+    answerHost();
+    stub.on('POST /api/v1/logs/search', () => envelope([], { total: 0 }));
+    stub.on('POST /api/v1/logs/histogram', () => envelope({ step_seconds: 60, buckets: [] }));
+    stub.on('GET /api/v1/logs/facets', () =>
+      envelope({
+        sources: [{ value: 'nginx', count: 3 }],
+        hosts: [{ entity_id: HOST_ROCKY, name: 'rocky-web-1', count: 3 }],
+        files: [],
+        truncated: false,
+      }),
+    );
+    const { app } = await openHost(HOST_ROCKY, '?from=now-6h');
+    const link = screen.getByTestId('infra-host-logs');
+    expect(link).toHaveTextContent(enInfra.host.viewLogs);
+    expect(link).toHaveAttribute('href', `/logs?from=now-6h&host=${HOST_ROCKY}`);
+    fireEvent.click(link);
+    await waitFor(() => {
+      expect(app.url()).toBe(`/logs?from=now-6h&host=${HOST_ROCKY}`);
+    }, FIND);
+    await screen.findByTestId('logs-page', {}, FIND);
+    await waitFor(() => {
+      const body = stub.calls('POST /api/v1/logs/search').at(-1)?.body as
+        { filters: Record<string, unknown> } | undefined;
+      expect(body?.filters).toEqual({ host_entity_id: [HOST_ROCKY] });
+    }, FIND);
+  });
+
   it('T-UI-609 an unknown host is not found; collected names of the detail render as text', async () => {
     signIn(['viewer']);
     const app = renderApp('/hosts/123456');

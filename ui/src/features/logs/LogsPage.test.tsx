@@ -49,6 +49,11 @@ function row(overrides: Record<string, unknown> = {}) {
       'java.lang.IllegalStateException: password=****\n\tat com.shop.OrderService.place(OrderService.java:10)',
     truncated: false,
     mdc: { tenant: 'acme' },
+    source: 'java',
+    host_entity_id: null,
+    host: null,
+    file: null,
+    attributes: {},
     ...overrides,
   };
 }

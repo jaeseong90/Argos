@@ -53,6 +53,8 @@ public class AlertQueryRepository {
    * @param failedDelivery only events with a failed delivery
    * @param onlyApps only events of these applications, never a server self alert (ADR-0010 C-276:
    *     the visible ones of a {@code listed} user); null: every event
+   * @param incidentTeams with {@code onlyApps}: also the events of no application linked to an
+   *     incident of no application of one of these teams (ADR-0011 C-339 (8)); null or empty: none
    */
   public record EventFilter(
       Instant from,
@@ -63,7 +65,22 @@ public class AlertQueryRepository {
       String state,
       UUID ruleId,
       boolean failedDelivery,
-      Collection<Integer> onlyApps) {
+      Collection<Integer> onlyApps,
+      Collection<UUID> incidentTeams) {
+
+    /** A filter without the events of team incidents. */
+    public EventFilter(
+        Instant from,
+        Instant to,
+        Integer appId,
+        String env,
+        String severity,
+        String state,
+        UUID ruleId,
+        boolean failedDelivery,
+        Collection<Integer> onlyApps) {
+      this(from, to, appId, env, severity, state, ruleId, failedDelivery, onlyApps, null);
+    }
 
     /** A filter over every application and the server. */
     public EventFilter(
@@ -75,7 +92,7 @@ public class AlertQueryRepository {
         String state,
         UUID ruleId,
         boolean failedDelivery) {
-      this(from, to, appId, env, severity, state, ruleId, failedDelivery, null);
+      this(from, to, appId, env, severity, state, ruleId, failedDelivery, null, null);
     }
   }
 
@@ -344,11 +361,33 @@ public class AlertQueryRepository {
       args.add(f.appId());
     }
     if (f.onlyApps() != null) {
-      if (f.onlyApps().isEmpty()) {
+      boolean teams = f.incidentTeams() != null && !f.incidentTeams().isEmpty();
+      if (f.onlyApps().isEmpty() && !teams) {
         return List.of();
       }
-      sql.append(" AND e.app_id = ANY (CAST(? AS integer[]))");
-      args.add(intArray(f.onlyApps()));
+      if (teams) {
+        // ADR-0011 C-339 (8): the alerts of an incident of no application of the user's team.
+        sql.append(
+            " AND (e.app_id = ANY (CAST(? AS integer[])) OR (e.app_id IS NULL AND e.id IN"
+                + " (SELECT la.event_id FROM argos.incident_alerts la"
+                + " WHERE NOT EXISTS (SELECT 1 FROM argos.incident_apps w"
+                + " WHERE w.incident_id = la.incident_id)"
+                + " AND EXISTS (SELECT 1 FROM argos.incident_teams t"
+                + " WHERE t.incident_id = la.incident_id"
+                + " AND t.team_id = ANY (CAST(? AS uuid[]))))))");
+        args.add(intArray(f.onlyApps()));
+        StringBuilder ids = new StringBuilder("{");
+        for (UUID id : f.incidentTeams()) {
+          if (ids.length() > 1) {
+            ids.append(',');
+          }
+          ids.append(id);
+        }
+        args.add(ids.append('}').toString());
+      } else {
+        sql.append(" AND e.app_id = ANY (CAST(? AS integer[]))");
+        args.add(intArray(f.onlyApps()));
+      }
     }
     if (f.env() != null) {
       sql.append(" AND e.env = ?");

@@ -364,7 +364,8 @@ class ApplessIncidentIT {
   @DisplayName(
       "T-SV-603 SEC-144: the team's member sees the incident in the list, detail, timeline and"
           + " alerts; an outsider without every application gets 404 and no list row; the admin"
-          + " sees it; T-SV-606 the detail names the team and the affected hosts")
+          + " sees it; the shell count and the list header count it for the member only; T-SV-606"
+          + " the detail names the team and the affected hosts")
   void visibility() {
     assertThat(ids(data(member.get(BASE), 200), "incident_id")).contains(incident);
     assertThat(ids(data(member.get(BASE + "?team=mine"), 200), "incident_id")).contains(incident);
@@ -376,10 +377,19 @@ class ApplessIncidentIT {
     JsonNode timeline = data(member.get(BASE + "/" + incident + "/timeline"), 200);
     assertThat(ids(timeline, "kind")).contains("declared", "alert_attached");
     assertThat(data(member.get(BASE + "/" + incident + "/alerts"), 200).size()).isEqualTo(2);
+    // The shell count and the list header count what the list shows (the team makes it visible).
+    assertThat(data(member.get(BASE + "/open-count"), 200).path("active").asInt())
+        .as("the shell count of the team's member")
+        .isEqualTo(1);
+    assertThat(data(member.get(BASE + "/stats"), 200).path("active").asInt())
+        .as("the list header count of the team's member")
+        .isEqualTo(1);
 
     assertThat(outsider.get(BASE + "/" + incident).status()).isEqualTo(404);
     assertThat(outsider.get(BASE + "/" + incident + "/timeline").status()).isEqualTo(404);
     assertThat(ids(data(outsider.get(BASE), 200), "incident_id")).doesNotContain(incident);
+    assertThat(data(outsider.get(BASE + "/open-count"), 200).path("active").asInt()).isZero();
+    assertThat(data(outsider.get(BASE + "/stats"), 200).path("active").asInt()).isZero();
 
     assertThat(data(admin.get(BASE + "/" + incident), 200).path("incident_id").asString())
         .isEqualTo(incident);
@@ -463,5 +473,80 @@ class ApplessIncidentIT {
         .isEmpty();
     assertThat(column("SELECT title FROM argos.incidents WHERE id = ?", appIncident))
         .containsExactly("Error rate");
+  }
+
+  @Test
+  @Order(5)
+  @Tag("req:C-339")
+  @Tag("req:SEC-144")
+  @DisplayName(
+      "T-SV-744 C-339 (8): the team's operator sees the alerts of the team's incident without an"
+          + " application in the active list, the event history and their evidence and"
+          + " acknowledges one; the team's viewer opens them but may not acknowledge (403); an"
+          + " operator outside the team gets no rows and 404 on acknowledgement and evidence")
+  void teamMembersAcknowledgeIncidentAlerts() throws Exception {
+    UUID id = UUID.fromString(incident);
+    List<String> events =
+        column(
+            "SELECT event_id::text FROM argos.incident_alerts WHERE incident_id = ?"
+                + " ORDER BY event_ts, event_id",
+            id);
+    assertThat(events).hasSize(2);
+    assertThat(
+            column(
+                "SELECT app_id::text FROM argos.alert_events WHERE id = ?",
+                UUID.fromString(events.get(0))))
+        .containsExactly((String) null);
+    TestUsers users = new TestUsers(env);
+    TestUsers.TestUser v = users.create(Role.VIEWER, o -> o.mustChangePassword(false));
+    sql("UPDATE argos.users SET app_scope = 'listed' WHERE id = ?", v.id());
+    sql("INSERT INTO argos.team_members (team_id, user_id) VALUES (?, ?)", team, v.id());
+    ApiTestClient viewer = login(v);
+
+    // The active list (pinned alerts of /alerts, the incident's linked alerts).
+    assertThat(ids(data(member.get("/api/v1/overview/alerts"), 200), "event_id"))
+        .containsAll(events);
+    assertThat(ids(data(member.get("/api/v1/overview/alerts?team=mine"), 200), "event_id"))
+        .containsAll(events);
+    assertThat(ids(data(viewer.get("/api/v1/overview/alerts"), 200), "event_id"))
+        .containsAll(events);
+    assertThat(ids(data(outsider.get("/api/v1/overview/alerts"), 200), "event_id"))
+        .doesNotContainAnyElementsOf(events);
+    assertThat(ids(data(admin.get("/api/v1/overview/alerts"), 200), "event_id"))
+        .containsAll(events);
+
+    // The event history.
+    Instant now = CLOCK.instant();
+    String range =
+        "/api/v1/alerts/events?from="
+            + now.minus(Duration.ofDays(1))
+            + "&to="
+            + now.plus(Duration.ofHours(1));
+    assertThat(ids(data(member.get(range + "&limit=500"), 200), "event_id")).containsAll(events);
+    assertThat(ids(data(viewer.get(range + "&limit=500&team=mine"), 200), "event_id"))
+        .containsAll(events);
+    assertThat(ids(data(outsider.get(range + "&limit=500"), 200), "event_id"))
+        .doesNotContainAnyElementsOf(events);
+
+    // The automatic evidence of the alert (none here: a list, not 404).
+    String captures = "/api/v1/alerts/events/" + events.get(0) + "/captures";
+    assertThat(data(member.get(captures), 200).size()).isZero();
+    assertThat(data(viewer.get(captures), 200).size()).isZero();
+    assertThat(outsider.get(captures).status()).isEqualTo(404);
+
+    // Acknowledgement: operators of the team only.
+    String ack = "/api/v1/alerts/events/" + events.get(0) + "/ack";
+    assertThat(viewer.post(ack, Map.of("note", "viewer")).status()).isEqualTo(403);
+    assertThat(outsider.post(ack, Map.of("note", "outsider")).status()).isEqualTo(404);
+    ApiResponse bulk =
+        outsider.post(
+            "/api/v1/alerts/events/bulk-ack", Map.of("event_ids", List.of(events.get(0))));
+    assertThat(bulk.status()).as(bulk.toString()).isEqualTo(200);
+    assertThat(bulk.json().path("data").path("items").get(0).path("result").asString())
+        .isEqualTo("not_found");
+    ApiResponse acked = member.post(ack, Map.of("note", "on it"));
+    assertThat(acked.status()).as(acked.toString()).isEqualTo(200);
+    assertThat(ids(data(member.get("/api/v1/overview/alerts?state=ACKED"), 200), "event_id"))
+        .contains(events.get(0));
   }
 }

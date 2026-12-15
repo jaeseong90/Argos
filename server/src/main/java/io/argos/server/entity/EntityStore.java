@@ -314,7 +314,19 @@ public interface EntityStore {
    *
    * @return false when the team does not exist
    */
-  boolean replaceTeamEntities(UUID teamId, Set<Long> entityIds, @Nullable UUID actor);
+  default boolean replaceTeamEntities(UUID teamId, Set<Long> entityIds, @Nullable UUID actor) {
+    return replaceTeamEntities(teamId, EntityKind.DATABASE, entityIds, actor);
+  }
+
+  /**
+   * Replaces the entities of one kind assigned to a team (databases, ADR-0011 C-289; hosts, C-341
+   * (1)), in one transaction. Only rows of entities of that kind are removed: the team's other
+   * assignments stay.
+   *
+   * @return false when the team does not exist
+   */
+  boolean replaceTeamEntities(
+      UUID teamId, EntityKind kind, Set<Long> entityIds, @Nullable UUID actor);
 
   /**
    * Replaces the teams one entity is assigned to (a network device, ADR-0011 C-307 PD-5), in one

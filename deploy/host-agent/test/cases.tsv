@@ -8,3 +8,7 @@
 minimal	--server argos.example.com:9100 --ec2 off
 full	--server argos.example.com:9100 --env prod --ca-file /tmp/argos-ca.pem --server-name argos.internal --ec2 on --process java --process pg=^postgres$|^postmaster$ --nginx-status-url http://127.0.0.1:8080/nginx_status --nginx-status-url http://localhost/status
 plaintext	--server 10.0.0.5:9100 --plaintext --env dev-1 --ec2 off --process web=^(httpd|nginx)$ --process my.app --nginx-status-url http://[::1]:8081/
+logs	--server argos.example.com:9100 --env prod --ec2 off --log /var/log/app/*.log --log /opt/shop/logs/**/catalina*.log=tomcat --nginx-access-log /var/log/nginx/access.log --nginx-error-log /var/log/nginx/error.log --journald=nginx.service,sshd.service
+journal	--server 10.0.0.5:9100 --plaintext --ec2 off --process java --journald
+extras	--server argos.example.com:9100 --env prod --ec2 off --top-processes 20 --http-check api=https://api.example.com/health --http-check local-admin=http://127.0.0.1:8080/actuator/health?probe=1 --custom-metrics-otlp --custom-metrics-statsd 18125
+telemetry	--server argos.example.com:9100 --ec2 off --telemetry-port 18888

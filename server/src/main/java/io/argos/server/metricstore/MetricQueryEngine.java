@@ -59,17 +59,29 @@ import org.springframework.web.context.request.ServletRequestAttributes;
  * MetricStoreLimits#MAX_QUERY_SERIES} series are read (more is 400 {@code limit_exceeded}: add
  * filters); ClickHouse then reads only those series of the range, time aggregation per series and
  * step, space aggregation per group and step, ranked by last value, at most 500 groups.
+ *
+ * <p>The automatic step of a stored name is never finer than its series' collection interval
+ * ({@link SeriesIntervals}, ADR-0011 C-345 (2)): 15 s host agent points get 30 s buckets, not 10 s
+ * buckets of which every third is empty.
  */
 @Component
 public class MetricQueryEngine implements MetricQueryService {
 
   /**
-   * Slack before {@code from} for the persisted {@code last_seen} (written at most hourly). The
-   * {@code first_seen} side gets {@link MetricStoreLimits#MAX_POINT_AGE}: a known series may still
-   * receive points up to 24 hours older than its first one.
+   * Slack before {@code from} for the persisted {@code last_seen}, which lags a live series'
+   * arrival by at most {@link MetricStoreLimits#LAST_SEEN_PERSIST} plus {@link
+   * MetricStoreLimits#LAST_SEEN_PERSIST_CHECK} (1 h 1 min). The {@code first_seen} side gets {@link
+   * MetricStoreLimits#MAX_POINT_AGE}: a known series may still receive points up to 24 hours older
+   * than its first one.
    */
   static final Duration LAST_SEEN_SLACK =
       MetricStoreLimits.LAST_SEEN_PERSIST.plus(Duration.ofMinutes(5));
+
+  /**
+   * Automatic steps below this are checked against the series' collection interval (ADR-0011 C-345
+   * (2)); coarser ones already hold several points of any usual interval.
+   */
+  static final Duration INTERVAL_PROBE_BELOW = Duration.ofHours(1);
 
   /** Stored APM series names one discovery reads at most before the label filters. */
   static final int MAX_APM_DISCOVERY = 20_000;
@@ -79,6 +91,7 @@ public class MetricQueryEngine implements MetricQueryService {
   private final MetricSeriesRepository repository;
   private final MetricStore store;
   private final TimeQueries queries;
+  private final SeriesIntervals intervals;
 
   public MetricQueryEngine(
       ObjectProvider<EntityRegistry> entities,
@@ -91,6 +104,7 @@ public class MetricQueryEngine implements MetricQueryService {
     this.repository = repository;
     this.store = store;
     this.queries = queries;
+    this.intervals = new SeriesIntervals(queries);
   }
 
   /**
@@ -132,7 +146,7 @@ public class MetricQueryEngine implements MetricQueryService {
     Optional<MetricSeriesRepository.NameRow> stored = repository.name(q.name());
     Answer answer =
         stored.isPresent()
-            ? runStore(q, stored.get(), plan, principal)
+            ? runStore(q, stored.get(), plan, principal, sources)
             : runAdapter(q, plan, principal);
     return answer;
   }
@@ -142,8 +156,10 @@ public class MetricQueryEngine implements MetricQueryService {
   private Answer runStore(
       MetricQuery q,
       MetricSeriesRepository.NameRow name,
-      SourcePlan plan,
-      @Nullable ArgosPrincipal principal) {
+      SourcePlan planned,
+      @Nullable ArgosPrincipal principal,
+      QuerySources sources) {
+    SourcePlan plan = planned;
     MetricKind kind = SeriesRegistry.kindOf(name.kind());
     MetricQueryPlanner.checkKind(q, kind);
     Map<String, List<String>> reserved = reservedFilters(q.filters());
@@ -184,6 +200,17 @@ public class MetricQueryEngine implements MetricQueryService {
       keys[i] = r.seriesId();
       groups[i] = grouping.index(r.labels(), views.get(r.entityId()));
       entityIds.add(r.entityId());
+    }
+    if (q.step() == null && plan.step().compareTo(INTERVAL_PROBE_BELOW) < 0) {
+      // ADR-0011 C-345 (2): never a step finer than the series are collected at
+      plan =
+          MetricQueryPlanner.withInterval(
+              plan,
+              q,
+              intervals.of(q.name(), entityIds, keys, q.from(), q.to()),
+              sources,
+              sources.metrics(),
+              currentRequest());
     }
     int maxSeries = MetricQueryPlanner.maxSeries(plan);
     QueryParams params =

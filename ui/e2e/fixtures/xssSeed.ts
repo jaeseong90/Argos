@@ -231,6 +231,9 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   // Logs (C-280): every swept application (messages, logger and thread names are collected
   // strings; log collection is off by default, so a sweep without log lines checks the empty state).
   '/apps/:appId/logs': { scope: 'per-app' },
+  // The logs of every application and host (ADR-0011 C-340): the swept applications' lines with
+  // their sources, hosts and files (collected strings) in one list, and the source and host choices.
+  '/logs': { scope: 'once' },
   // The Databases area (ADR-0011 C-295 (5)): the database list (names and addresses of the
   // discovered databases are collected strings) and the first database the administrator sees, or
   // the not-found state when there is none.

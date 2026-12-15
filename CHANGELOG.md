@@ -13,6 +13,162 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Install the host agent once and change what it collects in Argos (docs/27 section 3.3.13,
+  ADR-0011 C-342 to C-344). `deploy/host-agent/install.sh --api-url https://<argos>` installs in
+  remote mode: no collection options on the host; the timer `argos-host-agent-sync.timer` checks
+  the host's collection profile every minute (and right after the installation) as the agent user,
+  checks it against the local policy, renders and validates the configuration, swaps it in,
+  reloads the collector with `SIGHUP`, puts the previous configuration back when the collector does
+  not run with the new one, and reports `applied` or `rejected` with the reason. It waits for
+  `Retry-After` on 429 and backs off from 60 seconds to an hour on errors. Settings are only read,
+  never executed; the token reaches `curl` on its standard input only.
+- A local policy on each host (`/etc/argos-host-agent/policy`, root only) limits what remote
+  settings can turn on: log files only under allowed directories (`/var/log /opt /srv /data /app
+  /apps /home` by default, `--allow-log-root`) with log-like names (`--allow-log-pattern`), never
+  `/etc/shadow`, `/root`, `.ssh`, key files or login records; `--deny-remote logs|journald|process|
+  http_check|custom_metrics` turns a feature off and leaves its capability out of the unit. Hosts
+  whose policy no longer allows the running profile fall back to the installation defaults.
+- New host agent collection options, locally and in profiles: `--top-processes <n>` (every
+  process's CPU and memory by executable name every 30 seconds; no pids, command lines or owners
+  leave the host), `--http-check <name>=<url>` (up, status and time every 30 seconds; the URL is not
+  sent), `--custom-metrics-otlp` (OTLP on `127.0.0.1:4317` and `:4318`) and
+  `--custom-metrics-statsd <port>` (DogStatsD on `127.0.0.1`; senders cannot set the host). The
+  agent also sends its own queue, failure, memory and uptime metrics from `127.0.0.1:8888`.
+  Every export carries the settings version and mode (`argos.settings.version`,
+  `argos.settings.mode`).
+- Host agent ports: `install.sh --telemetry-port <port>` (1024 to 65535, default 8888, written to
+  the local policy, never a remote setting) moves the agent's own metrics off a taken 8888. Before
+  it changes anything, `install.sh` checks with `ss` (or `/proc/net/tcp` and `/proc/net/udp`)
+  whether another process listens on the telemetry port or the enabled custom metrics ports and
+  stops with the port and what to do; remote settings that need a taken port are rejected with
+  that reason before they are applied and are checked again every minute.
+- `install.sh --upgrade --package <file>` (or `--download`) replaces the collector, the scripts and
+  the template and keeps the token, the policy and the settings. `install.sh --print-config
+  --api-url <url> --settings-file <file>` prints the configuration a profile gives.
+- The host agent installs on Ubuntu 22.04 and 24.04 and Debian 12 (`.tar.gz`) and on Amazon Linux
+  2 (systemd 219: a compatibility unit without capabilities, so the agent cannot read other users'
+  log files there; the script warns and the settings status shows `caps=none`).
+- Remote collection settings for the host agent, server side (docs/27 section 3.3.11, ADR-0011
+  C-342). Administrators keep named, versioned collection profiles
+  (`GET/POST /api/v1/admin/host-agents/profiles`, `GET/PUT/DELETE .../profiles/{profileId}`): one install.sh collection option a line (`--env`, `--top-processes`,
+  `--process`, `--nginx-status-url`, `--log`, `--nginx-access-log`, `--nginx-error-log`,
+  `--journald`, `--http-check`, `--custom-metrics-otlp`, `--custom-metrics-statsd`), checked with
+  the rules of install.sh (one error per line), stored in the normal form install.sh prints, and
+  versioned (the version moves only when the options change). The built-in profile "Default"
+  (host metrics and the top 20 processes) can be edited but not deleted; a profile in use cannot be
+  deleted. A host uses the profile assigned to it (`PUT /api/v1/admin/host-agents/profile-assignments`,
+  up to 1,000 hosts at once), else its token's default profile (set when issuing the token or with
+  `PUT /api/v1/admin/host-agents/tokens/{tokenId}/default-profile`), else Default. A preview
+  (`POST .../profiles/preview`) shows the normalised lines, the problems, warnings for log paths
+  hosts with the default local policy refuse, the settings body and the configuration a host would
+  render. Installation options (server, token, CA, TLS, package, local policy), paths such as
+  `/etc/shadow`, `/root`, `.ssh` and key files, and log paths with `[ ]` (remote log paths use
+  only `*`, `?` and `**`; local install options keep `[ ]`) are refused in a profile, and the
+  profile shows the log paths hosts with the default local policy would refuse when it is saved. Profile changes and
+  assignments are audited (`HOST_AGENT_PROFILE_CHANGED`, `HOST_AGENT_PROFILE_ASSIGNED`).
+- Settings endpoints for the host agent's sync script: `GET /api/v1/host-agent/settings` (plain
+  text, `ETag`, 304 when unchanged) and `POST /api/v1/host-agent/settings/status`, authenticated
+  by the host token only (no session, no cookie, `Cache-Control: no-store`), with the host binding
+  and limits of the OTLP intake (403 for a host bound to another token; 429 with `Retry-After`
+  beyond one request per host every 10 seconds or 100 per token a second). A host that refuses a
+  version is recorded with its reason and audited at most once an hour per host and version
+  (`HOST_AGENT_SETTINGS_REJECTED`) (SEC-145).
+- The host list, the host detail and the host agent administration API return the collection profile,
+  where it comes from (host, token or Default), the desired and the applied version, the sync state
+  (never, pending, applied, rejected) with the host's reason, the last sync, the host's local policy
+  summary and whether the host agent is older than the collector version this server pins
+  (`agent_outdated`, `expected_version`). `GET /api/v1/hosts/{entityId}/log-sources` lists the log
+  sources of the settings a host applied with the files that sent lines in the last 24 hours
+  (receiving, silent, not seen) and the files no setting names.
+- The host agent configuration generator (`GET /api/v1/admin/host-agents/config`) takes `api_url`,
+  `remote_settings`, `allow_log_root`, `allow_log_pattern`, `deny_remote` and `profile_id`: with
+  an Argos address the install command has only the installation options, `--api-url` and the
+  local policy flags (collection options come from the profile; adding one is a 400), and the
+  configuration shown is the profile's. It also takes `top_processes`, `http_check`,
+  `custom_metrics_otlp` and `custom_metrics_statsd` for local installs, and `telemetry_port` in
+  both modes (the `--telemetry-port` rules; the command and the configuration use the port).
+
+- Top processes, HTTP checks, custom metrics and agent health from the host agent (docs/27 section
+  3.3.12, ADR-0011 C-342, C-343). The server reads the `argos.pipeline` resource attribute of an
+  OTLP export: `top` keeps, every 30 seconds, the processes with the most CPU and the most memory
+  grouped by executable name (`GET /api/v1/hosts/{entityId}/processes?at=&sort=cpu|memory`, kept
+  8 days, ClickHouse migration V012; process ids, command lines, paths and owners are never
+  stored); `check` becomes `host_http_check_up`, `host_http_check_status` (0 when nothing answered)
+  and `host_http_check_duration_ms` per check name (`GET /api/v1/hosts/{entityId}/checks`; the URL is
+  not stored) with the new alert template `http_check_down` (critical, declares an incident);
+  `custom` stores the metrics local applications send as `custom_<name>` on the host (gauges, sums
+  as deltas, histograms as `_count`, `_sum` and `_max`; at most 10 labels of 128 characters, at most
+  1,000 series per host, `argos.host-agent.max-custom-series-per-host`), usable in metric alert
+  rules and dashboards; `self` turns the collector's own telemetry into `host_agent_queue_size`,
+  `host_agent_queue_capacity`, `host_agent_queue_percent`, `host_agent_send_failed`,
+  `host_agent_refused`, `host_agent_memory_bytes` and `host_agent_uptime_seconds`
+  (`GET /api/v1/hosts/{entityId}/agent-health`) with the alert templates
+  `host_agent_log_queue_filling` and `host_agent_send_failing`. The three templates are muted while
+  the host is down (PostgreSQL migration V053). Unknown pipelines and points over the limits are
+  refused as a partial success and counted by reason. The settings version and mode every export
+  carries are recorded per host.
+- Screens for the host agent's remote settings and data (docs/27 sections 3.3.11 to 3.3.13,
+  ADR-0011 C-342 to C-345). Administration > Integrations > Host agents has a Collection profiles
+  card: a list with the version, the hosts and tokens using each profile and who changed it last,
+  and an editor that builds the option lines from fields (environment, top processes, watched
+  processes, nginx status URLs, log files, nginx logs, the system journal and its units, HTTP
+  checks, custom metrics over OTLP and StatsD), shows the server's problems and warnings at the
+  field of their line, previews the option lines and the configuration a host renders, refuses a
+  save over a change someone else made (with a reload) and lists the save-time warnings after
+  saving. Profiles are assigned to many hosts at once; a token gets a default profile when issued
+  or later. The reporting hosts show their settings state (applied, pending, rejected with the
+  host's reason, never synced, local options) and mark an agent older than the pinned collector as
+  Outdated. The install guide switches between local options and remote settings (`--api-url`,
+  `--allow-log-root`, `--allow-log-pattern`, `--deny-remote`, a fixed profile), takes the agent
+  metrics port (`--telemetry-port`), and shows the firewall note (hosts reach the collector port and,
+  with remote settings, the Argos API port), the `--upgrade` command and the supported systems with
+  Amazon Linux 2's limits. The host list has Settings and Agent columns; a host with a host agent
+  shows its settings and local policy, the agent's own health (queues, send failures, memory,
+  uptime), the top processes at a chosen time of the last 8 days sorted by CPU or memory, its HTTP
+  checks and its log sources (configured against received, quiet configured sources marked).
+- Host logs (docs/27 section 3.3.10, ADR-0011 C-340). The host agent sends log files
+  (`install.sh --log '<glob>[=<source>]'`, up to 500 files), nginx access and error logs
+  (`--nginx-access-log`, `--nginx-error-log`) and the system journal (`--journald[=<unit>,...]`,
+  info and above, only the message, priority, identifier and unit). Only lines written after the
+  installation are sent; Java stack traces are joined into one entry. Offsets and a send queue of
+  up to 1 GiB live in `/var/lib/argos-host-agent`, so lines written while the Argos server is down
+  are sent when it is back (when the queue is full the agent stops reading; it never drops lines).
+  The server takes OTLP logs on the collector port with the host token, the host binding and new
+  per-token and per-host limits (`argos.host-agent.log-lines-per-second`, `log-bytes-per-second`,
+  `log-lines-per-host-per-second`, `log-bytes-per-host-per-second`; refused requests are retried by
+  the agent and counted by reason), masks them like Java agent lines and stores them in the `logs`
+  table with the host, the source, the file and attributes (ClickHouse migration V011). Host lines
+  are visible to the users who can see the host. nginx access lines are parsed (method, path
+  without the query, status, client address by the IP mode, user agent, request and upstream times,
+  upstream address and status, `X-Forwarded-For`) and counted per host as `nginx_http_requests`
+  (by `status_class`), `nginx_request_time` (avg, p95, max) and `nginx_http_5xx_percent` (only for ten seconds with at least 10
+  responses, so a quiet host with one failed request does not read 100 %); the new
+  alert template `nginx_5xx_rate` warns when 5 % of a host's responses are 5xx for 5 minutes (no
+  incident; muted while the host is down, PostgreSQL migration V051). Error log lines keep their
+  severity and the upstream failure cause. The settings endpoint
+  `GET /api/v1/admin/host-agents/config` takes the same options (`log`, `nginx_access_log`,
+  `nginx_error_log`, `journald`, `journald_unit`).
+- Logs of every visible application and host (ADR-0011 C-340): `POST /api/v1/logs/search`,
+  `/api/v1/logs/histogram` and `/api/v1/logs/export`, and `GET /api/v1/logs/facets` (top sources,
+  hosts and files). The new filters `source`, `file` (prefix), `app_id` and `host_entity_id` (the
+  last two only on the global endpoints) narrow the search; a value the caller may not see selects
+  nothing. Every log row now has `source` (`java` for Java agent lines), `host_entity_id`, `host`,
+  `file` and `attributes`, and the CSV export has the source, host and file columns.
+- Logs screen for every application and host (ADR-0011 C-340): **Logs** opens `/logs` when no
+  application is chosen, with source, host and file filters kept in the URL; each line shows where
+  it comes from, and a host line's detail links to the host and lists the parsed nginx fields. A
+  host page has **View logs**, and an application's logs link to the same search across everything.
+- Host agent administration on screen (ADR-0011 C-339, C-340, C-341): the install guide takes log
+  files, nginx access and error logs and the journal (checked with the server's rules, with notes
+  on `CAP_DAC_READ_SEARCH` and the disk queue); a host token is issued with teams and an expiry, or
+  the explicit **Never expires** (an empty expiry is no longer read as never); each host shows its
+  token and can be rebound after a confirmation; teams have a **Hosts** tab.
+- Hosts land on teams (ADR-0011 C-341 (1)): a host token takes up to 20 teams
+  (`POST /api/v1/admin/host-agents/tokens` `teams`), the hosts bound to the token get them, team
+  members see those hosts, and a host-down incident goes to those teams. Administrators assign
+  hosts to a team directly with `GET/PUT /api/v1/admin/teams/{teamId}/entities?kind=host` (the
+  default `kind=database` keeps the database list as before). The token list shows the teams and
+  the number of active hosts, and the host agent list the bound token and when it was bound.
 - Host agent for Linux hosts (docs/27 section 3.3, ADR-0011 C-336). `deploy/host-agent/install.sh`
   installs the upstream OpenTelemetry Collector contrib 0.166.0 (pinned SHA-256, from a local
   package or `--download`) on Rocky Linux 8 and 9 or Amazon Linux 2023 as the systemd service
@@ -2143,6 +2299,22 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   administrators choose them in the "Menu visibility" card of Administration > Configuration.
 ### Changed
 
+- The host agent configuration uses the component names of otelcol-contrib 0.166.0
+  (`host_metrics`, `resource_detection`, `otlp_grpc`), so the collector logs no deprecation
+  warnings, and skips read-only and virtual file systems (`iso9660`, `squashfs`, `udf`, `erofs`,
+  `cramfs`, `efivarfs` and similar); the server also ignores them when an older configuration
+  sends them, so a mounted ISO no longer fires the disk usage alert (ADR-0011 C-341 (5)). Run
+  `install.sh` again to get the new configuration.
+- A privacy deletion without an application also removes the host log lines whose attributes hold
+  the user id or address (the client address, the `X-Forwarded-For` and upstream lists), in full
+  and masked form (ADR-0011 C-340).
+- The `os` tag of a host agent host is the distribution name and version, for example
+  `Rocky Linux 9.4`, instead of the whole `os.description` with the kernel build line
+  (ADR-0011 C-341 (5)).
+- The `kafka_consumer_lag` alert template takes the last value of a 1-minute window held for 5
+  minutes instead of the largest value of 5 minutes, so it fires while the lag is there and not
+  after it cleared (ADR-0011 C-341 (2)). Rules already made from the template keep their settings:
+  apply the template again or edit the rule to change them.
 - The start page after sign-in (`/`) is the live console (`/live`) instead of the overview, which
   stays at `/overview` as the next item of the overview area (ADR-0011 C-329 (1)).
 - Every normal transaction keeps its profile by default (ADR-0011 C-330): the agent default of
@@ -2486,6 +2658,67 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Fixed
 
+- Metric queries over a short range (minutes) could miss series that were alive, for up to an hour
+  after a server restart and for some new series: the host page then showed the agent health as not
+  reporting and blank HTTP check values, and short-window alert rules could miss those series. The
+  server stored when a series was last seen only after an hourly check, so the stored time lagged by
+  up to two hours while queries allow 65 minutes; it now checks every minute (lag at most 1 hour 1
+  minute) and retries a failed write at the next check.
+- A Java stack trace in a host log file (`--log`) arrived as two log entries: the line before the
+  exception and the exception with its frames. The host agent now joins a line to the entry before
+  it when it starts with white space, `Caused by:` or `Wrapped by:`, or is an exception header such
+  as `java.lang.IllegalStateException: ...`, so logback, log4j2, Spring Boot and uncaught-exception
+  traces are one entry, and a trace at the end of a file is sent after 5 seconds. Normal lines,
+  nginx logs and the journal are still one entry a line. Hosts get the change with
+  `install.sh --upgrade` or a reinstall. The server also gives a class to bare
+  `java.lang.Exception`, `java.lang.Error` and `java.lang.Throwable` headers.
+- A new HTTP check showed "Since: More than 12 hours" on the host page. `since` is now the minute of
+  the last change, or the check's first value when the state never changed; only a check with
+  values from the start of the 12-hour window that never changed reports the window start.
+- The host agent card showed the log queue as raw byte counts (`966367642 / 1073741824`); it now
+  shows bytes as sizes (`922MiB / 1GiB`), and the metrics queue stays a count of requests.
+- The host agent guide now shows how to send a DogStatsD metric from a shell (bash `/dev/udp`, or
+  netcat with `-w1`: nmap-ncat on RHEL and Rocky Linux refuses `-w0`), and says that a tag whose
+  key Argos sets on the host itself, such as `env`, is kept as `tag_<key>`.
+- Development: `node e2e/stack/cli.ts restart-server` keeps the stack's management and gRPC host
+  ports, so Java agents connected to the stack reconnect after a server restart.
+- The host agent configuration generator printed `--ec2 auto` in the install command when EC2
+  detection was turned off; it now prints `--ec2 off`, `--ec2 on` when it was turned on, and
+  `--ec2 auto` only when no choice was made (ADR-0011 C-345 (1)).
+- Host, nginx, HTTP check and other collected charts no longer show a dashed line at short ranges.
+  The automatic step of a metric query was 10 seconds even for series collected every 15 or 30
+  seconds, so every second or third bucket was empty. The step is now never finer than the
+  interval the series are actually collected at (measured from the stored points): host agent
+  series get 30-second buckets over the last hour. An explicit step is kept, and real gaps still
+  break the line (ADR-0011 C-345 (2)).
+- The State cell of a Kafka consumer group on the cluster page overflowed its row when the group
+  was stalled or had lag without members. The state now stays on one line and the problem has its
+  own Progress column (Stalled, Lag without members, Consuming) (ADR-0011 C-345 (3)).
+- An instance that died without saying goodbye hatched the XLog, the dashboard and the reports
+  with a collection outage that never ended. The outage now ends when the instance turns DOWN, is
+  archived or is deleted; a restarted application (a new agent process) does not extend it. When
+  the same agent process comes back after DOWN (a network partition, a paused VM), the outage
+  still runs to its reconnection (ADR-0011 C-345 (4)).
+- The topology map kept drawing the LLDP and CDP neighbours that a network device reported before
+  its collection was turned off. A disabled device stays on the map, but its old neighbour links
+  and unmanaged neighbours are no longer drawn (ADR-0011 C-345 (5)).
+- The host filter of All logs (`host_entity_id` on `/api/v1/logs/*`, the host page's "View logs")
+  showed only the lines the host agent collected. It now also shows the Java log lines of the
+  instances running on that host, for users who can see their application (ADR-0011 C-345 (6)).
+- A team member who is not allowed to see every application saw the team's incidents without an
+  application (a host, a Kafka cluster) but got 404 on their alerts. The alerts of such an incident
+  now appear in the active alerts, the alert history and the evidence of that member, and an
+  operator of the team can acknowledge them; viewers open them but cannot acknowledge (ADR-0011
+  C-339 (8)). Other alerts of no application stay with users who see every application.
+- Alert titles of alerts without an application (hosts, Kafka clusters, databases, network
+  devices) ended in `- server` and read like a problem of the Argos server. Mail subjects, Slack,
+  Teams, Telegram, webhook and SNMP titles now name the target instead, for example
+  `[CRITICAL] FIRING: Kafka cluster unreachable - orders-kafka` (up to three targets, then
+  "and N more"); Argos self alerts still say `server` (ADR-0011 C-341 (3)).
+- While a registered Kafka cluster does not answer, its detail no longer shows the brokers of the
+  last snapshot as up: `brokers[].up` and `brokers_up` are null (unknown), `last_seen` keeps when
+  each broker was last in the metadata, and the cluster page shows the brokers as unknown
+  (ADR-0011 C-341 (4)).
 - Network device and interface availability over 7 and 30 days was always empty: the query passed
   the window as its step, which the metric store does not support. It now uses the automatic step,
   and a failing availability query logs one WARN a minute.
@@ -2632,6 +2865,47 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
   builds as before.
 
 ### Security
+
+- The host agent's log receivers now also skip `/root`, every `.ssh` directory, the agent's
+  program directory and `*.pem`, `*.key`, `*.p12`, `*.jks` and `*.keystore` files, also in local
+  mode, so a `--log` wildcard such as `/home/**/*.log` cannot reach them (SEC-146).
+- Host agent tokens can no longer cut off Java agents or other teams (ADR-0011 C-339 (1)-(3),
+  docs/27 section 3.3.9). Failed host agent logins count in their own per-address counter of the
+  OTLP service: a revoked or expired host token that keeps reporting never blocks the address (one
+  `AGENT_AUTH_FAILED` audit record per token and hour), and unknown tokens block only the OTLP
+  service, so the Java agents behind the same address keep reporting. A host is bound to the host
+  token of its first accepted report: reports of the same host through another token are refused
+  as partial success (`host_bound_to_other_token`, one `HOST_AGENT_BINDING_REFUSED` audit record
+  per host, token and hour), a retired host comes back only through its own token, and an
+  administrator moves a host with `POST /api/v1/admin/host-agents/{entityId}/rebind`
+  (`HOST_AGENT_REBOUND`). Per token: at most 60 new hosts a minute, 1,000 hosts (a full tracker no
+  longer lets more through) and `argos.host-agent.points-per-second` points (20,000); per report:
+  label values up to 128 characters and up to 64 filesystems, disks and network interfaces; per
+  host: 500 `host_`/`nginx_` series. Host agent series use at most half of the metric store's
+  series limit, so databases, network devices, AWS and Kafka keep the other half. A host reporting
+  an EC2 instance id that another entity holds is no longer merged into it; it keeps its own
+  entity with the tag `ec2_instance_id` and the server logs one WARN. The installation documents
+  say to issue one host token per team and environment: the token is the trust boundary.
+- Host tokens expire after 365 days by default (1 to 3650 days; `no_expiry: true` for a token that
+  never expires), and their expiry is in `argos_agent_token_expiry_seconds` and the
+  `cert_token_expiry` template like application tokens (ADR-0011 C-339 (5)).
+  `deploy/host-agent/install.sh --process` prints a warning that the option gives the agent
+  `CAP_SYS_PTRACE` and `CAP_DAC_READ_SEARCH`.
+- Changing where an alert channel sends (the Telegram `api_base`, the URL of a templated webhook,
+  the SNMP trap host or port) drops its stored secrets: the request must carry the bot token,
+  the secret header values or the SNMP community and passphrases again, else `PUT
+  /api/v1/alerts/channels/{id}` answers 422 with `secret_required` on the field (ADR-0011 C-339
+  (4)). A stolen administrator session can no longer send stored secrets to another server. The
+  channel form says when the secrets must be entered again.
+- The offline bundle's `argos-install.sh` stops with exit code 1 when a file of the bundle does not
+  match `SHA256SUMS`, on an installed host too (it only warned there), before it changes anything
+  (ADR-0011 C-339 (6)). `.env` and `compose.override.yaml` are not covered and stay yours.
+- Agent downloads are checked (ADR-0011 C-339 (7)): `GET /api/v1/about` gives `agent_download`
+  (version and the SHA-256 of `/downloads/argos-agent.tar.gz` and `/downloads/argos-agent.jar`),
+  the install guide of Admin > Applications puts a `sha256sum -c` line and
+  `--jar-sha256 <hex>` into its commands and warns when the UI is opened over plain HTTP, and
+  `deploy/agent/install.sh --jar-sha256 <hex>` refuses a jar with another SHA-256 (exit code 1,
+  nothing changed). The documentation no longer shows a plain HTTP download.
 
 - Database monitoring passwords are write-only, encrypted with the master key
   (`integration_targets.password_enc`, re-encrypted by `argos-admin secrets rekey`) and sent only

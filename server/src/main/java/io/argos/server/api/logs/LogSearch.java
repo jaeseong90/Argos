@@ -12,9 +12,11 @@ import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The request and result types of the log API (14 §4.20, ADR-0010 C-280 (7)): {@code POST
- * /apps/{appId}/logs/search}, {@code /logs/export}, {@code /logs/histogram}, {@code GET
- * /apps/{appId}/logs/loggers} and {@code GET /traces/{traceId}/logs}.
+ * The request and result types of the log API (14 §4.20, ADR-0010 C-280 (7), ADR-0011 C-340):
+ * {@code POST /apps/{appId}/logs/search}, {@code /logs/export}, {@code /logs/histogram}, {@code GET
+ * /apps/{appId}/logs/loggers}, {@code GET /traces/{traceId}/logs} and the lines of every visible
+ * application and host, {@code POST /logs/search}, {@code /logs/export}, {@code /logs/histogram}
+ * and {@code GET /logs/facets}.
  */
 public final class LogSearch {
 
@@ -46,8 +48,8 @@ public final class LogSearch {
   /**
    * The filters. Arrays hold at most 100 values, text filters at most 1 KB.
    *
-   * @param env an environment of the application
-   * @param instanceId instances
+   * @param env an environment of the application or host
+   * @param instanceId instances (Java agent lines only)
    * @param level levels ({@code ERROR}, {@code WARN}, {@code INFO}); none: all
    * @param logger a logger name prefix
    * @param q search text
@@ -56,6 +58,11 @@ public final class LogSearch {
    *     within the query limits)
    * @param txId the lines of one transaction (unsigned decimal)
    * @param traceId the lines of one trace (32 hex digits)
+   * @param source sources ({@code java}, {@code file}, a {@code --log} source name, {@code nginx},
+   *     {@code nginx_error}, {@code journald}); none: all
+   * @param appId applications (the {@code /logs} endpoints only)
+   * @param hostEntityId host entities, unsigned decimal (the {@code /logs} endpoints only)
+   * @param file a file path prefix (host agent lines)
    */
   @Schema(name = "LogSearchFilters")
   public record Filters(
@@ -74,11 +81,32 @@ public final class LogSearch {
                       + " substring: q anywhere, case-insensitive, within the query limits")
           @Nullable String match,
       @JsonProperty("tx_id") @Nullable String txId,
-      @JsonProperty("trace_id") @Nullable String traceId) {
+      @JsonProperty("trace_id") @Nullable String traceId,
+      @JsonProperty("source")
+          @Schema(
+              description =
+                  "Sources: java (Java agent), file (a --log file without a name) or the name given"
+                      + " with --log <glob>=<name>, nginx, nginx_error, journald; none: every source")
+          @Nullable List<String> source,
+      @JsonProperty("app_id")
+          @Schema(
+              description =
+                  "Applications (POST /logs/* only): with host_entity_id, the lines of these"
+                      + " applications and hosts; neither: every visible application and host")
+          @Nullable List<Integer> appId,
+      @JsonProperty("host_entity_id")
+          @Schema(
+              description =
+                  "Host entities, unsigned decimal (POST /logs/* only): the host agent lines of"
+                      + " these hosts and the Java lines of the instances running on them (of"
+                      + " the applications the caller may see)")
+          @Nullable List<String> hostEntityId,
+      @JsonProperty("file") @Schema(description = "File path prefix (lines of the host agent)")
+          @Nullable String file) {
 
     /** No filter. */
     public static Filters none() {
-      return new Filters(null, null, null, null, null, null, null, null);
+      return new Filters(null, null, null, null, null, null, null, null, null, null, null, null);
     }
   }
 
@@ -100,6 +128,12 @@ public final class LogSearch {
    * @param stack the throwable as text, null without one
    * @param truncated message or stack was cut by the agent
    * @param mdc the {@code logs.mdc-keys} values
+   * @param source where the line comes from: {@code java} (Java agent) or a host agent source
+   * @param hostEntityId the host entity of a host agent line, null for a Java agent line
+   * @param host the host name of a host agent line, null when unknown
+   * @param file the file of a host agent file line, null otherwise
+   * @param attributes the parsed fields of a host agent line (nginx access and error lines, the
+   *     journal unit), masked like the message
    */
   @Schema(name = "LogRow")
   public record Row(
@@ -125,7 +159,22 @@ public final class LogSearch {
       @JsonProperty("stack") @ArgosUntrusted @Nullable String stack,
       @JsonProperty("truncated") @Schema(requiredMode = RequiredMode.REQUIRED) boolean truncated,
       @JsonProperty("mdc") @ArgosUntrusted @Schema(requiredMode = RequiredMode.REQUIRED)
-          Map<String, String> mdc) {}
+          Map<String, String> mdc,
+      @JsonProperty("source") @ArgosUntrusted @Schema(requiredMode = RequiredMode.REQUIRED)
+          String source,
+      @JsonProperty("host_entity_id")
+          @Schema(description = "Host entity of a host agent line (unsigned decimal)")
+          @Nullable String hostEntityId,
+      @JsonProperty("host") @ArgosUntrusted @Nullable String host,
+      @JsonProperty("file") @ArgosUntrusted @Nullable String file,
+      @JsonProperty("attributes")
+          @ArgosUntrusted
+          @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description =
+                  "Parsed fields of a host agent line, for example http.status, http.path,"
+                      + " nginx.request_time, nginx.upstream_failure, journald.unit")
+          Map<String, String> attributes) {}
 
   /**
    * The JSON response of the search (documentation type of the envelope).
@@ -165,6 +214,47 @@ public final class LogSearch {
       @JsonProperty("step_seconds") @Schema(requiredMode = RequiredMode.REQUIRED) int stepSeconds,
       @JsonProperty("buckets") @Schema(requiredMode = RequiredMode.REQUIRED)
           List<Bucket> buckets) {}
+
+  /**
+   * A value of a facet and its lines in the range.
+   *
+   * @param value the source or file
+   * @param count lines
+   */
+  @Schema(name = "LogFacetValue")
+  public record FacetValue(
+      @JsonProperty("value") @ArgosUntrusted @Schema(requiredMode = RequiredMode.REQUIRED)
+          String value,
+      @JsonProperty("count") @Schema(requiredMode = RequiredMode.REQUIRED) long count) {}
+
+  /**
+   * A host of the range and its lines.
+   *
+   * @param entityId the host entity (unsigned decimal)
+   * @param name the host name, null when unknown
+   * @param count lines
+   */
+  @Schema(name = "LogFacetHost")
+  public record FacetHost(
+      @JsonProperty("entity_id") @Schema(requiredMode = RequiredMode.REQUIRED) String entityId,
+      @JsonProperty("name") @ArgosUntrusted @Nullable String name,
+      @JsonProperty("count") @Schema(requiredMode = RequiredMode.REQUIRED) long count) {}
+
+  /**
+   * The filter choices of a range over every visible application and host.
+   *
+   * @param sources the sources, most lines first
+   * @param hosts the hosts with host agent lines, most lines first
+   * @param files the files of host agent lines, most lines first
+   * @param truncated more combinations than read (the lists are the largest ones)
+   */
+  @Schema(name = "LogFacets")
+  public record Facets(
+      @JsonProperty("sources") @Schema(requiredMode = RequiredMode.REQUIRED)
+          List<FacetValue> sources,
+      @JsonProperty("hosts") @Schema(requiredMode = RequiredMode.REQUIRED) List<FacetHost> hosts,
+      @JsonProperty("files") @Schema(requiredMode = RequiredMode.REQUIRED) List<FacetValue> files,
+      @JsonProperty("truncated") @Schema(requiredMode = RequiredMode.REQUIRED) boolean truncated) {}
 
   /**
    * A logger of the range.

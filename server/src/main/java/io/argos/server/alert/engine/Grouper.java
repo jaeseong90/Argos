@@ -7,6 +7,7 @@ import io.argos.server.alert.api.AlertNotification.Item;
 import io.argos.server.alert.api.AlertNotification.Kind;
 import io.argos.server.alert.api.AlertNotification.Recipients;
 import io.argos.server.alert.api.AlertNotification.Severity;
+import io.argos.server.alert.metric.MetricQueries;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -215,7 +216,9 @@ public final class Grouper {
   /**
    * The one-line title.
    *
-   * @param server whether every item is a server self alert ("server" is named)
+   * @param server whether every item is of no application: the title names what the items are about
+   *     ({@link Item#target}, at most {@value #TITLE_TARGETS} then "and N more", ADR-0011 C-341
+   *     (3)), and "server" for a server self alert (an item without a target)
    */
   static String title(Group group, Kind kind, List<Item> shown, int total, boolean server) {
     StringBuilder t = new StringBuilder("[").append(group.severity().name()).append("] ");
@@ -238,12 +241,68 @@ public final class Grouper {
       where.add(group.env());
     }
     if (server) {
-      where.add("server");
+      where.addAll(targets(shown));
     }
     if (!where.isEmpty()) {
       t.append(" - ").append(String.join(" ", where));
     }
     return t.toString();
+  }
+
+  /** The most targets a title names. */
+  static final int TITLE_TARGETS = 3;
+
+  /**
+   * The words of a title of no application (ADR-0011 C-341 (3)): the distinct targets of the shown
+   * items, at most {@value #TITLE_TARGETS} then "and N more", and "server" when an item is a server
+   * self alert. An infrastructure alert (a host, a Kafka cluster) is not read as a problem of the
+   * Argos server.
+   */
+  static List<String> targets(List<Item> shown) {
+    Set<String> names = new LinkedHashSet<>();
+    boolean self = false;
+    for (Item i : shown) {
+      if (i.target() == null) {
+        self = true;
+      } else {
+        names.add(i.target());
+      }
+    }
+    List<String> out = new ArrayList<>(2);
+    if (!names.isEmpty()) {
+      List<String> named = new ArrayList<>(names);
+      int more = named.size() - TITLE_TARGETS;
+      if (more > 0) {
+        named = named.subList(0, TITLE_TARGETS);
+      }
+      String text = String.join(", ", named);
+      out.add(more > 0 ? text + " and " + more + " more" : text);
+    }
+    if (self) {
+      out.add("server");
+    }
+    return out;
+  }
+
+  /**
+   * The target of an alert unit of no application (ADR-0011 C-341 (3), {@link Item#target}): the
+   * values of its group in the rule's group-by order joined by " / " (a host, a Kafka cluster, a
+   * cluster's consumer group and topic), without the environment (already in the title) and the
+   * internal {@code db_entity} id; null for an application's unit and a unit without a group.
+   */
+  public static String target(Integer appId, Map<String, String> group, List<String> groupBy) {
+    if (appId != null || group == null || group.isEmpty()) {
+      return null;
+    }
+    List<String> parts = new ArrayList<>();
+    for (Map.Entry<String, String> e : MetricQueries.ordered(group, groupBy).entrySet()) {
+      String v = e.getValue();
+      if ("env".equals(e.getKey()) || "db_entity".equals(e.getKey()) || v == null || v.isBlank()) {
+        continue;
+      }
+      parts.add(v.strip());
+    }
+    return parts.isEmpty() ? null : String.join(" / ", parts);
   }
 
   /**

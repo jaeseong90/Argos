@@ -135,7 +135,8 @@ class LicenseCatalogTest {
             java.util.List.of(
                 new AboutViews.AgentVersion("1.0.0", 3), new AboutViews.AgentVersion(null, 1)),
             42,
-            AboutController.SUPPORT_POLICY);
+            AboutController.SUPPORT_POLICY,
+            new AboutViews.AgentDownload("1.0.0", "a".repeat(64), "b".repeat(64)));
     JsonNode json = JSON.valueToTree(about);
     assertThat(json.path("version").asString()).isEqualTo("1.0.0");
     assertThat(json.path("commit").asString()).isEqualTo("abc1234");
@@ -145,5 +146,10 @@ class LicenseCatalogTest {
     assertThat(json.path("agent_versions").get(1).path("version").isNull()).isTrue();
     assertThat(json.path("uptime_s").asLong()).isEqualTo(42);
     assertThat(json.path("support_policy_url").asString()).doesNotContain("://");
+    // ADR-0011 C-339 (7): the checksums of the agent files this server serves
+    assertThat(json.path("agent_download").path("version").asString()).isEqualTo("1.0.0");
+    assertThat(json.path("agent_download").path("tarball_sha256").asString())
+        .isEqualTo("a".repeat(64));
+    assertThat(json.path("agent_download").path("jar_sha256").asString()).isEqualTo("b".repeat(64));
   }
 }

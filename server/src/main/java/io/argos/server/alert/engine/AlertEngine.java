@@ -1920,7 +1920,8 @@ public final class AlertEngine implements SmartLifecycle {
             labels,
             AlertNotification.Item.NOTICE_ESCALATION,
             0,
-            stepNo);
+            stepNo,
+            target(lr, s));
     AppInfo app = s.appId == null ? null : app(s.appId);
     Group group = new Group(s.appId, app == null ? null : app.name(), s.env, sev);
     submit(
@@ -2235,7 +2236,8 @@ public final class AlertEngine implements SmartLifecycle {
             labels,
             notice,
             repeat,
-            null);
+            null,
+            target(lr, s));
     AppInfo app = s.appId == null ? null : app(s.appId);
     Group group = new Group(s.appId, app == null ? null : app.name(), s.env, sev);
     if (selfChannel != null) {
@@ -2399,6 +2401,17 @@ public final class AlertEngine implements SmartLifecycle {
       v.put("ack_link", DeepLinks.ack(publicUrl, s.eventId));
     }
     return v;
+  }
+
+  /**
+   * What a notification of a unit of no application is about (ADR-0011 C-341 (3)): the group of a
+   * metric query unit ({@link Grouper#target}); null otherwise (a server self alert says "server").
+   */
+  private static String target(LoadedRule lr, UnitState s) {
+    if (lr.metric != AlertMetric.METRIC_QUERY || lr.spec.query() == null) {
+      return null;
+    }
+    return Grouper.target(s.appId, s.group, lr.spec.query().groupBy());
   }
 
   private String link(UnitState s, long firingMs) {

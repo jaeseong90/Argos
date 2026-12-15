@@ -36,8 +36,10 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   trace: ['trace', 'tx', 'logs'],
   // Transaction explorer (ADR-0010 C-265 (2)).
   explore: ['explore'],
-  // Collected application log lines (ADR-0010 C-280).
+  // Collected application log lines (ADR-0010 C-280), and the lines of every application and host
+  // (ADR-0011 C-340).
   logs: ['logs'],
+  'global-logs': ['logs'],
   // Statistics screens (WO-36).
   services: ['stats'],
   service: ['stats'],
@@ -90,7 +92,7 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   'admin-tokens': ['admin'],
   'admin-users': ['admin'],
   // The team databases tab (ADR-0011 C-295 (1)) uses the entity texts.
-  'admin-teams': ['admin', 'alerts', 'entities'],
+  'admin-teams': ['admin', 'alerts', 'entities', 'infra'],
   licenses: ['admin'],
   about: ['admin'],
   'admin-config': ['admin'],

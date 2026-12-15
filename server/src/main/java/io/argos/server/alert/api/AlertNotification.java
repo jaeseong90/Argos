@@ -197,6 +197,9 @@ public record AlertNotification(
    * @param repeat the renotification number of a RENOTIFY item ("repeat #n", C-285 (3)), 0 for
    *     every other item
    * @param escalationStep the escalation step (1 to 3) of an escalation notice, or null
+   * @param target what an alert of no application is about, for the title (ADR-0011 C-341 (3)): the
+   *     group values of a metric query unit such as a host or a Kafka cluster, at most {@value
+   *     #MAX_TARGET_CHARS} characters; null for an application's alert and a server self alert
    */
   public record Item(
       UUID eventId,
@@ -209,7 +212,14 @@ public record AlertNotification(
       Map<String, String> labels,
       String notice,
       int repeat,
-      Integer escalationStep) {
+      Integer escalationStep,
+      String target) {
+
+    /** The longest {@link #target}. */
+    public static final int MAX_TARGET_CHARS = 120;
+
+    private static final java.util.regex.Pattern CONTROL =
+        java.util.regex.Pattern.compile("[\\p{Cntrl}\\u2028\\u2029]+");
 
     /** A still firing alert after its maintenance window ended (C-285 (2)). */
     public static final String NOTICE_AFTER_MAINTENANCE = "after_maintenance";
@@ -270,6 +280,43 @@ public record AlertNotification(
       if (repeat < 0) {
         throw new IllegalArgumentException("repeat < 0");
       }
+      if (target != null) {
+        // Collected values (host, topic names): one line, no control characters (mail subjects).
+        target = CONTROL.matcher(target).replaceAll(" ").strip();
+        if (target.isEmpty()) {
+          target = null;
+        } else if (target.length() > MAX_TARGET_CHARS) {
+          target = target.substring(0, MAX_TARGET_CHARS - 3) + "...";
+        }
+      }
+    }
+
+    /** An item without a target (an application's alert or a server self alert). */
+    public Item(
+        UUID eventId,
+        UUID ruleId,
+        Kind kind,
+        Severity severity,
+        Instant at,
+        Map<String, String> variables,
+        String message,
+        Map<String, String> labels,
+        String notice,
+        int repeat,
+        Integer escalationStep) {
+      this(
+          eventId,
+          ruleId,
+          kind,
+          severity,
+          at,
+          variables,
+          message,
+          labels,
+          notice,
+          repeat,
+          escalationStep,
+          null);
     }
 
     /** An item without labels. */

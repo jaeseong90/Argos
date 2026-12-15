@@ -7,18 +7,26 @@ import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * {@code host_tokens} (PostgreSQL V049, docs/27 section 3.3, SEC-142): the host agent tokens. Holds
  * the SHA-256 hex and the display prefix only; the token never reaches this class. A lookup by hash
- * compares the stored hash once more in constant time ({@link TokenHash#matches}).
+ * compares the stored hash once more in constant time ({@link TokenHash#matches}). The teams a
+ * token gives its hosts are in {@code host_token_teams} (V050, ADR-0011 C-341 (1)).
  */
 @Repository
 public class HostTokenRepository {
@@ -37,11 +45,15 @@ public class HostTokenRepository {
       " FROM argos.host_tokens t LEFT JOIN argos.users u ON u.id = t.created_by";
 
   private final JdbcTemplate jdbc;
+  private final TransactionTemplate transactions;
 
   public HostTokenRepository(DataSource dataSource) {
     JdbcTemplate t = new JdbcTemplate(dataSource);
     t.setQueryTimeout(QUERY_TIMEOUT_SECONDS);
     this.jdbc = t;
+    TransactionTemplate tx = new TransactionTemplate(new DataSourceTransactionManager(dataSource));
+    tx.setTimeout(QUERY_TIMEOUT_SECONDS * 2);
+    this.transactions = tx;
   }
 
   /**
@@ -83,7 +95,7 @@ public class HostTokenRepository {
     }
   }
 
-  /** Stores a new token row. */
+  /** Stores a new token row without teams. */
   public void insert(
       UUID id,
       String name,
@@ -92,16 +104,108 @@ public class HostTokenRepository {
       @Nullable UUID createdBy,
       Instant createdAt,
       @Nullable Instant expiresAt) {
-    jdbc.update(
-        "INSERT INTO argos.host_tokens (id, name, token_hash, token_prefix, created_by, created_at,"
-            + " expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        id,
-        name,
-        hash.hex(),
-        prefix,
-        createdBy,
-        Timestamp.from(createdAt),
-        expiresAt == null ? null : Timestamp.from(expiresAt));
+    insert(id, name, hash, prefix, createdBy, createdAt, expiresAt, Set.of());
+  }
+
+  /**
+   * Stores a new token row and its teams in one transaction.
+   *
+   * @return the teams that do not exist (nothing is stored then), empty when stored
+   */
+  public Set<UUID> insert(
+      UUID id,
+      String name,
+      TokenHash hash,
+      String prefix,
+      @Nullable UUID createdBy,
+      Instant createdAt,
+      @Nullable Instant expiresAt,
+      Set<UUID> teams) {
+    Set<UUID> missing =
+        transactions.execute(
+            status -> {
+              Set<UUID> found = new LinkedHashSet<>();
+              if (!teams.isEmpty()) {
+                // FOR SHARE: a team deleted meanwhile waits for this transaction.
+                jdbc.query(
+                    "SELECT id FROM argos.teams WHERE id = ANY(?) FOR SHARE",
+                    ps -> ps.setArray(1, ps.getConnection().createArrayOf("uuid", teams.toArray())),
+                    rs -> {
+                      found.add(rs.getObject(1, UUID.class));
+                    });
+              }
+              Set<UUID> absent = new LinkedHashSet<>(teams);
+              absent.removeAll(found);
+              if (!absent.isEmpty()) {
+                status.setRollbackOnly();
+                return absent;
+              }
+              jdbc.update(
+                  "INSERT INTO argos.host_tokens (id, name, token_hash, token_prefix, created_by,"
+                      + " created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                  id,
+                  name,
+                  hash.hex(),
+                  prefix,
+                  createdBy,
+                  Timestamp.from(createdAt),
+                  expiresAt == null ? null : Timestamp.from(expiresAt));
+              for (UUID team : teams) {
+                jdbc.update(
+                    "INSERT INTO argos.host_token_teams (token_id, team_id) VALUES (?, ?)",
+                    id,
+                    team);
+              }
+              return Set.<UUID>of();
+            });
+    return missing == null ? Set.of() : missing;
+  }
+
+  /** The teams a token gives its hosts (V050), empty for none. */
+  public Set<UUID> teams(UUID tokenId) {
+    return new LinkedHashSet<>(
+        jdbc.query(
+            "SELECT team_id FROM argos.host_token_teams WHERE token_id = ? ORDER BY team_id",
+            (rs, row) -> rs.getObject(1, UUID.class),
+            tokenId));
+  }
+
+  /**
+   * One team of a token, with its name.
+   *
+   * @param id the team
+   * @param name its name
+   */
+  public record TokenTeam(UUID id, String name) {}
+
+  /** The teams of every token (the token list), by token. */
+  public Map<UUID, List<TokenTeam>> allTeams() {
+    Map<UUID, List<TokenTeam>> out = new LinkedHashMap<>();
+    jdbc.query(
+        "SELECT h.token_id, t.id, t.name FROM argos.host_token_teams h JOIN argos.teams t ON t.id"
+            + " = h.team_id ORDER BY h.token_id, t.name, t.id",
+        rs -> {
+          out.computeIfAbsent(rs.getObject(1, UUID.class), k -> new ArrayList<>())
+              .add(new TokenTeam(rs.getObject(2, UUID.class), rs.getString(3)));
+        });
+    return out;
+  }
+
+  /**
+   * The tokens that authenticate now and expire (the token expiry gauges, ADR-0011 C-339 (5)).
+   *
+   * @return prefix and expiry of each, at most {@value #MAX_LISTED}
+   */
+  public List<StoredHostToken> expiring(Instant now) {
+    return jdbc.query(
+        "SELECT "
+            + COLUMNS
+            + FROM
+            + " WHERE t.revoked_at IS NULL AND t.expires_at IS NOT NULL AND t.expires_at > ?"
+            + " ORDER BY t.expires_at LIMIT "
+            + MAX_LISTED,
+        (rs, row) -> map(rs),
+        Timestamp.from(now));
   }
 
   /** Tokens, newest first, at most {@value #MAX_LISTED}. */

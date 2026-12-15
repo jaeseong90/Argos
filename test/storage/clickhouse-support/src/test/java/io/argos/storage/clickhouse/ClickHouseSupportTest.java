@@ -78,7 +78,7 @@ class ClickHouseSupportTest {
     List<String> grants = xml.lines().filter(l -> l.contains("GRANT")).map(String::strip).toList();
     // The raw tables: V001's five, V004 logs (C-280), V005 gc_events (C-282 (1)), V006
     // metric_point (ADR-0011 C-290), V007's six dbm_* tables (C-306), V009 ndm_trap and V010
-    // ndm_event (C-307). No rollup table.
+    // ndm_event (C-307), V012 host_processes (C-343 (1)). No rollup table.
     List<String> rawTables =
         List.of(
             "xlog",
@@ -96,7 +96,8 @@ class ClickHouseSupportTest {
             "dbm_plan_sample",
             "dbm_deadlock",
             "ndm_trap",
-            "ndm_event");
+            "ndm_event",
+            "host_processes");
     List<String> expected =
         List.of("ci_", "mv_").stream()
             .flatMap(
@@ -111,7 +112,7 @@ class ClickHouseSupportTest {
                                     + t
                                     + "</query>"))
             .toList();
-    assertThat(grants).containsExactlyElementsOf(expected).hasSize(2 * 16);
+    assertThat(grants).containsExactlyElementsOf(expected).hasSize(2 * 17);
     assertThat(xml).startsWith("<!-- SPDX-License-Identifier: Apache-2.0 -->\n");
     assertThatThrownBy(() -> ArgosClickHouse.builder().writerTablePrefixes("x.y_"))
         .isInstanceOf(IllegalArgumentException.class);

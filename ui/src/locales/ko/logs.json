@@ -1,7 +1,10 @@
 {
   "page": {
     "title": "로그",
-    "description": "에이전트가 수집한 애플리케이션 로그입니다. 전송 전에 마스킹됩니다. 앱에 logs.enabled를 켜야 수집됩니다."
+    "description": "에이전트가 수집한 애플리케이션 로그입니다. 전송 전에 마스킹됩니다. 앱에 logs.enabled를 켜야 수집됩니다.",
+    "globalTitle": "전체 애플리케이션·호스트 로그",
+    "globalDescription": "볼 수 있는 모든 애플리케이션과 호스트의 로그입니다. 자바 에이전트 로그와 호스트 에이전트가 읽는 파일·nginx 로그·시스템 저널이 함께 나옵니다. 원천·호스트·파일로 거를 수 있습니다.",
+    "openGlobal": "전체 애플리케이션·호스트"
   },
   "filters": {
     "label": "로그 필터",
@@ -13,6 +16,14 @@
     },
     "instance": "인스턴스",
     "allInstances": "모든 인스턴스",
+    "source": "원천",
+    "allSources": "모든 원천",
+    "host": "호스트",
+    "allHosts": "모든 호스트",
+    "hostById": "호스트 {{id}}",
+    "file": "파일",
+    "filePlaceholder": "파일 경로 접두사(예: /var/log/app/)",
+    "facetsTruncated": "원천·호스트·파일 선택지는 이 범위에서 줄이 많은 부분에서 뽑았습니다. 범위를 좁히면 전부 보입니다.",
     "logger": "로거",
     "loggerPlaceholder": "로거 이름 접두사",
     "search": "검색",
@@ -49,6 +60,12 @@
   },
   "detail": {
     "label": "로그 상세",
+    "source": "원천",
+    "host": "호스트",
+    "file": "파일",
+    "application": "애플리케이션",
+    "openApplicationLogs": "애플리케이션 로그 열기",
+    "attributes": "파싱한 필드",
     "message": "메시지",
     "stack": "예외",
     "mdc": "MDC 값",
@@ -71,7 +88,8 @@
   },
   "empty": {
     "title": "이 범위에 로그가 없습니다",
-    "description": "범위를 넓히거나 필터를 지우세요. 에이전트에 logs.enabled가 켜진 앱만 로그가 보입니다."
+    "description": "범위를 넓히거나 필터를 지우세요. 에이전트에 logs.enabled가 켜진 앱만 로그가 보입니다.",
+    "globalDescription": "범위를 넓히거나 필터를 지우세요. 에이전트에 logs.enabled가 켜진 앱과 호스트 에이전트가 로그를 읽는 호스트(--log, --nginx-access-log, --nginx-error-log, --journald)만 로그가 보입니다."
   },
   "tab": {
     "label": "로그",
@@ -80,5 +98,12 @@
     "empty": "이 트랜잭션에서 수집된 로그가 없습니다.",
     "traceEmpty": "이 트레이스에서 수집된 로그가 없습니다.",
     "openAll": "로그 화면에서 열기"
+  },
+  "source": {
+    "java": "자바",
+    "file": "파일",
+    "nginx": "nginx 접근",
+    "nginx_error": "nginx 에러",
+    "journald": "저널"
   }
 }

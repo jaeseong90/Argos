@@ -3,6 +3,7 @@ package io.argos.server.metricstore;
 
 import com.google.protobuf.ByteString;
 import io.argos.server.config.ArgosProperties;
+import io.argos.server.config.TestingHooks;
 import io.argos.server.entity.api.EntityKind;
 import io.argos.server.entity.api.EntityRegistry;
 import io.argos.server.entity.api.EntityView;
@@ -59,9 +60,10 @@ import org.springframework.stereotype.Component;
  *       {@code argos_writer} with an {@code insert_deduplication_token} of this process, so a retry
  *       of the same block never duplicates points (1 s doubling to 30 s, at most {@value
  *       #MAX_ATTEMPTS} attempts, then the block is dropped and counted {@code write_failed}). Every
- *       hour it persists {@code last_seen} of the active series, every 10 minutes it expires the
- *       series not seen for 24 hours from the caps, and once a day it deletes dictionary rows older
- *       than the hour rollup retention.
+ *       minute it persists {@code last_seen} of the active series that moved an hour or more since
+ *       it was last written (a failed write is retried next minute), every 10 minutes it expires
+ *       the series not seen for 24 hours from the caps, and once a day it deletes dictionary rows
+ *       older than the hour rollup retention.
  * </ul>
  *
  * <p>No WAL (C-295 (2)): the buffer is memory, so the points not yet inserted when the server dies
@@ -106,7 +108,7 @@ public class MetricStore implements MetricSink, SmartLifecycle {
   private final ArgosProperties.ClickHouse clickhouse;
   private final ArgosProperties.Retention retention;
   private final Clock clock;
-  private final SeriesRegistry registry = SeriesRegistry.withDefaultLimits();
+  private final SeriesRegistry registry;
   private final DropLog drops = new DropLog();
   private final ArrayBlockingQueue<Row> queue =
       new ArrayBlockingQueue<>(MetricStoreLimits.QUEUE_POINTS);
@@ -129,8 +131,7 @@ public class MetricStore implements MetricSink, SmartLifecycle {
   private Thread writer; // guarded by lifecycle
   private AutoCloseable ownedInserter; // guarded by lifecycle
 
-  /** The bean of the server. */
-  @Autowired
+  /** A store with the default total cap (tests). */
   public MetricStore(
       ObjectProvider<EntityRegistry> entities,
       MetricSeriesRepository repository,
@@ -138,6 +139,33 @@ public class MetricStore implements MetricSink, SmartLifecycle {
       ArgosProperties properties,
       MeterRegistry meters,
       Clock clock) {
+    this(entities, repository, apm, properties, meters, clock, null);
+  }
+
+  /**
+   * The bean of the server.
+   *
+   * @param hooks the test hooks: {@code argos.testing.metric-series-total} replaces the total cap
+   *     in development builds (ADR-0011 C-339 (3) tests), or null
+   */
+  @Autowired
+  public MetricStore(
+      ObjectProvider<EntityRegistry> entities,
+      MetricSeriesRepository repository,
+      ApmMetricCatalog apm,
+      ArgosProperties properties,
+      MeterRegistry meters,
+      Clock clock,
+      @Nullable TestingHooks hooks) {
+    int total =
+        hooks == null
+            ? 0
+            : hooks.active().map(ArgosProperties.Testing::metricSeriesTotal).orElse(0);
+    this.registry =
+        SeriesRegistry.withLimits(
+            total > 0 ? total : MetricStoreLimits.MAX_SERIES_TOTAL,
+            properties.hostAgent().maxSeriesPerHost(),
+            properties.hostAgent().maxCustomSeriesPerHost());
     this.entities = entities;
     this.repository = repository;
     this.apm = apm;
@@ -174,6 +202,14 @@ public class MetricStore implements MetricSink, SmartLifecycle {
         .register(meters);
     Gauge.builder("argos.metricstore.series.active", registry, SeriesRegistry::activeCount)
         .description("Active series of the generic metric store (seen in the last 24 hours)")
+        .register(meters);
+    Gauge.builder(
+            "argos.metricstore.series.host.agent",
+            registry,
+            r -> r.activeOfOrigin(MetricOrigins.HOST_AGENT))
+        .description(
+            "Active host_, nginx_ and custom_ series of the host agent (at most half of the"
+                + " total cap, ADR-0011 C-339 (3), C-343 (3))")
         .register(meters);
   }
 
@@ -371,7 +407,7 @@ public class MetricStore implements MetricSink, SmartLifecycle {
 
   private void loop() {
     long flushNanos = MetricStoreLimits.FLUSH_INTERVAL.toNanos();
-    long nextPersist = System.nanoTime() + MetricStoreLimits.LAST_SEEN_PERSIST.toNanos();
+    long nextPersist = System.nanoTime() + MetricStoreLimits.LAST_SEEN_PERSIST_CHECK.toNanos();
     long nextExpire = System.nanoTime() + EXPIRE_INTERVAL.toNanos();
     long nextCleanup = System.nanoTime() + Duration.ofMinutes(10).toNanos();
     long nextCatalog = System.nanoTime() + Duration.ofSeconds(30).toNanos();
@@ -401,7 +437,7 @@ public class MetricStore implements MetricSink, SmartLifecycle {
         }
         long now = System.nanoTime();
         if (now >= nextPersist) {
-          nextPersist = now + MetricStoreLimits.LAST_SEEN_PERSIST.toNanos();
+          nextPersist = now + MetricStoreLimits.LAST_SEEN_PERSIST_CHECK.toNanos();
           persistLastSeen();
         }
         if (now >= nextExpire) {
@@ -516,6 +552,7 @@ public class MetricStore implements MetricSink, SmartLifecycle {
     try {
       repository.touch(ids, clock.instant());
     } catch (RuntimeException e) {
+      registry.persistFailed(ids);
       LOG.warn(
           "Persisting last_seen of {} metric series failed: {}",
           ids.size(),

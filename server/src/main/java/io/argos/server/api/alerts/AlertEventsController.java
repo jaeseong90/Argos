@@ -117,12 +117,15 @@ public class AlertEventsController {
               + " error code, never a response body). delivery=failed keeps the events with a"
               + " failed delivery. Pages of limit (default 100, at most 500) continue with"
               + " cursor = meta.next_cursor. Every application's active alerts are GET"
-              + " /overview/alerts.")
+              + " /overview/alerts. A user who does not see every application also gets the"
+              + " events of no application that are linked to an incident of no application of"
+              + " one of their teams (ADR-0011 C-339 (8)).")
   @ArgosLimits(rangeMax = "366d", rowsMax = AlertStatusService.MAX_EVENTS_PAGE, timeoutS = 10)
   @ArgosSource({
     "postgres:alert_events",
     "postgres:alert_rules",
-    "postgres:notification_deliveries"
+    "postgres:notification_deliveries",
+    "postgres:incident_alerts"
   })
   public ResponseEnvelope<List<AlertEventDtos.Event>> events(
       @RequestParam("from") String from,
@@ -147,7 +150,8 @@ public class AlertEventsController {
           Integer limit,
       @Parameter(
               description =
-                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's"
+                      + " teams); keeps the team's applications that the caller may see")
           @RequestParam(value = "team", required = false)
           String team) {
     Instant f = QueryLimits.time("from", from);
@@ -182,7 +186,8 @@ public class AlertEventsController {
             state(state, STATES),
             ruleId,
             failed,
-            listed.all() ? null : listed.ids());
+            listed.all() ? null : listed.ids(),
+            listed.all() ? null : alertAccess.incidentTeams(team));
     AlertStatusService.EventPage page =
         status.events(filter, QueryLimits.text("cursor", cursor), n);
     List<AlertEventDtos.Event> out = new ArrayList<>(page.events().size());
@@ -220,7 +225,9 @@ public class AlertEventsController {
               + " never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert"
               + " still fires it becomes FIRING again with an ACK expired notice. 409"
               + " invalid_state when the alert is not FIRING (already acknowledged or resolved),"
-              + " 404 for an unknown event. note at most 1 KB.")
+              + " 404 for an unknown event or one the user may not see; an alert of no"
+              + " application linked to an incident of no application of one of the user's teams"
+              + " counts as seen (ADR-0011 C-339 (8)). note at most 1 KB.")
   public Envelope<AlertEventDtos.Acked> ack(
       @PathVariable("eventId") String eventId,
       @RequestBody(required = false) AlertEventDtos.AckRequest body,
@@ -455,7 +462,9 @@ public class AlertEventsController {
       }
       return Envelope.of(List.of());
     }
-    alertAccess.checkExisting(rows.get(0).appId());
+    if (!alertAccess.visible(rows.get(0).appId()) && !alertAccess.visibleEvent(id)) {
+      throw new ApiException(ErrorCode.NOT_FOUND);
+    }
     return Envelope.of(
         rows.stream()
             .map(

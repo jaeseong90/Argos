@@ -40,7 +40,8 @@ class SchemaRendererTest {
           "dbm_plan_sample",
           "dbm_deadlock",
           "ndm_trap",
-          "ndm_event");
+          "ndm_event",
+          "host_processes");
   private static final List<String> ROLLUP_TABLES =
       List.of(
           "app_stat_1m",
@@ -77,14 +78,15 @@ class SchemaRendererTest {
           + " V003 to instance_stat_1h and its view (C-212), V004 to logs (C-280), V005 to"
           + " gc_events (C-282 (1)), V006 to metric_point and its two rollups (ADR-0011 C-290),"
           + " V007 to the DBM tables and the two dbm_query_stat rollups (C-306), V008 to two ALTERs"
-          + " (C-310), V009 to ndm_trap and V010 to ndm_event (C-307), every placeholder resolved")
+          + " (C-310), V009 to ndm_trap and V010 to ndm_event (C-307), V011 to one ALTER of logs"
+          + " (C-340), V012 to host_processes (C-343 (1)), every placeholder resolved")
   void rendersEveryObject() {
     List<String> statements = renderer.renderAll(SchemaParameters.defaults());
 
     assertThat(renderer.render(renderer.migrations().get(0), SchemaParameters.defaults()))
         .hasSize(30);
     // V002 (ADR-0010 C-144, WO-21) only appends columns: one ALTER TABLE per table it changes.
-    assertThat(statements).hasSize(55);
+    assertThat(statements).hasSize(57);
     assertThat(statements.subList(30, 32))
         .allMatch(s -> s.contains("ADD COLUMN IF NOT EXISTS"))
         .anyMatch(s -> s.startsWith("ALTER TABLE argos.xlog ADD COLUMN IF NOT EXISTS url_path "))
@@ -152,6 +154,17 @@ class SchemaRendererTest {
         .startsWith("CREATE TABLE IF NOT EXISTS argos.ndm_event\n")
         .contains("ORDER BY (device_entity_id, ts)")
         .contains("TTL toDateTime(ts) + INTERVAL 90 DAY");
+    // V011 (ADR-0011 C-340): the host agent's entity, source, file and attributes of logs.
+    assertThat(statements.get(55))
+        .startsWith("ALTER TABLE argos.logs\n")
+        .contains("ADD COLUMN IF NOT EXISTS entity_id UInt64 DEFAULT 0")
+        .contains("ADD COLUMN IF NOT EXISTS source LowCardinality(String) DEFAULT 'java'")
+        .contains("ADD INDEX IF NOT EXISTS idx_entity entity_id");
+    // V012 (ADR-0011 C-343 (1)): the host agent's top processes, 8 days fixed.
+    assertThat(statements.get(56))
+        .startsWith("CREATE TABLE IF NOT EXISTS argos.host_processes\n")
+        .contains("ORDER BY (entity_id, ts, name)")
+        .contains("TTL ts + INTERVAL 8 DAY");
     assertThat(statements.get(0)).isEqualTo("CREATE DATABASE IF NOT EXISTS argos ENGINE = Atomic");
     for (String table : RAW_TABLES) {
       assertThat(statements)

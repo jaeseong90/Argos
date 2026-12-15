@@ -53,6 +53,11 @@ need a copy of `tls/server.crt`). `sudo ./argos-install.sh --help` lists every o
 `0` installed, `1` a step failed (fix it and run the same command again), `2` usage error or missing
 prerequisite (nothing changed).
 
+A file of the bundle that no longer matches `SHA256SUMS` stops the run with exit code `1` before
+anything changes, on a new host and on an installed one alike: the files are not the ones the bundle
+was made with. Restore them from a fresh copy of the bundle. Keep local settings in `.env` and
+`compose.override.yaml`: `SHA256SUMS` does not cover them.
+
 The ClickHouse, PostgreSQL and nginx images are downloaded from Docker Hub at the first start; for a
 host without Internet access see [section 3](#a-host-without-internet-access). Then connect the
 applications: [Install the agent](agent.md) (download from the Argos server, `install.sh`, upgrades).
@@ -231,7 +236,9 @@ It writes `build/bundle/argos-<version>.tar.gz` (about 250 MB) and prints its SH
 unpacks to `argos-<version>/` with `argos-install.sh`, `argos-server-image.tar.gz` (`docker save`,
 gzip), `argos-agent-<version>.tar.gz`, the committed `deploy/` tree (a warning lists local changes
 under `deploy/` that it leaves out), a `README` and `SHA256SUMS`, which `argos-install.sh` checks
-before it changes anything. Copy it to the Argos host (for example with `scp`). The ClickHouse,
+before it changes anything. Copy it to the Argos host (for example with `scp`) and compare the
+archive's SHA-256 with the value the build printed (`sha256sum argos-<version>.tar.gz`) before you
+unpack it: `SHA256SUMS` inside the archive only proves that the files match each other. The ClickHouse,
 PostgreSQL and nginx images are not in it: the host downloads them from Docker Hub.
 
 ### A host without Internet access
@@ -909,12 +916,16 @@ this section (directories, modes, configuration, token file, pre-flight check, u
 [Install the agent](agent.md).
 
 ```sh
-wget https://argos.example.com/downloads/argos-agent.tar.gz && tar xzf argos-agent.tar.gz
-sudo ./argos-agent/install.sh --app order-api --env prod --user app --server argos.example.com:9100
+wget https://argos.example.com/downloads/argos-agent.tar.gz
+echo '<tarball SHA-256>  argos-agent.tar.gz' | sha256sum -c -
+tar xzf argos-agent.tar.gz
+sudo ./argos-agent/install.sh --app order-api --env prod --user app --server argos.example.com:9100 --jar-sha256 <jar SHA-256>
 ```
 
 The server serves `/downloads/argos-agent.tar.gz` and `/downloads/argos-agent.jar` without sign-in,
-always the agent of its own version. The manual steps follow.
+always the agent of its own version, over HTTPS; the install guide of the UI fills in the SHA-256
+values the server states (`GET /api/v1/about`, `agent_download`), so a file changed on the way is
+refused before it is installed. The manual steps follow.
 
 Build the agent jar on the build machine of [section 3](#3-get-the-files-and-the-server-image), from
 the repository root. Like the server image, this build is recorded separately in the

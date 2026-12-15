@@ -14,9 +14,12 @@ import io.argos.server.entity.api.EntityKind;
 import io.argos.server.entity.api.EntityRegistry.Relation;
 import io.argos.server.entity.api.EntityView;
 import io.argos.server.entity.api.RelationKind;
+import io.argos.server.hostagent.HostAgentConfigRenderer;
 import io.argos.server.hostagent.HostAgentTracker;
 import io.argos.server.hostagent.HostAgentTracker.HostAgentView;
 import io.argos.server.hostagent.HostEntityResolver;
+import io.argos.server.hostagent.settings.HostSettingsService;
+import io.argos.server.hostagent.settings.HostSettingsService.HostSettingsView;
 import io.argos.server.metricstore.api.Aggregation;
 import io.argos.server.metricstore.api.MetricQuery;
 import io.argos.server.metricstore.api.MetricQueryResult;
@@ -26,6 +29,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -35,6 +39,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
@@ -42,6 +47,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -72,16 +78,19 @@ public class HostsController {
   private final EntityCatalog catalog;
   private final HostAgentTracker agents;
   private final ObjectProvider<MetricQueryService> metrics;
+  private final ObjectProvider<HostSettingsService> settings;
   private final Clock clock;
 
   public HostsController(
       EntityCatalog catalog,
       HostAgentTracker agents,
       ObjectProvider<MetricQueryService> metrics,
+      ObjectProvider<HostSettingsService> settings,
       Clock clock) {
     this.catalog = catalog;
     this.agents = agents;
     this.metrics = metrics;
+    this.settings = settings;
     this.clock = clock;
   }
 
@@ -124,13 +133,14 @@ public class HostsController {
     Map<Long, HostAgentView> agentViews =
         agents.findAll(hosts.stream().map(EntityView::id).toList());
     Figures f = figures(principal, null);
+    Map<Long, HostSettingsView> settingsViews = settingsOf(agentViews.values());
     List<HostDtos.HostRow> rows = new ArrayList<>();
     for (EntityView v : hosts) {
       List<String> sources = sources(v, agentViews.get(v.id()));
       if (source != null && !source.isBlank() && !sources.contains(source.strip())) {
         continue;
       }
-      rows.add(row(v, agentViews.get(v.id()), sources, f));
+      rows.add(row(v, agentViews.get(v.id()), sources, f, settingsViews.get(v.id())));
     }
     rows.sort(comparator(order));
     boolean truncated = rows.size() > max;
@@ -155,7 +165,9 @@ public class HostsController {
             .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND));
     HostAgentView agent = agents.find(id).orElse(null);
     Figures f = figures(principal, hostTag(v));
-    HostDtos.HostRow row = row(v, agent, sources(v, agent), f);
+    HostSettingsView settingsView =
+        agent == null ? null : settingsOf(List.of(agent)).get(agent.entityId());
+    HostDtos.HostRow row = row(v, agent, sources(v, agent), f, settingsView);
     List<String> aliases =
         catalog
             .details(id)
@@ -217,7 +229,10 @@ public class HostsController {
                 millis(agent.firstReport()),
                 millis(agent.lastReport()),
                 agent.agentVersion(),
-                agent.os());
+                agent.os(),
+                HostSettingsService.outdated(agent.agentVersion()),
+                HostAgentConfigRenderer.COLLECTOR_VERSION,
+                settingsView == null ? null : HostSettingsFacts.of(settingsView));
     return Envelope.of(
         new HostDtos.HostDetail(
             row,
@@ -311,8 +326,39 @@ public class HostsController {
     return new Figures(principal, host);
   }
 
+  /**
+   * The remote collection settings of host agent hosts; empty when PostgreSQL cannot be read (the
+   * host list stays usable).
+   */
+  private Map<Long, HostSettingsView> settingsOf(Collection<HostAgentView> views) {
+    HostSettingsService s = settings.getIfAvailable();
+    if (s == null || views.isEmpty()) {
+      return Map.of();
+    }
+    Map<Long, @Nullable UUID> hosts = new LinkedHashMap<>();
+    for (HostAgentView a : views) {
+      hosts.put(a.entityId(), a.tokenId());
+    }
+    try {
+      return s.views(hosts);
+    } catch (DataAccessException | ApiException e) {
+      long now = System.nanoTime();
+      long last = LAST_WARN.get();
+      if ((last == 0 || now - last >= WARN_INTERVAL_NANOS) && LAST_WARN.compareAndSet(last, now)) {
+        LOG.warn(
+            "The remote settings of host agents could not be read; they are shown empty: {}",
+            e.getClass().getSimpleName());
+      }
+      return Map.of();
+    }
+  }
+
   private HostDtos.HostRow row(
-      EntityView v, @Nullable HostAgentView agent, List<String> sources, Figures f) {
+      EntityView v,
+      @Nullable HostAgentView agent,
+      List<String> sources,
+      Figures f,
+      @Nullable HostSettingsView settingsView) {
     String status =
         agent == null
             ? "unknown"
@@ -330,7 +376,10 @@ public class HostsController {
         f.perHost("host_load_5m_per_cpu", Aggregation.MAX).get(name),
         new TreeMap<>(v.tags()),
         agent == null ? null : millis(agent.lastReport()),
-        millis(v.lastSeen()));
+        millis(v.lastSeen()),
+        agent == null ? null : agent.agentVersion(),
+        agent == null ? null : HostSettingsService.outdated(agent.agentVersion()),
+        settingsView == null ? null : HostSettingsFacts.of(settingsView));
   }
 
   /** The {@code host} tag of a host entity: the key of its series in metric queries. */

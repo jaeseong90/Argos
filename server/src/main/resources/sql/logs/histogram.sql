@@ -2,10 +2,11 @@
 --
 -- Log lines per level over time (POST /apps/{appId}/logs/histogram): the filters of count.sql,
 -- counted per bucket of step_seconds (the screen's level bars).
--- Filters (14 §4.20, ADR-0010 C-280 (7)): empty arrays, 0 and '' mean "no filter"; levels always
--- holds the selected levels. Text: in token mode every word t0..t7 of the search text must be a
--- token of the message or the stack (hasToken: the tokenbf_v1 index idx_message prunes granules);
--- in substring mode sub is matched case-insensitively, bounded by the query limits (14 §3).
+-- Filters (14 §4.20, ADR-0010 C-280 (7), ADR-0011 C-340 source and file): empty arrays, 0 and ''
+-- mean "no filter"; levels always holds the selected levels. Text: in token mode every word
+-- t0..t7 of the search text must be a token of the message or the stack (hasToken: the tokenbf_v1
+-- index idx_message prunes granules); in substring mode sub is matched case-insensitively, bounded
+-- by the query limits (14 §3).
 -- @tables logs
 SELECT toStartOfInterval(ts, toIntervalSecond({step_seconds:UInt32})) AS b,
        countIf(level = 'ERROR') AS error,
@@ -20,6 +21,8 @@ WHERE ({env:String} = '' OR env = {env:String})
   AND ({logger:String} = '' OR startsWith(logger, {logger:String}))
   AND ({tx:UInt64} = 0 OR tx_id = {tx:UInt64})
   AND ({trace:String} = '' OR trace_id = toFixedString(unhex({trace:String}), 16))
+  AND (length({sources:Array(String)}) = 0 OR source IN {sources:Array(String)})
+  AND ({file:String} = '' OR startsWith(file, {file:String}))
   AND ({t0:String} = '' OR ifNull(hasTokenOrNull(message, {t0:String}), 0) = 1
        OR ifNull(hasTokenOrNull(stack, {t0:String}), 0) = 1)
   AND ({t1:String} = '' OR ifNull(hasTokenOrNull(message, {t1:String}), 0) = 1

@@ -13,13 +13,14 @@ import java.util.regex.Pattern;
  * Which partition the emergency retention drops next (13 §8; PM question 1 assumption): the raw
  * tables in three groups, {@code logs} (ADR-0010 C-280), {@code profile_step} and the DBM session
  * samples, plan observations and deadlocks ({@code dbm_activity}, {@code dbm_plan_sample}, {@code
- * dbm_deadlock}, ADR-0011 C-306) first, then {@code metric}, {@code gc_events} (ADR-0010 C-282
- * (1)), {@code metric_point} (ADR-0011 C-290), {@code dbm_query_stat}, {@code dbm_procedure_stat},
- * {@code sql_stat_raw}, {@code ext_stat_raw} and the network state events ({@code ndm_event},
- * C-307), then {@code xlog}. The first group that still has a droppable partition gives its oldest
- * day partition (within a group the oldest day wins, ties in the order above). Droppable means a
- * day partition ({@code yyyyMMdd}) strictly before today (UTC): today's partition, future days and
- * every other table (rollups) are never chosen.
+ * dbm_deadlock}, ADR-0011 C-306), the SNMP traps ({@code ndm_trap}, C-307) and the host agent's top
+ * processes ({@code host_processes}, C-343 (1)) first, then {@code metric}, {@code gc_events}
+ * (ADR-0010 C-282 (1)), {@code metric_point} (ADR-0011 C-290), {@code dbm_query_stat}, {@code
+ * dbm_procedure_stat}, {@code sql_stat_raw}, {@code ext_stat_raw} and the network state events
+ * ({@code ndm_event}, C-307), then {@code xlog}. The first group that still has a droppable
+ * partition gives its oldest day partition (within a group the oldest day wins, ties in the order
+ * above). Droppable means a day partition ({@code yyyyMMdd}) strictly before today (UTC): today's
+ * partition, future days and every other table (rollups) are never chosen.
  */
 public final class EmergencyOrder {
 
@@ -32,7 +33,8 @@ public final class EmergencyOrder {
               "dbm_activity",
               "dbm_plan_sample",
               "dbm_deadlock",
-              "ndm_trap"),
+              "ndm_trap",
+              "host_processes"),
           List.of(
               "metric",
               "gc_events",

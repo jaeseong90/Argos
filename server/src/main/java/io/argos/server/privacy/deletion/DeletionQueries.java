@@ -203,7 +203,10 @@ public final class DeletionQueries {
    * with {@code AND}, or empty). A user id that is one token ({@code [A-Za-z0-9_]}) is matched with
    * {@code hasToken} (the message's token bloom filter index), any other text, and an address as
    * written in a line (full and masked form), by substring. The value never appears as readable
-   * text except as such a token.
+   * text except as such a token. A host agent line (ADR-0011 C-340) also matches by its attributes:
+   * a user id as a whole attribute value, an address as the client address attribute ({@code
+   * network.client.ip}, compared as an address so that a shortened IPv6 form matches too) or inside
+   * any attribute value (forwarded-for and upstream lists), full and masked form.
    */
   public static String logsCondition(
       SchemaParameters p,
@@ -216,12 +219,7 @@ public final class DeletionQueries {
     String text =
         switch (subject) {
           case UserId u -> textMatch(u.normalized());
-          case Ip ip ->
-              "(position(message, '"
-                  + text(ip.address())
-                  + "') > 0 OR position(message, '"
-                  + text(masked(ip.address()))
-                  + "') > 0)";
+          case Ip ip -> ipText(text(ip.address()), text(masked(ip.address())));
         };
     return scope
         + "("
@@ -238,6 +236,23 @@ public final class DeletionQueries {
 
   private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_]{1,128}");
 
+  /** The message and attribute condition of an address (see {@link #logsCondition}). */
+  private static String ipText(String full, String masked) {
+    return "(position(message, '"
+        + full
+        + "') > 0 OR position(message, '"
+        + masked
+        + "') > 0 OR toIPv6OrNull(attributes['network.client.ip']) IN (toIPv6('"
+        + full
+        + "'), toIPv6('"
+        + masked
+        + "')) OR arrayExists(v -> position(v, '"
+        + full
+        + "') > 0 OR position(v, '"
+        + masked
+        + "') > 0, mapValues(attributes)))";
+  }
+
   /** The message and MDC condition of a user id (see {@link #logsCondition}). */
   static String textMatch(String value) {
     String hex = "unhex('" + HEX.formatHex(value.getBytes(StandardCharsets.UTF_8)) + "')";
@@ -245,7 +260,13 @@ public final class DeletionQueries {
         TOKEN.matcher(value).matches()
             ? "hasToken(message, '" + value + "')"
             : "position(message, " + hex + ") > 0";
-    return "(" + message + " OR has(mapValues(mdc), " + hex + "))";
+    return "("
+        + message
+        + " OR has(mapValues(mdc), "
+        + hex
+        + ") OR has(mapValues(attributes), "
+        + hex
+        + "))";
   }
 
   /** {@code SELECT count()} of the matching {@code logs} rows of one day. */

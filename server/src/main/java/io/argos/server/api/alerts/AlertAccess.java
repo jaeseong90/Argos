@@ -9,11 +9,15 @@ import io.argos.server.api.error.ErrorCode;
 import io.argos.server.auth.AppAccessPolicy;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.VisibleApps;
+import io.argos.server.auth.teams.TeamDirectory;
 import io.argos.server.storage.postgres.alert.rule.AlertEventRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository;
 import io.argos.server.storage.postgres.alert.rule.AlertRuleRepository.AlertRuleRow;
 import io.argos.server.storage.postgres.alert.rule.MuteRepository.MuteRow;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
+import io.argos.server.storage.postgres.incident.IncidentRepository;
+import java.util.Collection;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -25,6 +29,11 @@ import org.springframework.stereotype.Component;
  * and a mute of no application need the {@code all} scope; for a {@code listed} user they are
  * absent from the lists and 404 by id, and creating one is 403 ({@code app_access: all_required}).
  * An object of an application the user may not see is 404 (as if it did not exist).
+ *
+ * <p>One exception (ADR-0011 C-339 (8)): an alert event of no application that is linked to an
+ * incident of no application assigned to one of the user's teams (the incidents the user sees by
+ * team visibility, C-337) is visible to that user, who may open it and, as an operator, acknowledge
+ * it.
  */
 @Component
 public class AlertAccess {
@@ -34,18 +43,24 @@ public class AlertAccess {
   private final CatalogRepository catalog;
   private final AlertStatusService status;
   private final AlertEventRepository events;
+  private final IncidentRepository incidents;
+  private final TeamDirectory teams;
 
   public AlertAccess(
       AppAccessPolicy policy,
       AlertRuleRepository rules,
       CatalogRepository catalog,
       AlertStatusService status,
-      AlertEventRepository events) {
+      AlertEventRepository events,
+      IncidentRepository incidents,
+      TeamDirectory teams) {
     this.policy = policy;
     this.rules = rules;
     this.catalog = catalog;
     this.status = status;
     this.events = events;
+    this.incidents = incidents;
+    this.teams = teams;
   }
 
   /** Whether the user may see the alert event {@code eventId} (false when it does not exist). */
@@ -53,7 +68,41 @@ public class AlertAccess {
     if (seesAll()) {
       return events.find(eventId).isPresent();
     }
-    return events.find(eventId).map(e -> visible(e.appId())).orElse(false);
+    return events
+        .find(eventId)
+        .map(
+            e ->
+                visible(e.appId())
+                    || (e.appId() == null
+                        && incidentTeamEvents(List.of(eventId), null).contains(eventId)))
+        .orElse(false);
+  }
+
+  /**
+   * The alert events of no application among {@code eventIds} that the user sees through an
+   * incident of one of their teams (ADR-0011 C-339 (8)); a {@code team} filter (a team id or {@code
+   * mine}, {@link TeamDirectory#parse}) keeps the incidents of that team. Only the teams the user
+   * belongs to count, except that a user with the {@code all} scope may name any team.
+   */
+  public Set<UUID> incidentTeamEvents(Collection<UUID> eventIds, @Nullable String team) {
+    if (eventIds.isEmpty()) {
+      return Set.of();
+    }
+    return incidents.teamVisibleAlertEvents(eventIds, incidentTeams(team));
+  }
+
+  /**
+   * The teams whose incidents of no application show their alert events to the user (ADR-0011 C-339
+   * (8)): the user's teams, narrowed by a {@code team} filter (a team id or {@code mine}).
+   */
+  public List<UUID> incidentTeams(@Nullable String team) {
+    ArgosPrincipal p = principal();
+    List<UUID> mine = teams.teamsOf(p.userId());
+    UUID filter = TeamDirectory.parse(team);
+    if (filter == null) {
+      return mine;
+    }
+    return policy.seesAll(p) || mine.contains(filter) ? List.of(filter) : List.of();
   }
 
   /**
@@ -187,7 +236,8 @@ public class AlertAccess {
 
   /**
    * The acknowledgement target {@code eventId}: for a {@code listed} user it must be an active
-   * alert of a visible application (404 otherwise, as an unknown event).
+   * alert of a visible application, or an active alert of no application linked to an incident of
+   * one of the user's teams (ADR-0011 C-339 (8)); 404 otherwise, as an unknown event.
    */
   void checkActiveEvent(UUID eventId) {
     if (seesAll()) {
@@ -204,6 +254,9 @@ public class AlertAccess {
     }
     if (!found) {
       throw new ApiException(ErrorCode.NOT_FOUND);
+    }
+    if (appId == null && incidentTeamEvents(List.of(eventId), null).contains(eventId)) {
+      return;
     }
     checkExisting(appId);
   }

@@ -27,6 +27,18 @@ import org.jspecify.annotations.Nullable;
  * ({@link #expire}); its dictionary row stays, so its old points stay readable, and its next point
  * counts it again.
  *
+ * <p>Origin shares (ADR-0011 C-339 (3)): the active series are also counted per origin ({@link
+ * MetricOrigins}). The host agent's series ({@code host_*}, {@code nginx_*}) may take at most
+ * {@code hostAgentShare} of the total (half) and {@code hostAgentPerEntity} per host entity, so
+ * hosts reported through host tokens never take the space of database monitoring, network devices
+ * (which alone may need most of the total, C-307 (13) PD-3), AWS or Kafka. A new series beyond them
+ * is refused ({@link DropReason#CAP_ORIGIN}, {@link DropReason#CAP_ORIGIN_ENTITY}). The local
+ * custom metrics the host agent forwards ({@code custom_*}, ADR-0011 C-343 (3)) count in the host
+ * agent's share but have their own cap per host entity ({@code customPerEntity}, {@link
+ * DropReason#CAP_CUSTOM_ENTITY}) instead of {@code hostAgentPerEntity}, and their distinct names
+ * are bounded ({@code maxCustomNames}, {@link DropReason#CUSTOM_NAME_LIMIT}) since names are never
+ * forgotten.
+ *
  * <p>Thread-safety: {@link #known} is lock-free (the hot path of every point of a known series);
  * admitting a new series, draining the pending rows and expiring hold the registry's lock.
  */
@@ -54,35 +66,115 @@ final class SeriesRegistry {
   private final int perName;
   private final int total;
   private final int maxNames;
+  private final int hostAgentShare;
+  private final int hostAgentPerEntity;
+  private final int customPerEntity;
+  private final int maxCustomNames;
   private final Object lock = new Object();
 
   private final ConcurrentHashMap<Long, Active> active = new ConcurrentHashMap<>();
   private final ConcurrentHashMap<String, NameInfo> names = new ConcurrentHashMap<>();
   private final Map<Long, Integer> perEntityCount = new HashMap<>(); // guarded by lock
   private final Map<String, Integer> perNameCount = new HashMap<>(); // guarded by lock
+  private final Map<String, Integer> perOriginCount = new HashMap<>(); // guarded by lock
+  private final Map<Long, Integer> hostAgentPerEntityCount = new HashMap<>(); // guarded by lock
+  private final Map<Long, Integer> customPerEntityCount = new HashMap<>(); // guarded by lock
+  private int customNames; // guarded by lock
   private final List<NameRow> pendingNames = new ArrayList<>(); // guarded by lock
   private final List<NewSeries> pendingSeries = new ArrayList<>(); // guarded by lock
 
+  /** A registry without a host agent share (the host agent may take the whole total). */
   SeriesRegistry(int perEntity, int perName, int total, int maxNames) {
+    this(perEntity, perName, total, maxNames, total, perEntity);
+  }
+
+  /**
+   * @param hostAgentShare active host agent series at most
+   * @param hostAgentPerEntity active host agent series of one entity at most
+   */
+  SeriesRegistry(
+      int perEntity,
+      int perName,
+      int total,
+      int maxNames,
+      int hostAgentShare,
+      int hostAgentPerEntity) {
+    this(
+        perEntity,
+        perName,
+        total,
+        maxNames,
+        hostAgentShare,
+        hostAgentPerEntity,
+        MetricStoreLimits.MAX_CUSTOM_SERIES_PER_ENTITY,
+        MetricStoreLimits.MAX_CUSTOM_NAMES);
+  }
+
+  /**
+   * @param hostAgentShare active host agent series at most ({@code custom_*} included)
+   * @param hostAgentPerEntity active {@code host_*} and {@code nginx_*} series of one entity at
+   *     most
+   * @param customPerEntity active {@code custom_*} series of one entity at most
+   * @param maxCustomNames distinct {@code custom_*} names at most
+   */
+  SeriesRegistry(
+      int perEntity,
+      int perName,
+      int total,
+      int maxNames,
+      int hostAgentShare,
+      int hostAgentPerEntity,
+      int customPerEntity,
+      int maxCustomNames) {
     this.perEntity = perEntity;
     this.perName = perName;
     this.total = total;
     this.maxNames = maxNames;
+    this.hostAgentShare = hostAgentShare;
+    this.hostAgentPerEntity = hostAgentPerEntity;
+    this.customPerEntity = customPerEntity;
+    this.maxCustomNames = maxCustomNames;
   }
 
   /** The registry with the limits of {@link MetricStoreLimits}. */
   static SeriesRegistry withDefaultLimits() {
+    return withLimits(
+        MetricStoreLimits.MAX_SERIES_TOTAL, MetricStoreLimits.MAX_HOST_AGENT_SERIES_PER_ENTITY);
+  }
+
+  /**
+   * The registry with the limits of {@link MetricStoreLimits}, a total cap of {@code total} and
+   * {@code hostAgentPerEntity} host agent series per host; the host agent may take half the total.
+   */
+  static SeriesRegistry withLimits(int total, int hostAgentPerEntity) {
+    return withLimits(total, hostAgentPerEntity, MetricStoreLimits.MAX_CUSTOM_SERIES_PER_ENTITY);
+  }
+
+  /**
+   * {@link #withLimits(int, int)} with {@code customPerEntity} {@code custom_*} series per host
+   * ({@code argos.host-agent.max-custom-series-per-host}).
+   */
+  static SeriesRegistry withLimits(int total, int hostAgentPerEntity, int customPerEntity) {
     return new SeriesRegistry(
         MetricStoreLimits.MAX_SERIES_PER_ENTITY,
         MetricStoreLimits.MAX_SERIES_PER_NAME,
-        MetricStoreLimits.MAX_SERIES_TOTAL,
-        MetricStoreLimits.MAX_NAMES);
+        total,
+        MetricStoreLimits.MAX_NAMES,
+        Math.max(1, (int) (total * MetricStoreLimits.HOST_AGENT_SHARE)),
+        hostAgentPerEntity,
+        customPerEntity,
+        MetricStoreLimits.MAX_CUSTOM_NAMES);
   }
 
   /** Loads the stored names (at start). */
   void loadNames(List<NameRow> rows) {
-    for (NameRow r : rows) {
-      names.putIfAbsent(r.name(), new NameInfo(kindOf(r.kind()), r.unit()));
+    synchronized (lock) {
+      for (NameRow r : rows) {
+        if (names.putIfAbsent(r.name(), new NameInfo(kindOf(r.kind()), r.unit())) == null
+            && MetricOrigins.isCustom(r.name())) {
+          customNames++;
+        }
+      }
     }
   }
 
@@ -96,8 +188,7 @@ final class SeriesRegistry {
         long seen = r.lastSeen().toEpochMilli();
         if (active.putIfAbsent(r.seriesId(), new Active(r.entityId(), r.name(), seen, seen))
             == null) {
-          perEntityCount.merge(r.entityId(), 1, Integer::sum);
-          perNameCount.merge(r.name(), 1, Integer::sum);
+          count(r.entityId(), r.name());
         }
       }
     }
@@ -173,6 +264,10 @@ final class SeriesRegistry {
       if (info == null && names.size() >= maxNames) {
         return DropReason.NAME_LIMIT;
       }
+      boolean custom = MetricOrigins.isCustom(name);
+      if (info == null && custom && customNames >= maxCustomNames) {
+        return DropReason.CUSTOM_NAME_LIMIT;
+      }
       if (perEntityCount.getOrDefault(entityId, 0) >= perEntity) {
         return DropReason.CAP_ENTITY;
       }
@@ -182,13 +277,27 @@ final class SeriesRegistry {
       if (active.size() >= total) {
         return DropReason.CAP_TOTAL;
       }
+      if (MetricOrigins.HOST_AGENT.equals(MetricOrigins.of(name))) {
+        if (perOriginCount.getOrDefault(MetricOrigins.HOST_AGENT, 0) >= hostAgentShare) {
+          return DropReason.CAP_ORIGIN;
+        }
+        if (custom) {
+          if (customPerEntityCount.getOrDefault(entityId, 0) >= customPerEntity) {
+            return DropReason.CAP_CUSTOM_ENTITY;
+          }
+        } else if (hostAgentPerEntityCount.getOrDefault(entityId, 0) >= hostAgentPerEntity) {
+          return DropReason.CAP_ORIGIN_ENTITY;
+        }
+      }
       if (info == null) {
         names.put(name, new NameInfo(kind, unit));
         pendingNames.add(new NameRow(name, wire(kind), unit));
+        if (custom) {
+          customNames++;
+        }
       }
       active.put(seriesId, new Active(entityId, name, nowMs, nowMs));
-      perEntityCount.merge(entityId, 1, Integer::sum);
-      perNameCount.merge(name, 1, Integer::sum);
+      count(entityId, name);
       pendingSeries.add(
           new NewSeries(
               seriesId,
@@ -240,6 +349,16 @@ final class SeriesRegistry {
     return out;
   }
 
+  /** Marks the given series as not persisted, so the next check writes them again. */
+  void persistFailed(List<Long> seriesIds) {
+    for (Long id : seriesIds) {
+      Active a = active.get(id);
+      if (a != null) {
+        a.persistedMs = Long.MIN_VALUE / 2;
+      }
+    }
+  }
+
   /** Removes the series not seen since {@code beforeMs} from the active set and the counts. */
   int expire(long beforeMs) {
     int removed = 0;
@@ -251,6 +370,13 @@ final class SeriesRegistry {
           it.remove();
           decrement(perEntityCount, a.entityId);
           decrement(perNameCount, a.name);
+          String origin = MetricOrigins.of(a.name);
+          decrement(perOriginCount, origin);
+          if (MetricOrigins.isCustom(a.name)) {
+            decrement(customPerEntityCount, a.entityId);
+          } else if (MetricOrigins.HOST_AGENT.equals(origin)) {
+            decrement(hostAgentPerEntityCount, a.entityId);
+          }
           removed++;
         }
       }
@@ -277,6 +403,20 @@ final class SeriesRegistry {
     }
   }
 
+  /** Active series of an origin ({@link MetricOrigins}). */
+  int activeOfOrigin(String origin) {
+    synchronized (lock) {
+      return perOriginCount.getOrDefault(origin, 0);
+    }
+  }
+
+  /** Active series per origin (diagnostics and tests). */
+  Map<String, Integer> activeByOrigin() {
+    synchronized (lock) {
+      return Map.copyOf(perOriginCount);
+    }
+  }
+
   /** Names known to the store. */
   int nameCount() {
     return names.size();
@@ -291,6 +431,33 @@ final class SeriesRegistry {
   @Nullable Long entityOf(long seriesId) {
     Active a = active.get(seriesId);
     return a == null ? null : a.entityId;
+  }
+
+  /** Counts a newly active series (lock held). */
+  private void count(long entityId, String name) {
+    perEntityCount.merge(entityId, 1, Integer::sum);
+    perNameCount.merge(name, 1, Integer::sum);
+    String origin = MetricOrigins.of(name);
+    perOriginCount.merge(origin, 1, Integer::sum);
+    if (MetricOrigins.isCustom(name)) {
+      customPerEntityCount.merge(entityId, 1, Integer::sum);
+    } else if (MetricOrigins.HOST_AGENT.equals(origin)) {
+      hostAgentPerEntityCount.merge(entityId, 1, Integer::sum);
+    }
+  }
+
+  /** Active {@code custom_*} series of an entity. */
+  int activeCustomOfEntity(long entityId) {
+    synchronized (lock) {
+      return customPerEntityCount.getOrDefault(entityId, 0);
+    }
+  }
+
+  /** Distinct {@code custom_*} names known. */
+  int customNameCount() {
+    synchronized (lock) {
+      return customNames;
+    }
   }
 
   private static <K> void decrement(Map<K, Integer> counts, K key) {

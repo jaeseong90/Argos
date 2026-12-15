@@ -42,7 +42,9 @@ public class KafkaController {
           "Every visible Kafka cluster entity by name: clusters registered for the Kafka"
               + " integration (source admin_client: the last poll's brokers, partitions, topics"
               + " and consumer groups) and MSK clusters of the AWS integration (source"
-              + " cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both.")
+              + " cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both. While the"
+              + " last poll of a registered cluster failed (state down), brokers_up is null:"
+              + " the brokers are unknown (ADR-0011 C-341 (4)).")
   public Envelope<KafkaDtos.ClusterList> list() {
     return Envelope.of(queries.list(principal()));
   }
@@ -56,7 +58,9 @@ public class KafkaController {
           "Brokers (up, host, rack), topics (inflow, partition state, watched inflow) and"
               + " consumer groups (state, members, lag, estimated time lag, stall). Topics need"
               + " the Admin API (admin_client); an MSK-only cluster shows its brokers and groups"
-              + " with CloudWatch figures.")
+              + " with CloudWatch figures. While the last poll failed (cluster state down), each"
+              + " broker's up is null (unknown) and last_seen says when it was last in the"
+              + " metadata (ADR-0011 C-341 (4)).")
   public Envelope<KafkaDtos.ClusterDetail> cluster(@PathVariable("entityId") String entityId) {
     return Envelope.of(queries.cluster(principal(), id(entityId, "entityId")));
   }

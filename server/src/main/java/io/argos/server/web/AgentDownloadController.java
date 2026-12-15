@@ -11,7 +11,6 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -35,9 +34,11 @@ import org.springframework.web.context.request.ServletWebRequest;
  * stays the authentication of every agent. Each answer names the file ({@code Content-Disposition:
  * attachment}), its length and an {@code ETag} of its SHA-256; {@code Cache-Control: no-cache}
  * makes caches revalidate, because the same URL serves a new version after a server upgrade (a
- * matching {@code If-None-Match} is 304). At most {@value #MAX_CONCURRENT} downloads run at the
- * same time; more are 429 {@code rate_limited} with {@code Retry-After}. A server built without the
- * tarball (started from its classes) answers 404 {@code not_found}.
+ * matching {@code If-None-Match} is 304). The same SHA-256 values are published to signed-in users
+ * by {@code GET /api/v1/about} ({@link AgentDownloads}, ADR-0011 C-339 (7)), so an operator checks
+ * the file against a value that did not come with the file. At most {@value #MAX_CONCURRENT}
+ * downloads run at the same time; more are 429 {@code rate_limited} with {@code Retry-After}. A
+ * server built without the tarball (started from its classes) answers 404 {@code not_found}.
  */
 @RestController
 @RequiresRole(Role.PUBLIC)
@@ -68,8 +69,8 @@ public class AgentDownloadController {
   private final Semaphore slots;
 
   @Autowired
-  public AgentDownloadController() {
-    this(new AgentTarball(new ClassPathResource(RESOURCE)), MAX_CONCURRENT);
+  public AgentDownloadController(AgentDownloads downloads) {
+    this(downloads.tarball(), MAX_CONCURRENT);
   }
 
   /** A controller of the tarball in {@code tarball} (tests). */

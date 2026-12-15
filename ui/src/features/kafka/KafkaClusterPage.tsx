@@ -332,6 +332,9 @@ function Brokers({ detail }: { readonly detail: KafkaClusterDetail }) {
   const format = useFormat();
   const now = useClock(10_000);
   const { state } = useUrlState(KafkaClusterQ);
+  // ADR-0011 C-341 (4): while the cluster does not answer, the server gives no broker state; the
+  // brokers are unknown since they were last seen, not up.
+  const unreachable = detail.cluster.state === 'down';
   const rows = useMemo(
     () =>
       [...detail.brokers].sort(
@@ -364,7 +367,17 @@ function Brokers({ detail }: { readonly detail: KafkaClusterDetail }) {
         width: 110,
         render: (row) =>
           row.up === null ? (
-            <span className="infra-muted">{MISSING_DASH}</span>
+            unreachable ? (
+              <span
+                className="infra-warn"
+                title={t('infra:kafka.broker.unknownHelp')}
+                data-testid="infra-kafka-broker-unknown"
+              >
+                {t('infra:kafka.broker.unknown')}
+              </span>
+            ) : (
+              <span className="infra-muted">{MISSING_DASH}</span>
+            )
           ) : row.up ? (
             <span>{t('infra:kafka.broker.online')}</span>
           ) : (
@@ -431,10 +444,15 @@ function Brokers({ detail }: { readonly detail: KafkaClusterDetail }) {
         render: (row) => <Ago iso={row.last_seen} now={now} />,
       },
     ],
-    [t, format, detail.controller_id, now, state],
+    [t, format, detail.controller_id, now, state, unreachable],
   );
   return (
     <Card compact flush title={t('infra:kafka.broker.title')} data-testid="infra-kafka-brokers">
+      {unreachable && rows.length > 0 ? (
+        <p className="infra-muted infra-card-note" data-testid="infra-kafka-brokers-unknown">
+          {t('infra:kafka.broker.unknownHelp')}
+        </p>
+      ) : null}
       {rows.length === 0 ? (
         <p className="infra-muted infra-card-note">{t('infra:kafka.broker.none')}</p>
       ) : (
@@ -590,6 +608,17 @@ function Topics({ detail }: { readonly detail: KafkaClusterDetail }) {
   );
 }
 
+/**
+ * The progress of a group in one word: no members while lag waits, stalled (members, no progress),
+ * consuming, or unknown (no stalled verdict).
+ */
+function groupProgress(row: KafkaGroup): 'inactive' | 'stalled' | 'consuming' | null {
+  if (row.inactive_with_lag === true) return 'inactive';
+  if (row.stalled === true) return 'stalled';
+  if (row.stalled === false) return 'consuming';
+  return null;
+}
+
 function groupProblem(row: KafkaGroup): number {
   if (row.stalled === true || row.inactive_with_lag === true) return 0;
   return 1;
@@ -634,21 +663,37 @@ function Groups({ detail }: { readonly detail: KafkaClusterDetail }) {
         header: t('infra:kafka.group.state'),
         value: (row) => row.state,
         width: 120,
-        render: (row) => (
-          <span className="infra-list-rows">
-            <SafeText value={row.state} />
-            {row.stalled === true ? (
-              <span className="infra-bad" data-testid="infra-kafka-group-stalled">
-                {t('infra:kafka.group.stalled')}
-              </span>
-            ) : null}
-            {row.inactive_with_lag === true ? (
-              <span className="infra-bad" data-testid="infra-kafka-group-inactive">
-                {t('infra:kafka.group.inactiveWithLag')}
-              </span>
-            ) : null}
-          </span>
-        ),
+        // One line: the problem has its own column (ADR-0011 C-345 (3)); two lines overflowed the
+        // fixed row height.
+        render: (row) => <SafeText value={row.state} />,
+      },
+      {
+        id: 'progress',
+        header: t('infra:kafka.group.stalledColumn'),
+        value: (row) => groupProgress(row),
+        width: 180,
+        render: (row) => {
+          switch (groupProgress(row)) {
+            case 'inactive': {
+              const text = t('infra:kafka.group.inactiveWithLag');
+              return (
+                <span className="infra-bad" data-testid="infra-kafka-group-inactive" title={text}>
+                  {text}
+                </span>
+              );
+            }
+            case 'stalled':
+              return (
+                <span className="infra-bad" data-testid="infra-kafka-group-stalled">
+                  {t('infra:kafka.group.stalled')}
+                </span>
+              );
+            case 'consuming':
+              return <span className="infra-muted">{t('infra:kafka.group.consuming')}</span>;
+            default:
+              return <span className="infra-muted">{MISSING_DASH}</span>;
+          }
+        },
       },
       {
         id: 'members',

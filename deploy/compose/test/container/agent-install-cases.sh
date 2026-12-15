@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# req: SEC-06, F-A27, O-R02
-# test-ids: T-BLD-044
+# req: SEC-06, F-A27, O-R02, C-339
+# test-ids: T-BLD-044, T-SV-743
 #
 # Cases of the agent installer deploy/agent/install.sh (ADR-0010 C-273) as root in a pinned Linux
 # container, with a temporary installation directory, an application user and a test double of java
@@ -305,5 +305,31 @@ back_to_manual() { [ "$(active)" = versions/0.1.0/argos-agent.jar ]; }
 check "T-BLD-044 manual layout: the link points to versions/0.1.0" back_to_manual
 expect_exit 1 "T-BLD-044 rollback: nothing older than the oldest version exits 1" inst "$T2" --rollback
 output_has "no version installed before 0.1.0" "T-BLD-044 rollback: the reason is named"
+
+# --- --jar-sha256: the jar is the one the server states (T-SV-743, ADR-0011 C-339 (7)) --------------
+fresh
+SUM1=$(sha256sum "$T1/argos-agent-0.1.0.jar" | cut -d ' ' -f 1)
+SUM2=$(sha256sum "$T2/argos-agent-0.2.0.jar" | cut -d ' ' -f 1)
+expect_exit 2 "T-SV-743 sha256: a value that is not 64 hexadecimal digits exits 2" \
+  sh "$T1/install.sh" --dir "$D" --app order-api --user "$APP_USER" --server argos.example.test --token-file /tmp/token.in --jar-sha256 abc123
+output_has "--jar-sha256 must be 64 hexadecimal digits" "T-SV-743 sha256: the malformed value is named"
+check "T-SV-743 sha256: nothing written after a malformed value" nothing
+expect_exit 1 "T-SV-743 sha256: a jar that differs from --jar-sha256 exits 1" \
+  sh "$T1/install.sh" --dir "$D" --app order-api --user "$APP_USER" --server argos.example.test --token-file /tmp/token.in --jar-sha256 "$SUM2"
+output_has "not $SUM2 (--jar-sha256)" "T-SV-743 sha256: the mismatch names both values"
+output_has "nothing was changed" "T-SV-743 sha256: the message says nothing was changed"
+check "T-SV-743 sha256: nothing written after a mismatch" nothing
+UPPER1=$(printf '%s' "$SUM1" | tr 'a-f' 'A-F')
+expect_exit 0 "T-SV-743 sha256: the matching value (any case) installs" \
+  sh "$T1/install.sh" --dir "$D" --app order-api --user "$APP_USER" --server argos.example.test --token-file /tmp/token.in --jar-sha256 "$UPPER1"
+output_has "the jar matches --jar-sha256" "T-SV-743 sha256: the match is reported"
+sha_installed() { [ "$(active)" = versions/0.1.0/argos-agent.jar ]; }
+check "T-SV-743 sha256: the verified jar is active" sha_installed
+printf 'version=0.2.0\ncontent=tampered\n' >"$T2/argos-agent-0.2.0.jar"
+before_upgrade=$(digest_dir "$D")
+expect_exit 1 "T-SV-743 sha256: an upgrade with a tampered jar exits 1" inst "$T2" --jar-sha256 "$SUM2"
+upgrade_refused() { [ "$(digest_dir "$D")" = "$before_upgrade" ] && [ "$(active)" = versions/0.1.0/argos-agent.jar ]; }
+check "T-SV-743 sha256: the refused upgrade changed no file and kept 0.1.0 active" upgrade_refused
+expect_exit 2 "T-SV-743 sha256: --jar-sha256 with --status exits 2" inst "$T1" --status --jar-sha256 "$SUM1"
 
 finish

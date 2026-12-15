@@ -24,6 +24,8 @@ import { untrusted, type Untrusted } from './untrusted';
 export const ENTITY_ID = /^(0|[1-9]\d{0,19})$/;
 /** Most databases one team is assigned (server limit, C-295 (1)). */
 export const TEAM_DATABASES_MAX = 200;
+/** Most hosts one team holds (EntityCatalog.MAX_TEAM_ENTITIES, ADR-0011 C-341 (1)). */
+export const TEAM_HOSTS_MAX = 200;
 /** Most entities of one list request (the entity API's limit). */
 export const ENTITY_PAGE_MAX = 200;
 /** Most relations one answer holds (the entity API's limit). */
@@ -354,12 +356,41 @@ export async function replaceTeamDatabases(
   return data.map(toEntity);
 }
 
+/** The host entities assigned to a team (`?kind=host`, ADR-0011 C-341 (1)). */
+export async function getTeamHosts(teamId: string, signal?: AbortSignal): Promise<Entity[]> {
+  const { data } = await call(
+    'GET',
+    `/api/v1/admin/teams/${encodeURIComponent(teamId)}/entities`,
+    z.array(EntityDto).max(TEAM_HOSTS_MAX),
+    { query: new URLSearchParams({ kind: 'host' }), signal },
+  );
+  return data.map(toEntity);
+}
+
+/**
+ * Replaces the host entities of a team (its databases stay); the answer is the new set. Members of
+ * the team see these hosts, and a host-down incident names the team.
+ */
+export async function replaceTeamHosts(
+  teamId: string,
+  entityIds: readonly string[],
+): Promise<Entity[]> {
+  const { data } = await call(
+    'PUT',
+    `/api/v1/admin/teams/${encodeURIComponent(teamId)}/entities`,
+    z.array(EntityDto).max(TEAM_HOSTS_MAX),
+    { query: new URLSearchParams({ kind: 'host' }), body: { entity_ids: entityIds } },
+  );
+  return data.map(toEntity);
+}
+
 export const entityKeys = {
   all: () => ['entities'] as const,
   subject: (kind: 'service' | 'instance', id: number) => ['entities', 'subject', kind, id] as const,
   relations: (id: string) => ['entities', 'relations', id] as const,
   search: (kind: EntityKind, q: string) => ['entities', 'search', kind, q] as const,
   teamDatabases: (teamId: string) => ['entities', 'team', teamId] as const,
+  teamHosts: (teamId: string) => ['entities', 'team-hosts', teamId] as const,
 };
 
 /**
@@ -402,6 +433,15 @@ export function useRelations(id: string | null) {
 }
 
 /** The databases of a team (administration). */
+/** The hosts assigned to a team (Administration > Teams, the Hosts tab). */
+export function useTeamHosts(teamId: string | null) {
+  return useQuery({
+    queryKey: entityKeys.teamHosts(teamId ?? ''),
+    queryFn: ({ signal }) => getTeamHosts(teamId ?? '', signal),
+    enabled: teamId !== null,
+  });
+}
+
 export function useTeamDatabases(teamId: string | null) {
   return useQuery({
     queryKey: entityKeys.teamDatabases(teamId ?? ''),

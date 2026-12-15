@@ -1,0 +1,4 @@
+# argos-host-settings 1
+# SPDX-License-Identifier: Apache-2.0
+# profile Default
+# version 3

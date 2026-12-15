@@ -17,7 +17,7 @@ export interface paths {
     };
     /**
      * Server version, protocol version, agent versions in use and uptime
-     * @description version and commit of the server build (the UI has the server's version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started and the repository document of the support policy.
+     * @description version and commit of the server build (the UI has the server's version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started, the repository document of the support policy and agent_download: the version and SHA-256 of /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a downloaded file before installing it (ADR-0011 C-339 (7); null for a build without them).
      */
     get: operations['about_get'];
     put?: never;
@@ -456,6 +456,92 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/host-agents/profile-assignments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Assign a collection profile to hosts
+     * @description 1 to 1000 host entities; profile_id null removes their assignment (they use their token's default profile, else Default).
+     */
+    put: operations['host_agent_profile_assignments_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/profiles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List the collection profiles of the host agent */
+    get: operations['host_agent_profiles_list'];
+    put?: never;
+    /**
+     * Create a collection profile
+     * @description The options are checked with the rules of install.sh (400 with one detail options[<line>] per problem); 409 already_exists for a name in use.
+     */
+    post: operations['host_agent_profiles_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/profiles/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview collection options
+     * @description The normalised option lines, the problems (the rules of install.sh), warnings for log paths hosts with the default local policy refuse, the settings body and the configuration a host renders in remote mode. Always 200 for a readable request.
+     */
+    post: operations['host_agent_profiles_preview'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/profiles/{profileId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a collection profile */
+    get: operations['host_agent_profiles_get'];
+    /**
+     * Change a collection profile
+     * @description A change of the options raises the version; the hosts apply it within about a minute. With version, 409 version_conflict when the profile changed meanwhile.
+     */
+    put: operations['host_agent_profiles_update'];
+    post?: never;
+    /**
+     * Delete a collection profile
+     * @description 409 invalid_state for the built-in Default (built_in) and for a profile assigned to hosts or the default of a host token (in_use).
+     */
+    delete: operations['host_agent_profiles_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/host-agents/tokens': {
     parameters: {
       query?: never;
@@ -488,6 +574,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/host-agents/tokens/{tokenId}/default-profile': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set the default collection profile of a host token
+     * @description The profile the token's hosts use when no profile is assigned to them; null: the built-in Default.
+     */
+    put: operations['host_agent_tokens_default_profile_update'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/host-agents/{entityId}': {
     parameters: {
       query?: never;
@@ -498,6 +604,22 @@ export interface paths {
     get?: never;
     put: operations['host_agents_state'];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/host-agents/{entityId}/rebind': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post: operations['host_agents_rebind'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1353,13 +1475,13 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Databases of a team
-     * @description The database entities assigned to the team (C-289: its members see them), by name, at most 200. Network devices assigned to the team (on the device, C-307 PD-5) are not listed here.
+     * Databases or hosts of a team
+     * @description The entities of one kind assigned to the team (C-289, C-341 (1): its members see them), by name, at most 200: databases (kind=database, the default) or hosts (kind=host). Network devices assigned to the team (on the device, C-307 PD-5) are not listed here.
      */
     get: operations['admin_teams_entities_list'];
     /**
-     * Replace the databases of a team
-     * @description entity_ids is the complete new set of database entity ids (at most 200). Members of the team see these databases and the team tag of each names the team. Only the team's databases are replaced: its network devices (assigned on the device, C-307 PD-5) stay. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.
+     * Replace the databases or hosts of a team
+     * @description entity_ids is the complete new set of entity ids of one kind (at most 200): databases (kind=database, the default) or hosts (kind=host, ADR-0011 C-341 (1): members of the team see these hosts and a host-down incident gets the team). Members of the team see these entities and the team tag of each names the team. Only the team's entities of that kind are replaced: its other entities, and its network devices (assigned on the device, C-307 PD-5), stay. 404 for an unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database, not_host; kind: invalid), 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.
      */
     put: operations['admin_teams_entities_replace'];
     post?: never;
@@ -1654,7 +1776,7 @@ export interface paths {
     };
     /**
      * Alert events
-     * @description The state transitions of [from, to) (at most 366 days, the 365-day retention), newest first, with the delivery of each event per channel (F-S27; last_error_code is an error code, never a response body). delivery=failed keeps the events with a failed delivery. Pages of limit (default 100, at most 500) continue with cursor = meta.next_cursor. Every application's active alerts are GET /overview/alerts.
+     * @description The state transitions of [from, to) (at most 366 days, the 365-day retention), newest first, with the delivery of each event per channel (F-S27; last_error_code is an error code, never a response body). delivery=failed keeps the events with a failed delivery. Pages of limit (default 100, at most 500) continue with cursor = meta.next_cursor. Every application's active alerts are GET /overview/alerts. A user who does not see every application also gets the events of no application that are linked to an incident of no application of one of their teams (ADR-0011 C-339 (8)).
      */
     get: operations['alerts_events_list'];
     put?: never;
@@ -1716,7 +1838,7 @@ export interface paths {
     put?: never;
     /**
      * Acknowledge a firing alert
-     * @description eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications and escalations stop, the RESOLVED notification is still sent (F-S26). expires_in_hours (1, 4, 8 or 24; absent: never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert still fires it becomes FIRING again with an ACK expired notice. 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event. note at most 1 KB.
+     * @description eventId is the FIRING event of the current firing (event_id of the active alert). The alert becomes ACKED: renotifications and escalations stop, the RESOLVED notification is still sent (F-S26). expires_in_hours (1, 4, 8 or 24; absent: never, ADR-0010 C-285 (4)): when the acknowledgement expires and the alert still fires it becomes FIRING again with an ACK expired notice. 409 invalid_state when the alert is not FIRING (already acknowledged or resolved), 404 for an unknown event or one the user may not see; an alert of no application linked to an incident of no application of one of the user's teams counts as seen (ADR-0011 C-339 (8)). note at most 1 KB.
      */
     post: operations['alerts_events_ack'];
     delete?: never;
@@ -4495,6 +4617,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/host-agent/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Get the collection settings of a host (host token)
+     * @description For argos-host-agent-sync with Authorization: Bearer argos_h_... (never a session): text/plain lines '# argos-host-settings 1', '# profile <name>', '# version <n>', then one option a line in install.sh syntax; ETag "<profile id>-<version>"; 304 when If-None-Match matches. The host is resolved like the OTLP intake (normalised name, aliases); 401 for a bad, revoked or expired token, 403 for a host bound to another token, 429 with Retry-After beyond one request per host and 10 s or 100 per token and second.
+     */
+    get: operations['host_agent_settings_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/host-agent/settings/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Report the settings sync outcome of a host (host token)
+     * @description For argos-host-agent-sync with Authorization: Bearer argos_h_...: text/plain lines 'key value': host, version (0: none), state applied|rejected|unchanged, reason (with rejected, at most 500 characters), agent, sync, mode, policy, os. A rejection is audited at most once an hour per host and version. 204.
+     */
+    post: operations['host_agent_settings_status'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/hosts': {
     parameters: {
       query?: never;
@@ -4519,6 +4681,86 @@ export interface paths {
       cookie?: never;
     };
     get: operations['hosts_detail'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/hosts/{entityId}/agent-health': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The host agent's own health
+     * @description From the agent's own telemetry: its sending queues (size, capacity, percent), the items it gave up sending and its receivers refused in the last hour by signal, its memory and uptime. reporting is false when the agent sent none in 5 minutes. 404 for a host the caller cannot see.
+     */
+    get: operations['hosts_agent_health'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/hosts/{entityId}/checks': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The local HTTP checks of a host
+     * @description Each check the host agent ran in the last 12 hours: up, the last status code (0 without a response), the last duration, since when it is in its state, and whether it is stale (no value for 3 minutes). 404 for a host the caller cannot see.
+     */
+    get: operations['hosts_checks'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/hosts/{entityId}/log-sources': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The log sources of a host and what each sent in the last 24 hours
+     * @description The sources of the remote settings the host applied, each with its state (receiving, silent, not_seen) and the files it matched, then the files no applied setting names (option unconfigured). 404 for a host the caller cannot see.
+     */
+    get: operations['hosts_log_sources'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/hosts/{entityId}/processes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The top processes of a host at a time
+     * @description The scrape of the host agent's top processes newest at or before at (default now) within 2 minutes: per executable name the processes, CPU and resident memory, sorted by cpu (default) or memory. Kept 8 days. 404 for a host the caller cannot see.
+     */
+    get: operations['hosts_processes'];
     put?: never;
     post?: never;
     delete?: never;
@@ -5061,7 +5303,7 @@ export interface paths {
     };
     /**
      * List Kafka clusters
-     * @description Every visible Kafka cluster entity by name: clusters registered for the Kafka integration (source admin_client: the last poll's brokers, partitions, topics and consumer groups) and MSK clusters of the AWS integration (source cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both.
+     * @description Every visible Kafka cluster entity by name: clusters registered for the Kafka integration (source admin_client: the last poll's brokers, partitions, topics and consumer groups) and MSK clusters of the AWS integration (source cloudwatch: the aws_msk_* metrics of the last 15 minutes), or both. While the last poll of a registered cluster failed (state down), brokers_up is null: the brokers are unknown (ADR-0011 C-341 (4)).
      */
     get: operations['kafka_clusters_list'];
     put?: never;
@@ -5081,7 +5323,7 @@ export interface paths {
     };
     /**
      * Get a Kafka cluster
-     * @description Brokers (up, host, rack), topics (inflow, partition state, watched inflow) and consumer groups (state, members, lag, estimated time lag, stall). Topics need the Admin API (admin_client); an MSK-only cluster shows its brokers and groups with CloudWatch figures.
+     * @description Brokers (up, host, rack), topics (inflow, partition state, watched inflow) and consumer groups (state, members, lag, estimated time lag, stall). Topics need the Admin API (admin_client); an MSK-only cluster shows its brokers and groups with CloudWatch figures. While the last poll failed (cluster state down), each broker's up is null (unknown) and last_seen says when it was last in the metadata (ADR-0011 C-341 (4)).
      */
     get: operations['kafka_clusters_get'];
     put?: never;
@@ -5126,6 +5368,86 @@ export interface paths {
     get: operations['live_pulse_get'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/logs/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Export the collected log lines of every visible application and host as CSV
+     * @description The filters of logs_search_all; up to 10,000 lines (more: 400 limit_exceeded), newest first; recorded as EXPORT_CSV.
+     */
+    post: operations['logs_export_all'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/logs/facets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The log sources, hosts and files of a time range
+     * @description Over every visible application and host, most lines first, at most 200 values each; ranges up to 24 h. truncated: more combinations than read, the lists hold the largest.
+     */
+    get: operations['logs_facets'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/logs/histogram': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Log lines per level over time of every visible application and host
+     * @description The filters of logs_search_all (cursor and limit ignored); buckets of about a sixtieth of the range (10 s to 1 h), non-empty buckets only, oldest first.
+     */
+    post: operations['logs_histogram_all'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/logs/search': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Search the collected log lines of every visible application and host
+     * @description The Java agent lines of the applications the caller may see and the host agent lines (files, nginx access and error logs, the journal) of the hosts the caller may see. Filters of logs_search plus app_id and host_entity_id (with either, the lines of the named applications and hosts only, a host with the Java lines of the instances running on it; a value the caller may not see selects nothing), source and a file path prefix. Newest first, keyset paging, at most 500 lines a page, ranges up to 24 h.
+     */
+    post: operations['logs_search_all'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5801,7 +6123,7 @@ export interface paths {
     };
     /**
      * Firing and acknowledged alerts of every application
-     * @description The active (FIRING and ACKED) alerts of every application and of the server itself, newest first, at most 1,000 (meta.truncated beyond): the 14 §4.13 event schema subset of the alert engine's current state (ADR-0010 C-212 (2)). event_id is the FIRING event of the current firing (the acknowledgement target and the deep link's alert); duration_s counts from the firing to now. env keeps that environment's application alerts and the server self alerts.
+     * @description The active (FIRING and ACKED) alerts of every application and of the server itself, newest first, at most 1,000 (meta.truncated beyond): the 14 §4.13 event schema subset of the alert engine's current state (ADR-0010 C-212 (2)). event_id is the FIRING event of the current firing (the acknowledgement target and the deep link's alert); duration_s counts from the firing to now. env keeps that environment's application alerts and the server self alerts. A user who does not see every application also gets the alerts of no application that are linked to an incident of no application of one of their teams (ADR-0011 C-339 (8)).
      */
     get: operations['overview_alerts_list'];
     put?: never;
@@ -6314,6 +6636,7 @@ export type webhooks = Record<string, never>;
 export interface components {
   schemas: {
     About: {
+      agent_download: components['schemas']['AboutAgentDownload'] | null;
       agent_versions: components['schemas']['AboutAgentVersion'][];
       commit: string;
       /** Format: int32 */
@@ -6321,6 +6644,11 @@ export interface components {
       support_policy_url: string | null;
       /** Format: int64 */
       uptime_s: number;
+      version: Untrusted;
+    };
+    AboutAgentDownload: {
+      jar_sha256: string;
+      tarball_sha256: string;
       version: Untrusted;
     };
     AboutAgentVersion: {
@@ -6619,12 +6947,18 @@ export interface components {
       username: Untrusted;
     };
     AgentFacts: {
+      /** @description Whether the collector is older than expected_version (ADR-0011 C-344 (2)); null when the version is unknown */
+      agent_outdated: boolean | null;
       agent_version: Untrusted | null;
+      /** @description The collector version this server pins (install.sh --upgrade) */
+      expected_version: string;
       /** Format: date-time */
       first_report: string;
       /** Format: date-time */
       last_report: string;
       os: Untrusted | null;
+      /** @description The remote collection settings; null when they cannot be read */
+      settings: components['schemas']['HostSettingsFacts'] | null;
       /** @enum {string} */
       state: 'active' | 'retired';
       up: boolean;
@@ -7958,6 +8292,27 @@ export interface components {
       token: string;
       token_id: string;
     };
+    AssignRequest: {
+      /** @description Host entity ids (1 to 1000) */
+      entity_ids: string[];
+      /**
+       * Format: uuid
+       * @description The profile; null: remove the assignment (the hosts use their token's default profile, else Default)
+       */
+      profile_id?: string;
+    };
+    AssignResponse: {
+      /**
+       * Format: int32
+       * @description Hosts whose profile changed
+       */
+      changed: number;
+      /**
+       * Format: int32
+       * @description Hosts named
+       */
+      hosts: number;
+    };
     AuditActor: {
       id: string | null;
       name: Untrusted | null;
@@ -8728,6 +9083,13 @@ export interface components {
       user?: string;
       /** @enum {string} */
       version?: 'v2c' | 'v3';
+    };
+    CreateProfileRequest: {
+      /** @description Optional note */
+      description?: string;
+      name: string;
+      /** @description Option lines in install.sh syntax: --env, --top-processes, --process, --nginx-status-url, --log, --nginx-access-log, --nginx-error-log, --journald[=units], --http-check, --custom-metrics-otlp, --custom-metrics-statsd. Optional: none (host metrics only) */
+      options?: string;
     };
     CreateTeamRequest: {
       /** @description At most 256 characters */
@@ -10921,6 +11283,10 @@ export interface components {
       data: components['schemas']['ApprovedRegistration'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAssignResponse: {
+      data: components['schemas']['AssignResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeAwsAccountTestResult: {
       data: components['schemas']['AwsAccountTestResult'];
       meta: components['schemas']['QueryMeta'];
@@ -11089,6 +11455,10 @@ export interface components {
       data: components['schemas']['HostAgentConfigView'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeHostAgentHealth: {
+      data: components['schemas']['HostAgentHealth'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeHostAgentRow: {
       data: components['schemas']['HostAgentRow'];
       meta: components['schemas']['QueryMeta'];
@@ -11097,8 +11467,16 @@ export interface components {
       data: components['schemas']['HostDetail'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeHostHttpChecks: {
+      data: components['schemas']['HostHttpChecks'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeHostList: {
       data: components['schemas']['HostList'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeHostProcesses: {
+      data: components['schemas']['HostProcesses'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeIncident: {
@@ -11293,6 +11671,10 @@ export interface components {
       data: components['schemas']['PendingRegistration'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListProfileResponse: {
+      data: components['schemas']['ProfileResponse'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListProfilingSession: {
       data: components['schemas']['ProfilingSession'][];
       meta: components['schemas']['QueryMeta'];
@@ -11331,6 +11713,10 @@ export interface components {
     };
     EnvelopeListTopologyMapSummary: {
       data: components['schemas']['TopologyMapSummary'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeLogSources: {
+      data: components['schemas']['LogSources'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeLoginResponse: {
@@ -11437,12 +11823,20 @@ export interface components {
       data: components['schemas']['NetworkTrapSettings'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopePreviewResponse: {
+      data: components['schemas']['PreviewResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopePrivacyJobView: {
       data: components['schemas']['PrivacyJobView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopePrivacySettingsView: {
       data: components['schemas']['PrivacySettingsView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeProfileResponse: {
+      data: components['schemas']['ProfileResponse'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeProfilingSession: {
@@ -11535,6 +11929,10 @@ export interface components {
     };
     EnvelopeTlsReloadView: {
       data: components['schemas']['TlsReloadView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeTokenDefaultResponse: {
+      data: components['schemas']['TokenDefaultResponse'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeTopologyImpact: {
@@ -12519,9 +12917,73 @@ export interface components {
       file_name: string;
       /** @description The install.sh command line with the same choices (no token) */
       install_command: string;
+      /**
+       * @description remote: the host takes its collection options from the server (install.sh --api-url, ADR-0011 C-342 (2)); the install command then has no collection option and the configuration shows the profile's options
+       * @enum {string}
+       */
+      mode: 'local' | 'remote';
+    };
+    HostAgentHealth: {
+      entity_id: string;
+      /**
+       * Format: double
+       * @description The agent's resident memory
+       */
+      memory_bytes: number | null;
+      queues: components['schemas']['HostAgentQueue'][];
+      /** @description Items its receivers refused in the last hour, by signal */
+      refused_1h: {
+        [key: string]: number;
+      };
+      /** @description Whether the agent sent its own telemetry in the last 5 minutes */
+      reporting: boolean;
+      /** @description Items the agent gave up sending in the last hour, by signal */
+      send_failed_1h: {
+        [key: string]: number;
+      };
+      /**
+       * Format: double
+       * @description Seconds since the agent started
+       */
+      uptime_seconds: number | null;
+    };
+    HostAgentQueue: {
+      /**
+       * Format: double
+       * @description The queue's capacity in the same unit
+       */
+      capacity: number | null;
+      /** @description The collector's exporter name */
+      exporter: Untrusted;
+      /**
+       * Format: double
+       * @description size / capacity in percent
+       */
+      percent: number | null;
+      /** @description metrics, logs or traces */
+      signal: string;
+      /**
+       * Format: double
+       * @description Items (bytes for the log queue) waiting
+       */
+      size: number | null;
+    };
+    HostAgentRebindRequest: {
+      /**
+       * Format: uuid
+       * @description The host token to bind the host to now (it must authenticate). Omitted: the host is unbound and its next accepted report binds it.
+       */
+      token_id?: string;
     };
     HostAgentRow: {
+      /** @description Whether the collector is older than the version this server pins (ADR-0011 C-344 (2)); null when unknown */
+      agent_outdated: boolean | null;
       agent_version: Untrusted | null;
+      /**
+       * Format: date-time
+       * @description When the host was bound to its token
+       */
+      bound_at: string | null;
       /** @description The host entity */
       entity_id: string;
       /** Format: date-time */
@@ -12534,11 +12996,13 @@ export interface components {
       os: Untrusted | null;
       /** Format: date-time */
       retired_at: string | null;
+      /** @description The remote collection settings; null when they cannot be read */
+      settings: components['schemas']['HostSettingsFacts'] | null;
       /** @enum {string} */
       state: 'active' | 'retired';
       /**
        * Format: uuid
-       * @description The host token of the last report
+       * @description The host token the host is bound to (ADR-0011 C-339 (2)); null: unbound, the next report binds it
        */
       token_id: string | null;
       /** @description Whether the last report is within 60 seconds */
@@ -12566,11 +13030,86 @@ export interface components {
       /** Format: double */
       uptime_seconds: number | null;
     };
+    HostHttpCheck: {
+      /**
+       * Format: double
+       * @description How long the last request took
+       */
+      duration_ms: number | null;
+      /**
+       * Format: date-time
+       * @description The start of the newest minute with a value
+       */
+      last_at: string | null;
+      /** @description The check name */
+      name: Untrusted;
+      /**
+       * Format: date-time
+       * @description The first minute of the current state (up or down) within the last 12 hours: the last change, or the check's first value when it is newer
+       */
+      since: string | null;
+      /** @description The state held for the whole 12 hours (values from the window start, no change): since is the window start */
+      since_window_start: boolean;
+      /** @description No value for 3 minutes: the agent stopped running the check */
+      stale: boolean;
+      /**
+       * Format: int32
+       * @description The last status code, 0 when there was no response
+       */
+      status: number | null;
+      /** @description Whether the last response had status 100 to 399; null without a value */
+      up: boolean | null;
+    };
+    HostHttpChecks: {
+      /** @description By name */
+      checks: components['schemas']['HostHttpCheck'][];
+      entity_id: string;
+    };
     HostList: {
       hosts: components['schemas']['HostRow'][];
       truncated: boolean;
     };
+    HostProcess: {
+      /**
+       * Format: double
+       * @description CPU of the processes in percent of one core (over 100 on several cores); null when the agent could not read it
+       */
+      cpu_percent: number | null;
+      /** @description The executable name (never a pid, command line or owner); the processes of one name are added up */
+      name: Untrusted;
+      /**
+       * Format: int32
+       * @description Processes of this name
+       */
+      processes: number;
+      /**
+       * Format: int64
+       * @description Resident memory in bytes
+       */
+      rss_bytes: number;
+    };
+    HostProcesses: {
+      /**
+       * Format: date-time
+       * @description The time asked for
+       */
+      at: string;
+      entity_id: string;
+      /** @description The names of the scrape: the top n by CPU and the top n by memory, n the host's --top-processes */
+      processes: components['schemas']['HostProcess'][];
+      /**
+       * Format: date-time
+       * @description The scrape shown: the newest at or before at within 2 minutes; null when there is none (the host sends no top processes, or at is outside the 8 days kept)
+       */
+      snapshot_at: string | null;
+      /** @description cpu or memory */
+      sort: string;
+    };
     HostRow: {
+      /** @description Whether the collector is older than the version this server pins (expected_version of the host detail); null when unknown */
+      agent_outdated: boolean | null;
+      /** @description The host agent's collector version; null without a host agent */
+      agent_version: Untrusted | null;
       /** Format: double */
       cpu_utilization: number | null;
       /**
@@ -12592,6 +13131,8 @@ export interface components {
       /** Format: double */
       memory_utilization: number | null;
       name: Untrusted;
+      /** @description The remote collection settings of a host agent host; null without a host agent */
+      settings: components['schemas']['HostSettingsFacts'] | null;
       /** @description Who reports the host: host_agent, ec2, java_agent */
       sources: string[];
       /**
@@ -12603,16 +13144,88 @@ export interface components {
         [key: string]: Untrusted;
       };
     };
+    HostSettingsFacts: {
+      /**
+       * Format: int32
+       * @description The version the host reports as applied; 0: none
+       */
+      applied_version: number;
+      /**
+       * Format: int32
+       * @description The profile's current version
+       */
+      desired_version: number;
+      /**
+       * Format: date-time
+       * @description The host's last status report
+       */
+      last_status: string | null;
+      /**
+       * Format: date-time
+       * @description The host's last call of the settings endpoints
+       */
+      last_sync: string | null;
+      /**
+       * @description The settings mode the host last reported
+       * @enum {string|null}
+       */
+      mode: 'remote' | 'local' | null;
+      /** @description The host's local policy summary (logs, log_roots, journald, process, http_check, custom_metrics, caps); empty when unknown */
+      policy: {
+        [key: string]: Untrusted;
+      };
+      profile_id: string;
+      profile_name: string;
+      /**
+       * @description Where the profile comes from: assigned to the host, the default profile of the host's token, or the built-in Default
+       * @enum {string}
+       */
+      profile_source: 'host' | 'token' | 'default';
+      /** @description Why the host refused the desired version (the host's text) */
+      reason: Untrusted | null;
+      /**
+       * @description argos.settings.mode of the host's exports
+       * @enum {string|null}
+       */
+      reported_mode: 'remote' | 'local' | null;
+      /**
+       * Format: int32
+       * @description argos.settings.version of the host's exports
+       */
+      reported_version: number | null;
+      /**
+       * @description applied: the host runs the desired version; pending: not yet; rejected: the host refused the desired version (see reason); never: no status report yet (local mode or not installed with --api-url)
+       * @enum {string}
+       */
+      sync_state: 'applied' | 'pending' | 'rejected' | 'never';
+      /** @description The version of the host's sync script */
+      sync_version: Untrusted | null;
+    };
+    HostTokenTeam: {
+      /** Format: uuid */
+      id: string;
+      name: Untrusted;
+    };
     HostTokenView: {
       /** Format: date-time */
       created_at: string;
       /** @description Name of the issuing user */
       created_by: Untrusted | null;
       /**
+       * Format: uuid
+       * @description The collection profile the token's hosts use when they have no assigned profile (ADR-0011 C-342 (1)); null: the built-in Default
+       */
+      default_profile_id: string | null;
+      /**
        * Format: date-time
        * @description null: the token does not expire
        */
       expires_at: string | null;
+      /**
+       * Format: int32
+       * @description Active hosts bound to the token (at most argos.host-agent.max-hosts-per-token)
+       */
+      hosts: number;
       /** Format: date-time */
       last_used_at: string | null;
       name: Untrusted;
@@ -12622,6 +13235,8 @@ export interface components {
       revoked_at: string | null;
       /** @enum {string} */
       state: 'active' | 'revoked' | 'expired';
+      /** @description The teams the token gives the hosts bound to it (ADR-0011 C-341 (1)), chosen at issuance */
+      teams: components['schemas']['HostTokenTeam'][];
       /** Format: uuid */
       token_id: string;
     };
@@ -13084,12 +13699,21 @@ export interface components {
     };
     IssueHostTokenRequest: {
       /**
+       * Format: uuid
+       * @description The collection profile the token's hosts use when no profile is assigned to them (ADR-0011 C-342 (1)). Optional: the built-in Default.
+       */
+      default_profile_id?: string;
+      /**
        * Format: int32
-       * @description Days until the token expires. Optional; no expiry when omitted.
+       * @description Days until the token expires. Optional: 365 when omitted (ADR-0011 C-339 (5)); not together with no_expiry.
        */
       expires_in_days?: number;
       /** @description A label for the token, for example the environment or host group */
       name: string;
+      /** @description true: the token never expires (an explicit choice). Optional, default false. */
+      no_expiry?: boolean;
+      /** @description Team ids (at most 20) the token gives the hosts bound to it (ADR-0011 C-341 (1)). Optional. */
+      teams?: string[];
     };
     IssueTokenRequest: {
       /**
@@ -13376,6 +14000,23 @@ export interface components {
       instance_id: number;
       state: string;
     };
+    LogFacetHost: {
+      /** Format: int64 */
+      count: number;
+      entity_id: string;
+      name: Untrusted | null;
+    };
+    LogFacetValue: {
+      /** Format: int64 */
+      count: number;
+      value: Untrusted;
+    };
+    LogFacets: {
+      files: components['schemas']['LogFacetValue'][];
+      hosts: components['schemas']['LogFacetHost'][];
+      sources: components['schemas']['LogFacetValue'][];
+      truncated: boolean;
+    };
     LogHistogram: {
       buckets: components['schemas']['LogHistogramBucket'][];
       /** Format: int32 */
@@ -13399,8 +14040,16 @@ export interface components {
     LogRow: {
       /** Format: int32 */
       app_id: number;
+      /** @description Parsed fields of a host agent line, for example http.status, http.path, nginx.request_time, nginx.upstream_failure, journald.unit */
+      attributes: {
+        [key: string]: Untrusted;
+      };
       env: Untrusted;
       exception_class: Untrusted | null;
+      file: Untrusted | null;
+      host: Untrusted | null;
+      /** @description Host entity of a host agent line (unsigned decimal) */
+      host_entity_id: string | null;
       instance: Untrusted | null;
       /** Format: int32 */
       instance_id: number;
@@ -13411,6 +14060,7 @@ export interface components {
         [key: string]: Untrusted;
       };
       message: Untrusted;
+      source: Untrusted;
       stack: Untrusted | null;
       thread: Untrusted;
       trace_id: string | null;
@@ -13420,7 +14070,13 @@ export interface components {
       tx_id: string | null;
     };
     LogSearchFilters: {
+      /** @description Applications (POST /logs/* only): with host_entity_id, the lines of these applications and hosts; neither: every visible application and host */
+      app_id?: number[];
       env?: string;
+      /** @description File path prefix (lines of the host agent) */
+      file?: string;
+      /** @description Host entities, unsigned decimal (POST /logs/* only): the host agent lines of these hosts and the Java lines of the instances running on them (of the applications the caller may see) */
+      host_entity_id?: string[];
       instance_id?: number[];
       /** @description ERROR, WARN or INFO; none or empty: every level */
       level?: string[];
@@ -13433,6 +14089,8 @@ export interface components {
       match?: 'token' | 'substring';
       /** @description Search text */
       q?: string;
+      /** @description Sources: java (Java agent), file (a --log file without a name) or the name given with --log <glob>=<name>, nginx, nginx_error, journald; none: every source */
+      source?: string[];
       trace_id?: string;
       tx_id?: string;
     };
@@ -13452,6 +14110,40 @@ export interface components {
     LogSearchResponse: {
       data: components['schemas']['LogRow'][];
       meta: components['schemas']['QueryMeta'];
+    };
+    LogSource: {
+      /** @description The files that matched */
+      files: components['schemas']['SeenFile'][];
+      /**
+       * Format: date-time
+       * @description The newest line of the source in 24 hours
+       */
+      last_line: string | null;
+      /** Format: int64 */
+      lines_1h: number;
+      /** Format: int64 */
+      lines_24h: number;
+      /** @description log, nginx_access_log, nginx_error_log, journald; unconfigured: lines of a file no applied setting names (local options, an older version) */
+      option: string;
+      /** @description The configured path glob (the units for journald with units); null for the whole journal and for files no setting names */
+      pattern: Untrusted | null;
+      /** @description The source of its lines (file, nginx, nginx_error, journald or a name) */
+      source: Untrusted;
+      /** @description receiving (lines in the last hour), silent (lines in the last 24 hours only), not_seen (no line in 24 hours: a wrong path, a refusal of the host's local policy, an empty file) */
+      state: string;
+    };
+    LogSources: {
+      entity_id: string;
+      /** @description remote or local as the host last said; null when it never reported */
+      mode: string | null;
+      /**
+       * Format: int32
+       * @description The settings version the configured sources come from (0: none)
+       */
+      settings_version: number;
+      sources: components['schemas']['LogSource'][];
+      /** @description More files than 500 */
+      truncated: boolean;
     };
     LoginRequest: {
       password: string;
@@ -13632,7 +14324,7 @@ export interface components {
       from: string;
       /** @description 1 to 10 queries */
       queries: components['schemas']['MetricQueryItem'][];
-      /** @description 10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most 300 steps) */
+      /** @description 10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most 300 steps, never finer than the interval the series are collected at) */
       step?: string;
       /** @description Range end, exclusive, at most 366 days after from */
       to: string;
@@ -15020,6 +15712,18 @@ export interface components {
        */
       up: number | null;
     };
+    OptionProblem: {
+      /** @description A fixed snake_case reason */
+      code: string;
+      /**
+       * Format: int32
+       * @description 1-based line; 0: the whole text
+       */
+      line: number;
+      message: string;
+      /** @description The option name, or empty */
+      option: string;
+    };
     Outage: {
       /** Format: date-time */
       from: string;
@@ -15135,6 +15839,33 @@ export interface components {
       last_attempt_at: string | null;
       name: Untrusted;
     };
+    PreviewRequest: {
+      /** @description The option lines to check; omitted: the options of profile_id */
+      options?: string;
+      /**
+       * Format: uuid
+       * @description A stored profile to preview at its version
+       */
+      profile_id?: string;
+    };
+    PreviewResponse: {
+      collector_version: string;
+      /** @description The configuration a host renders from these options in remote mode (TLS, the collector address of the server, no EC2 detector; the host keeps its own installation settings); null when the options are invalid */
+      config: string | null;
+      /** @description The normalised option lines */
+      lines: string[];
+      problems: components['schemas']['OptionProblem'][];
+      /** @description The body the host gets from GET /host-agent/settings; null when the options are invalid */
+      settings_body: string | null;
+      valid: boolean;
+      /**
+       * Format: int32
+       * @description The settings version the configuration carries (0: not stored)
+       */
+      version: number;
+      /** @description Log paths hosts with the default local policy refuse (outside the default log directories, a file name that does not look like a log) */
+      warnings: components['schemas']['OptionProblem'][];
+    };
     PrivacyJobView: {
       /** Format: int32 */
       app_id: number | null;
@@ -15191,6 +15922,39 @@ export interface components {
       /** Format: double */
       memory_rss_bytes: number | null;
       process: Untrusted;
+    };
+    ProfileResponse: {
+      /** @description The built-in Default: editable, never deleted */
+      built_in: boolean;
+      description: string;
+      /**
+       * Format: int32
+       * @description Hosts it is assigned to
+       */
+      hosts: number;
+      /** Format: uuid */
+      id: string;
+      /** @description The option lines one by one */
+      lines: string[];
+      name: string;
+      /** @description The normalised option lines (install.sh syntax, one option a line, LF ends) */
+      options: string;
+      /**
+       * Format: int32
+       * @description Host tokens whose default profile it is
+       */
+      tokens: number;
+      /** Format: date-time */
+      updated_at: string;
+      /** @description Name of the user of the last change */
+      updated_by: string | null;
+      /**
+       * Format: int32
+       * @description 1 at creation, +1 at every change of the options (the hosts' ETag is <id>-<version>)
+       */
+      version: number;
+      /** @description Log paths a host with the default local policy refuses (log_root_not_default, log_name_not_default): hosts whose policy install.sh --allow-log-root or --allow-log-pattern widened accept them. Empty when there are none */
+      warnings: components['schemas']['OptionProblem'][];
     };
     ProfilingMethodSummary: {
       /** Format: double */
@@ -16036,6 +16800,10 @@ export interface components {
       data: string[];
       meta: components['schemas']['QueryMeta'];
     };
+    ResponseEnvelopeLogFacets: {
+      data: components['schemas']['LogFacets'];
+      meta: components['schemas']['QueryMeta'];
+    };
     ResponseEnvelopeLogHistogram: {
       data: components['schemas']['LogHistogram'];
       meta: components['schemas']['QueryMeta'];
@@ -16268,6 +17036,15 @@ export interface components {
         [key: string]: Untrusted;
       };
       route: string;
+    };
+    SeenFile: {
+      file: Untrusted;
+      /** Format: date-time */
+      last_line: string;
+      /** Format: int64 */
+      lines_1h: number;
+      /** Format: int64 */
+      lines_24h: number;
     };
     ServerHealth: {
       /** Format: int64 */
@@ -16962,6 +17739,22 @@ export interface components {
       reloaded: boolean;
       /** @description Serial number of the certificate, lower-case hex */
       serial: string | null;
+    };
+    TokenDefaultRequest: {
+      /**
+       * Format: uuid
+       * @description The profile; null: the built-in Default
+       */
+      profile_id?: string;
+    };
+    TokenDefaultResponse: {
+      /**
+       * Format: uuid
+       * @description null: the built-in Default
+       */
+      default_profile_id: string | null;
+      /** Format: uuid */
+      token_id: string;
     };
     TopicRow: {
       /** Format: double */
@@ -17936,6 +18729,19 @@ export interface components {
       user?: string;
       version?: string;
     };
+    UpdateProfileRequest: {
+      /** @description Optional: unchanged when omitted */
+      description?: string;
+      /** @description Optional: unchanged when omitted */
+      name?: string;
+      /** @description Optional: unchanged when omitted */
+      options?: string;
+      /**
+       * Format: int32
+       * @description The version the change was made on: 409 version_conflict when the profile changed meanwhile. Optional
+       */
+      version?: number;
+    };
     UsedByView: {
       name: Untrusted;
       target_id: string;
@@ -18855,8 +19661,39 @@ export interface operations {
         nginx_status_url?: string[] | null;
         ca_file?: string | null;
         server_name?: string | null;
+        /** @description The EC2 detector: true --ec2 on, false --ec2 off, omitted --ec2 auto (on when install.sh finds EC2 instance metadata; the preview has no detector) */
         ec2?: boolean | null;
         plaintext?: boolean | null;
+        /** @description Log files to send (ADR-0011 C-340): <glob>[=<source>], an absolute path with * ? [ ] and ** for directories; source default file */
+        log?: string[] | null;
+        nginx_access_log?: string[] | null;
+        nginx_error_log?: string[] | null;
+        /** @description Send the system journal (info and above) */
+        journald?: boolean | null;
+        /** @description The journal units to send (all when empty); implies journald */
+        journald_unit?: string[] | null;
+        /** @description The top processes by CPU and by memory (0 to 50, 0 off; ADR-0011 C-343 (1)) */
+        top_processes?: number | null;
+        /** @description HTTP checks <name>=<url> (at most 20, http or https, no user information; ADR-0011 C-343 (2)) */
+        http_check?: string[] | null;
+        /** @description Receive custom metrics by OTLP on 127.0.0.1:4317 and 4318 */
+        custom_metrics_otlp?: boolean | null;
+        /** @description Receive custom metrics by DogStatsD on this UDP port of 127.0.0.1 */
+        custom_metrics_statsd?: number | null;
+        /** @description The Argos address for remote settings (install.sh --api-url, https://host[:port][/path]; http only with plaintext). Turns on remote settings unless remote_settings is false */
+        api_url?: string | null;
+        /** @description false: --remote-settings off (local mode with an api_url) */
+        remote_settings?: boolean | null;
+        /** @description Extra log directories the local policy allows (--allow-log-root) */
+        allow_log_root?: string[] | null;
+        /** @description Extra log file name patterns the local policy allows (--allow-log-pattern) */
+        allow_log_pattern?: string[] | null;
+        /** @description Features the server may not turn on (--deny-remote): logs, journald, process, http_check, custom_metrics */
+        deny_remote?: string[] | null;
+        /** @description Remote mode: the collection profile whose configuration is shown (default the built-in Default) */
+        profile_id?: string | null;
+        /** @description The port on 127.0.0.1 where the agent serves its own metrics (install.sh --telemetry-port, both modes): 1024 to 65535, not 4317 or 4318; default 8888. The command carries --telemetry-port when it is not 8888 and the configuration uses it; never a remote setting */
+        telemetry_port?: number | null;
       };
       header?: never;
       path?: never;
@@ -18872,6 +19709,166 @@ export interface operations {
         content: {
           'application/json': components['schemas']['EnvelopeHostAgentConfigView'];
         };
+      };
+    };
+  };
+  host_agent_profile_assignments_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['AssignRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAssignResponse'];
+        };
+      };
+    };
+  };
+  host_agent_profiles_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListProfileResponse'];
+        };
+      };
+    };
+  };
+  host_agent_profiles_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['CreateProfileRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeProfileResponse'];
+        };
+      };
+    };
+  };
+  host_agent_profiles_preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['PreviewRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopePreviewResponse'];
+        };
+      };
+    };
+  };
+  host_agent_profiles_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        profileId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeProfileResponse'];
+        };
+      };
+    };
+  };
+  host_agent_profiles_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        profileId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['UpdateProfileRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeProfileResponse'];
+        };
+      };
+    };
+  };
+  host_agent_profiles_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        profileId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
@@ -18941,6 +19938,32 @@ export interface operations {
       };
     };
   };
+  host_agent_tokens_default_profile_update: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        tokenId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['TokenDefaultRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeTokenDefaultResponse'];
+        };
+      };
+    };
+  };
   host_agents_state: {
     parameters: {
       query?: never;
@@ -18953,6 +19976,32 @@ export interface operations {
     requestBody?: {
       content: {
         'application/json': components['schemas']['HostAgentStateRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostAgentRow'];
+        };
+      };
+    };
+  };
+  host_agents_rebind: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['HostAgentRebindRequest'];
       };
     };
     responses: {
@@ -20442,7 +21491,10 @@ export interface operations {
   };
   admin_teams_entities_list: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description database (default) or host */
+        kind?: string | null;
+      };
       header?: never;
       path: {
         teamId: string;
@@ -20464,7 +21516,10 @@ export interface operations {
   };
   admin_teams_entities_replace: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description database (default) or host */
+        kind?: string | null;
+      };
       header?: never;
       path: {
         teamId: string;
@@ -25272,6 +26327,63 @@ export interface operations {
       };
     };
   };
+  host_agent_settings_get: {
+    parameters: {
+      query?: {
+        /** @description The host name the host agent reports (host.name) */
+        host?: string | null;
+        /** @description The EC2 instance id (i-...), when on EC2; checked, never merged */
+        instance_id?: string | null;
+      };
+      header?: {
+        /** @description The ETag of the settings the host runs */
+        'If-None-Match'?: string | null;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The settings body */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/plain': string;
+        };
+      };
+      /** @description Not modified (If-None-Match) */
+      304: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  host_agent_settings_status: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'text/plain': string;
+      };
+    };
+    responses: {
+      /** @description No Content */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   hosts_list: {
     parameters: {
       query?: {
@@ -25316,6 +26428,97 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeHostDetail'];
+        };
+      };
+    };
+  };
+  hosts_agent_health: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostAgentHealth'];
+        };
+      };
+    };
+  };
+  hosts_checks: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostHttpChecks'];
+        };
+      };
+    };
+  };
+  hosts_log_sources: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeLogSources'];
+        };
+      };
+    };
+  };
+  hosts_processes: {
+    parameters: {
+      query?: {
+        at?: string | null;
+        sort?: string | null;
+      };
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeHostProcesses'];
         };
       };
     };
@@ -26159,6 +27362,108 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ResponseEnvelopeListLivePulse'];
+        };
+      };
+    };
+  };
+  logs_export_all: {
+    parameters: {
+      query?: {
+        /** @description csv (the only format; may be omitted) */
+        format?: 'json' | 'csv';
+        /** @description IANA time zone of the CSV times (UTC by default) */
+        tz?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['LogSearchRequest'];
+      };
+    };
+    responses: {
+      /** @description The export */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+    };
+  };
+  logs_facets: {
+    parameters: {
+      query: {
+        /** @description Range start, ISO-8601 UTC */
+        from: string;
+        /** @description Range end, exclusive */
+        to: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeLogFacets'];
+        };
+      };
+    };
+  };
+  logs_histogram_all: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['LogSearchRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ResponseEnvelopeLogHistogram'];
+        };
+      };
+    };
+  };
+  logs_search_all: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['LogSearchRequest'];
+      };
+    };
+    responses: {
+      /** @description A page */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LogSearchResponse'];
         };
       };
     };

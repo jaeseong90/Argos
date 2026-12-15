@@ -201,6 +201,13 @@ class LogsIngestIT {
         .isEqualTo("java.lang.IllegalStateException");
     assertThat(error.path("stack").asString()).contains("\tat com.shop.Pay.run");
     assertThat(error.path("mdc").path("tenant").asString()).isEqualTo("password=****");
+    // ADR-0011 C-340: a Java agent line is source java, of no host and file, without attributes
+    assertThat(error.path("source").asString()).isEqualTo("java");
+    assertThat(
+            error.path("host_entity_id").isNull() || error.path("host_entity_id").isMissingNode())
+        .isTrue();
+    assertThat(error.path("file").isNull() || error.path("file").isMissingNode()).isTrue();
+    assertThat(error.path("attributes").isEmpty()).isTrue();
 
     assertThat(search(Map.of("level", List.of("ERROR")))).hasSize(1);
     assertThat(search(Map.of("q", "payment", "match", "token")))

@@ -137,3 +137,31 @@
   font-size: var(--fs-sm);
   white-space: pre;
 }
+
+/* A host of the profile assignment list: its name, then its current profile and state. */
+.integrations-assign-host {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+}
+
+/* The install mode switch and the remote installation's policy fields. */
+.integrations-install-mode {
+  margin-bottom: var(--space-2);
+}
+
+.integrations-os {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.integrations-os th,
+.integrations-os td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}

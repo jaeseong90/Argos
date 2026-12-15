@@ -57,6 +57,7 @@ import {
   DatabasesEventsQ,
   DatabasesRecommendationsQ,
   ErrorsQ,
+  GlobalLogsQ,
   InstanceQ,
   LogsQ,
   MaintenanceQ,
@@ -131,6 +132,7 @@ export type ScreenLabel =
   | 'reports'
   | 'report'
   | 'logs'
+  | 'globalLogs'
   | 'slos'
   | 'slo'
   | 'incidents'
@@ -226,6 +228,13 @@ export interface ScreenDef {
    * shows the badge before that setting is read.
    */
   readonly beta?: boolean;
+  /**
+   * An application screen's global screen (ADR-0011 C-340): the side menu opens it instead of the
+   * application screen when no application can be chosen (no route application and no recent
+   * one) and while it is the current screen. The logs screen's is the logs of every application
+   * and host.
+   */
+  readonly globalAlternative?: string;
 }
 
 export const SCREENS: readonly ScreenDef[] = [
@@ -1377,7 +1386,25 @@ export const SCREENS: readonly ScreenDef[] = [
     permission: 'view',
     owner: 'C-280 (F-S13)',
     unusedControls: ['kind'],
+    globalAlternative: 'global-logs',
     load: () => import('../features/logs').then((m) => m.LogsPage),
+  },
+  // The lines of every application and host the user may see (ADR-0011 C-340): Java agent lines
+  // and the host agent's files, nginx logs and journal, with source, host and file filters. Not a
+  // menu item of its own: the Logs item opens it when no application is chosen, the host screen's
+  // "View logs" link opens it for one host.
+  {
+    id: 'global-logs',
+    path: 'logs',
+    scope: 'global',
+    label: 'globalLogs',
+    schema: GlobalLogsQ,
+    area: 'logs',
+    menu: false,
+    permission: 'view',
+    owner: 'C-340',
+    unusedControls: ['kind'],
+    load: () => import('../features/logs').then((m) => m.GlobalLogsPage),
   },
   {
     id: 'error-detail',

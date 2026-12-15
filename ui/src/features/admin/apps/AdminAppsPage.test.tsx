@@ -384,4 +384,49 @@ describe('install guide (05 §2.11-7)', () => {
       '-Dargos.app.env=stage',
     );
   });
+  it('T-UI-653 checks the download against the SHA-256 the server publishes (ADR-0011 C-339 (7))', async () => {
+    const tgz = 'ab'.repeat(32);
+    const jar = 'cd'.repeat(32);
+    stub.on('GET /api/v1/about', () =>
+      envelope({
+        version: '0.1.0',
+        commit: 'abc1234',
+        protocol_version: 1,
+        agent_versions: [],
+        uptime_s: 1,
+        support_policy_url: null,
+        agent_download: { version: '0.1.0', tarball_sha256: tgz, jar_sha256: jar },
+      }),
+    );
+    renderApps('/admin/apps?app=1');
+    await ready();
+    const guide = await screen.findByTestId('admin-install', {}, FIND);
+    await waitFor(() => {
+      expect(within(guide).getByTestId('admin-install-download')).toHaveTextContent(
+        `echo '${tgz} argos-agent.tar.gz' | sha256sum -c -`,
+      );
+    }, FIND);
+    expect(within(guide).getByTestId('admin-install-checksum')).toBeInTheDocument();
+    expect(within(guide).getByTestId('admin-install-install')).toHaveTextContent(
+      `--jar-sha256 ${jar}`,
+    );
+    expect(within(guide).getByTestId('admin-install-upgrade')).toHaveTextContent(
+      `sudo ./argos-agent/install.sh --jar-sha256 ${jar}`,
+    );
+    // The test page runs on http://localhost: the guide asks for HTTPS.
+    expect(within(guide).getByTestId('admin-install-http-warning')).toHaveTextContent('HTTPS');
+  });
+
+  it('T-UI-653 says so when the server states no checksum', async () => {
+    renderApps('/admin/apps?app=1');
+    await ready();
+    const guide = await screen.findByTestId('admin-install', {}, FIND);
+    expect(
+      await within(guide).findByTestId('admin-install-checksum-unknown', {}, FIND),
+    ).toBeInTheDocument();
+    expect(within(guide).getByTestId('admin-install-download')).not.toHaveTextContent('sha256sum');
+    expect(within(guide).getByTestId('admin-install-install')).not.toHaveTextContent(
+      '--jar-sha256',
+    );
+  });
 });

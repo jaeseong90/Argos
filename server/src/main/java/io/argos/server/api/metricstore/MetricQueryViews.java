@@ -25,7 +25,7 @@ public final class MetricQueryViews {
    * @param from range start (ISO-8601 UTC)
    * @param to range end, exclusive, at most 366 days after {@code from}
    * @param step 10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most 300
-   *     steps, at least the source's grid)
+   *     steps, at least the source's grid and the series' collection interval, ADR-0011 C-345 (2))
    * @param queries the queries
    */
   @Schema(name = "MetricQueryRequest")
@@ -45,7 +45,7 @@ public final class MetricQueryViews {
           @Schema(
               description =
                   "10s, 30s, 1m, 5m, 15m, 30m, 1h, 3h, 6h, 12h or 1d; absent: automatic (at most"
-                      + " 300 steps)")
+                      + " 300 steps, never finer than the interval the series are collected at)")
           @Nullable String step,
       @JsonProperty("queries")
           @Schema(requiredMode = RequiredMode.REQUIRED, description = "1 to 10 queries")

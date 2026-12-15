@@ -319,4 +319,80 @@ class MetricQueryPlannerTest {
     assertThat(fine.buckets()).isEqualTo(720);
     assertThat(MetricQueryPlanner.maxSeries(fine)).isEqualTo(263);
   }
+
+  @Test
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-849 the automatic step is never finer than the series' collection interval (ADR-0011"
+          + " C-345 (2)): 15 s host agent points over 5 minutes and 1 hour get 30 s buckets (not"
+          + " 10 s with every third empty), 30 s checks 30 s, 45 s points 1 min; an unknown or a"
+          + " finer interval keeps the level's granularity; the bucket bound still decides over"
+          + " long ranges; an explicit step is never changed")
+  void intervalFloor() {
+    Instant from5m = NOW.minus(Duration.ofMinutes(5));
+    Duration s10 = Duration.ofSeconds(10);
+    Duration s15 = Duration.ofSeconds(15);
+    Duration s30 = Duration.ofSeconds(30);
+    assertThat(MetricQueryPlanner.autoStep(TableLevel.RAW, from5m, NOW, null)).isEqualTo(s10);
+    assertThat(MetricQueryPlanner.autoStep(TableLevel.RAW, from5m, NOW, s10)).isEqualTo(s10);
+    assertThat(MetricQueryPlanner.autoStep(TableLevel.RAW, from5m, NOW, s15)).isEqualTo(s30);
+    assertThat(MetricQueryPlanner.autoStep(TableLevel.RAW, from5m, NOW, s30)).isEqualTo(s30);
+    assertThat(MetricQueryPlanner.autoStep(TableLevel.RAW, from5m, NOW, Duration.ofSeconds(45)))
+        .isEqualTo(Duration.ofMinutes(1));
+    assertThat(
+            MetricQueryPlanner.autoStep(TableLevel.RAW, NOW.minus(Duration.ofHours(1)), NOW, s15))
+        .isEqualTo(s30);
+    assertThat(
+            MetricQueryPlanner.autoStep(TableLevel.RAW, NOW.minus(Duration.ofHours(6)), NOW, s15))
+        .as("300 buckets at most: 5 min, as without the interval")
+        .isEqualTo(Duration.ofMinutes(5));
+    assertThat(
+            MetricQueryPlanner.autoStep(TableLevel.MINUTE, NOW.minus(Duration.ofDays(1)), NOW, s30))
+        .isEqualTo(Duration.ofMinutes(5));
+    assertThat(MetricQueryPlanner.autoStep(TableLevel.RAW, from5m, NOW, Duration.ofDays(2)))
+        .as("no step is that coarse: the coarsest")
+        .isEqualTo(Duration.ofDays(1));
+
+    SourcePlan auto =
+        MetricQueryPlanner.plan(last(Duration.ofMinutes(5)), sources, sources.metrics(), null);
+    assertThat(auto.step()).isEqualTo(s10);
+    SourcePlan host =
+        MetricQueryPlanner.withInterval(
+            auto, last(Duration.ofMinutes(5)), s15, sources, sources.metrics(), null);
+    assertThat(host.step()).isEqualTo(s30);
+    assertThat(host.buckets()).isEqualTo(10);
+    assertThat(
+            MetricQueryPlanner.withInterval(
+                auto, last(Duration.ofMinutes(5)), null, sources, sources.metrics(), null))
+        .isSameAs(auto);
+    MetricQuery explicit =
+        query(
+            Map.of(),
+            Aggregation.AVG,
+            Aggregation.AVG,
+            List.of(),
+            NOW.minus(Duration.ofMinutes(5)),
+            NOW,
+            s10);
+    SourcePlan asked = MetricQueryPlanner.plan(explicit, sources, sources.metrics(), null);
+    assertThat(
+            MetricQueryPlanner.withInterval(asked, explicit, s15, sources, sources.metrics(), null))
+        .as("an explicit step is the caller's")
+        .isSameAs(asked);
+  }
+
+  @Test
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-849a the measured interval: the 90th percentile spacing with at least three spacings,"
+          + " none for fewer or a non-positive spacing, at most one day")
+  void measuredInterval() {
+    assertThat(SeriesIntervals.interval(15L, 40L)).isEqualTo(Duration.ofSeconds(15));
+    assertThat(SeriesIntervals.interval(31L, 3L)).isEqualTo(Duration.ofSeconds(31));
+    assertThat(SeriesIntervals.interval(15L, 2L)).isNull();
+    assertThat(SeriesIntervals.interval(0L, 50L)).isNull();
+    assertThat(SeriesIntervals.interval(null, 50L)).isNull();
+    assertThat(SeriesIntervals.interval(15L, null)).isNull();
+    assertThat(SeriesIntervals.interval(200_000L, 5L)).isEqualTo(Duration.ofDays(1));
+  }
 }

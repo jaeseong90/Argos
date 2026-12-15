@@ -130,4 +130,34 @@ class DeletionQueriesTest {
         .isEqualTo(
             "SELECT toString(count()) FROM argos.logs WHERE toDate(ts) = '2026-11-20' AND c");
   }
+
+  @Test
+  @DisplayName(
+      "T-SV-760 logs of a host agent (ADR-0011 C-340): a user id also as a whole attribute value;"
+          + " an address also as the client address attribute, compared as an address, and inside"
+          + " any attribute value, full and masked form")
+  void hostLogAttributes() {
+    String user =
+        DeletionQueries.logsCondition(PARAMS, DAY, new UserId("bob42", Map.of()), null, "1", "");
+    assertThat(user).contains("has(mapValues(attributes), unhex('626f623432'))");
+    String ip =
+        DeletionQueries.logsCondition(
+            PARAMS, DAY, new Ip(CidrRange.literal("192.0.2.77").orElseThrow()), null, "1", "");
+    assertThat(ip)
+        .contains(
+            "toIPv6OrNull(attributes['network.client.ip']) IN (toIPv6('192.0.2.77'),"
+                + " toIPv6('192.0.2.0'))")
+        .contains(
+            "arrayExists(v -> position(v, '192.0.2.77') > 0 OR position(v, '192.0.2.0') > 0,"
+                + " mapValues(attributes))");
+    String v6 =
+        DeletionQueries.logsCondition(
+            PARAMS,
+            DAY,
+            new Ip(CidrRange.literal("2001:db8:77:1::5").orElseThrow()),
+            null,
+            "1",
+            "");
+    assertThat(v6).contains("toIPv6('2001:db8:77:0:0:0:0:0')");
+  }
 }

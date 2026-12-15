@@ -26,9 +26,10 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Host aliases between the host agent, the EC2 integration and the Java agent's Hello (ADR-0011
- * C-336, docs/27 section 3.3 item 6): whichever producer comes first creates the host entity, the
- * others resolve {@code ec2:<instance id>} and the OS host name to it, and a Java agent Hello with
- * a custom EC2 host name runs on that entity instead of creating a second host.
+ * C-336, docs/27 section 3.3 item 6, C-339 (2)): the host agent's host name entity takes the alias
+ * {@code ec2:<instance id>} only while it is free; when the EC2 integration (or another host) holds
+ * it, the reports stay on the host name entity with the tag {@code ec2_instance_id} and nothing is
+ * merged (a host token cannot move its reports onto an entity it does not own).
  */
 class HostAliasTest {
 
@@ -84,18 +85,42 @@ class HostAliasTest {
   @Test
   @DisplayName(
       "T-SV-678a: the EC2 integration first: the host agent's report with a custom host name"
-          + " lands on the EC2 entity (its name kept) and the Java agent Hello runs on it too")
+          + " stays on its host name entity with the tag ec2_instance_id, no alias, no merge"
+          + " (ADR-0011 C-339 (2)); the EC2 entity keeps its name and alias")
   void ec2First() {
     long ec2 = ec2Host();
     long reported =
         resolver.resolve("orders-api-01", "prod", Map.of("os", "Rocky Linux 9"), INSTANCE_ID, T0);
-    assertThat(reported).isEqualTo(ec2);
+    assertThat(reported)
+        .isNotEqualTo(ec2)
+        .isEqualTo(EntityIds.of(EntityKind.HOST, "orders-api-01"));
+    assertThat(catalog.find(reported).orElseThrow().tags())
+        .containsEntry(HostEntityResolver.EC2_INSTANCE_TAG, INSTANCE_ID)
+        .doesNotContainKey(HostEntityResolver.AWS_INSTANCE_TAG);
+    assertThat(catalog.aliasesOf(reported)).isEmpty();
     assertThat(catalog.find(ec2).orElseThrow().name()).isEqualTo("orders-api (Name tag)");
-    assertThat(catalog.resolveId(EntityKind.HOST, "orders-api-01")).isEqualTo(ec2);
+    assertThat(catalog.resolveId(EntityKind.HOST, "ec2:" + INSTANCE_ID)).isEqualTo(ec2);
     hello("orders-api-01");
     assertThat(catalog.targets(EntityDiscovery.instanceId(70), RelationKind.RUNS_ON))
-        .containsExactly(ec2);
-    assertThat(catalog.find(EntityIds.of(EntityKind.HOST, "orders-api-01"))).isEmpty();
+        .containsExactly(reported);
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-708: a second host agent host claiming an instance id another host holds is not"
+          + " merged: its own entity, tag ec2_instance_id; the first host keeps the alias")
+  void instanceIdHeldByAnotherHost() {
+    long first = resolver.resolve("orders-api-01", "prod", Map.of(), INSTANCE_ID, T0);
+    long second = resolver.resolve("intruder-01", "prod", Map.of(), INSTANCE_ID, T0);
+    assertThat(second).isNotEqualTo(first);
+    assertThat(catalog.resolveId(EntityKind.HOST, "ec2:" + INSTANCE_ID)).isEqualTo(first);
+    assertThat(catalog.find(second).orElseThrow().tags())
+        .containsEntry(HostEntityResolver.EC2_INSTANCE_TAG, INSTANCE_ID);
+    assertThat(catalog.find(first).orElseThrow().tags())
+        .containsEntry(HostEntityResolver.AWS_INSTANCE_TAG, INSTANCE_ID);
+    // the first host reporting again keeps its alias and tag
+    assertThat(resolver.resolve("orders-api-01", "prod", Map.of(), INSTANCE_ID, T0))
+        .isEqualTo(first);
   }
 
   @Test

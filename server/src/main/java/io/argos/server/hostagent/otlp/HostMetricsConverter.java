@@ -78,12 +78,23 @@ public final class HostMetricsConverter {
   /** An nginx label value ({@code host:port}). */
   public static final Pattern NGINX_LABEL = Pattern.compile("[A-Za-z0-9._\\-\\[\\]:]{1,128}");
 
+  /**
+   * File system types never stored (pseudo file systems and, ADR-0011 C-341 (5), read-only images:
+   * a mounted ISO, squashfs or erofs image is always full and would fire the disk templates). The
+   * template excludes the same types in the collector; this list also guards an older or edited
+   * configuration.
+   */
   private static final Set<String> SKIPPED_FS_TYPES =
       Set.of(
           "tmpfs",
           "devtmpfs",
           "overlay",
           "squashfs",
+          "iso9660",
+          "udf",
+          "erofs",
+          "cramfs",
+          "efivarfs",
           "proc",
           "sysfs",
           "cgroup",
@@ -103,6 +114,11 @@ public final class HostMetricsConverter {
           "binfmt_misc",
           "devpts",
           "ramfs");
+
+  /** Whether points of a file system of {@code type} are never stored. */
+  public static boolean skippedFileSystem(String type) {
+    return SKIPPED_FS_TYPES.contains(type);
+  }
 
   private static final Map<String, String> CPU_STATES =
       Map.of(

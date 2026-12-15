@@ -17,6 +17,7 @@ import io.argos.server.alert.templates.TemplateService;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorBody;
 import io.argos.server.api.error.ErrorCode;
+import io.argos.server.api.query.SourceSelector;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.metricstore.api.MetricKind;
 import io.argos.server.metricstore.api.MetricQuery;
@@ -198,6 +199,34 @@ class MetricQueryRulesTest {
     assertThat(p.values()).isEqualTo(p.groups().get(0).values());
     assertThat(p.groupsTruncated()).isFalse();
     assertThat(Arrays.asList(p.groups().get(1).values().toArray())).contains((Object) null);
+  }
+
+  @Test
+  @DisplayName(
+      "T-SV-133a the metric query preview asks only for steps the store accepts: the 7-day preview"
+          + " of the rule editor uses 1h buckets (not 34 minutes), 2 days 15m, a 10-minute window"
+          + " 15m, a window longer than a day 1d")
+  void metricPreviewStepIsAcceptedByTheStore() {
+    FakeStore store = new FakeStore();
+    RulePreviewService previews =
+        new RulePreviewService(() -> null, Clock.fixed(NOW, ZoneOffset.UTC), () -> store);
+    previews.preview(rule(), 7, null);
+    MetricQuery q = store.last.get();
+    assertThat(q.step()).isEqualTo(Duration.ofHours(1));
+    assertThat(Duration.between(q.from(), q.to())).isEqualTo(Duration.ofDays(7));
+    assertThat(RulePreviewService.metricStep(2, 1)).isEqualTo(Duration.ofMinutes(5));
+    assertThat(RulePreviewService.metricStep(1, 2)).isEqualTo(Duration.ofMinutes(15));
+    assertThat(RulePreviewService.metricStep(10, 1)).isEqualTo(Duration.ofMinutes(15));
+    assertThat(RulePreviewService.metricStep(2 * 1440, 1)).isEqualTo(Duration.ofDays(1));
+    for (int days = 1; days <= RulePreviewService.MAX_DAYS; days++) {
+      for (long window = 1; window <= 1440; window++) {
+        Duration step = RulePreviewService.metricStep(window, days);
+        assertThat(SourceSelector.STEPS).contains(step);
+        assertThat(step.toMinutes()).isGreaterThanOrEqualTo(window);
+        assertThat(days * 1440L / step.toMinutes())
+            .isLessThanOrEqualTo(RulePreviewService.MAX_METRIC_POINTS);
+      }
+    }
   }
 
   @Test

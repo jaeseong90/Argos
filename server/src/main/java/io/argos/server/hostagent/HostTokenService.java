@@ -17,10 +17,13 @@ import io.argos.server.storage.postgres.hostagent.HostTokenRepository.StoredHost
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +42,11 @@ import org.springframework.stereotype.Service;
  * <ul>
  *   <li>The token text exists only in {@link Issued} (the issuance response) and in locals of the
  *       intake's authentication; PostgreSQL holds the SHA-256 hex and the display prefix.
+ *   <li>A token expires after {@value #DEFAULT_EXPIRES_IN_DAYS} days unless the administrator
+ *       chooses 1 to {@value #MAX_EXPIRES_IN_DAYS} days or explicitly no expiry (ADR-0011 C-339
+ *       (5)); the token expiry gauges include host tokens ({@code TokenExpiryJob}).
+ *   <li>A token may give its hosts teams (0 or more, chosen at issuance, ADR-0011 C-341 (1)): a
+ *       host bound to the token gets them when it is bound.
  *   <li>The lookup caches a found token for 60 s and an unknown hash for 10 s. A revocation through
  *       this service drops the token from the cache at once; a revocation in another process (or an
  *       expiry) is picked up by {@link #watchRevocations} within 2 s, so a revoked token is refused
@@ -52,6 +60,12 @@ public class HostTokenService {
 
   /** Longest expiry an administrator may choose. */
   public static final int MAX_EXPIRES_IN_DAYS = 3650;
+
+  /** Expiry of a token issued without a choice (ADR-0011 C-339 (5)). */
+  public static final int DEFAULT_EXPIRES_IN_DAYS = 365;
+
+  /** Most teams of one token. */
+  public static final int MAX_TEAMS = 20;
 
   /** Longest token name. */
   public static final int MAX_NAME_CHARS = 64;
@@ -100,13 +114,30 @@ public class HostTokenService {
   }
 
   /**
+   * Issues a token that expires after {@value #DEFAULT_EXPIRES_IN_DAYS} days, without teams.
+   *
+   * @param expiresInDays 1 to {@value #MAX_EXPIRES_IN_DAYS}, or null for the default
+   */
+  public Issued issue(Actor actor, String name, @Nullable Integer expiresInDays) {
+    return issue(actor, name, expiresInDays, false, List.of());
+  }
+
+  /**
    * Issues a token.
    *
    * @param name the administrator's label, 1 to {@value #MAX_NAME_CHARS} characters
-   * @param expiresInDays 1 to {@value #MAX_EXPIRES_IN_DAYS}, or null for no expiry
-   * @throws ApiException 400 {@code invalid_request} for a bad name or expiry
+   * @param expiresInDays 1 to {@value #MAX_EXPIRES_IN_DAYS}, or null for the default ({@value
+   *     #DEFAULT_EXPIRES_IN_DAYS}) unless {@code noExpiry}
+   * @param noExpiry the explicit choice of a token that never expires (no {@code expiresInDays})
+   * @param teams the teams the token gives its hosts (at most {@value #MAX_TEAMS})
+   * @throws ApiException 400 {@code invalid_request} for a bad name, expiry or team
    */
-  public Issued issue(Actor actor, String name, @Nullable Integer expiresInDays) {
+  public Issued issue(
+      Actor actor,
+      String name,
+      @Nullable Integer expiresInDays,
+      boolean noExpiry,
+      List<UUID> teams) {
     String label = name == null ? "" : name.strip();
     if (label.isEmpty() || label.length() > MAX_NAME_CHARS || hasControl(label)) {
       throw new ApiException(ErrorCode.INVALID_REQUEST, "name must be 1 to 64 characters")
@@ -117,18 +148,45 @@ public class HostTokenService {
               ErrorCode.INVALID_REQUEST, "expires_in_days must be from 1 to 3650 days")
           .detail("expires_in_days", "out_of_range");
     }
+    if (noExpiry && expiresInDays != null) {
+      throw new ApiException(
+              ErrorCode.INVALID_REQUEST, "expires_in_days and no_expiry exclude each other")
+          .detail("expires_in_days", "conflict");
+    }
+    Set<UUID> teamIds = new LinkedHashSet<>(teams == null ? List.of() : teams);
+    if (teamIds.contains(null)) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "A team id is missing")
+          .detail("teams", "invalid");
+    }
+    if (teamIds.size() > MAX_TEAMS) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "At most " + MAX_TEAMS + " teams")
+          .detail("teams", "too_many");
+    }
     Instant now = clock.instant();
     String token = HostTokens.generate();
     UUID id = UUID.randomUUID();
     String prefix = HostTokens.displayPrefix(token);
-    Instant expiresAt = expiresInDays == null ? null : now.plus(Duration.ofDays(expiresInDays));
-    repository.insert(id, label, HostTokens.hash(token), prefix, userId(actor), now, expiresAt);
+    Instant expiresAt =
+        noExpiry
+            ? null
+            : now.plus(
+                Duration.ofDays(expiresInDays == null ? DEFAULT_EXPIRES_IN_DAYS : expiresInDays));
+    Set<UUID> missing =
+        repository.insert(
+            id, label, HostTokens.hash(token), prefix, userId(actor), now, expiresAt, teamIds);
+    if (!missing.isEmpty()) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "A team does not exist")
+          .detail("teams", "not_found");
+    }
     unknown.invalidateAll();
     StoredHostToken stored = repository.find(id).orElseThrow();
     Map<String, Object> after = new LinkedHashMap<>();
     after.put("name", label);
     after.put("token_prefix", prefix);
     after.put("expires_at", expiresAt == null ? "never" : expiresAt.toString());
+    List<String> teamTexts = new ArrayList<>();
+    teamIds.forEach(t -> teamTexts.add(t.toString()));
+    after.put("teams", teamTexts);
     audit.record(
         AuditEvent.HOST_TOKEN_ISSUED,
         actor,
@@ -143,6 +201,21 @@ public class HostTokenService {
   /** The tokens, newest first. */
   public List<StoredHostToken> list() {
     return repository.list();
+  }
+
+  /** The teams of every token, by token (the token list). */
+  public Map<UUID, List<HostTokenRepository.TokenTeam>> teams() {
+    return repository.allTeams();
+  }
+
+  /** The teams of one token. */
+  public Set<UUID> teams(UUID tokenId) {
+    return repository.teams(tokenId);
+  }
+
+  /** The token {@code id} (not the cache). */
+  public Optional<StoredHostToken> get(UUID id) {
+    return repository.find(id);
   }
 
   /**

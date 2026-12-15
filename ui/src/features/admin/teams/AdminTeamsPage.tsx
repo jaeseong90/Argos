@@ -4,7 +4,8 @@
 // and service counts; create, rename, delete; the selected team's members (a user may be in several
 // teams), its services (applications and application groups, as the grants of a user with selected
 // access), its databases with the number of its network devices (read only: a device names its
-// teams, ADR-0011 C-307 PD-5) and its notification settings (the notification lane's tab). A
+// teams, ADR-0011 C-307 PD-5), its hosts (ADR-0011 C-341 (1)) and its notification settings (the
+// notification lane's tab). A
 // member with selected access sees its personal grants plus the services of its teams; a change of
 // members or services ends the sessions of the members whose applications change (the server
 // decides). Administrators only (`users.manage`). Team names, descriptions, user names and group
@@ -53,6 +54,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { AppAccessField, type AccessDraft } from '../users/AppAccessField';
 
 import { TeamDatabasesTab } from './TeamDatabasesTab';
+import { TeamHostsTab } from './TeamHostsTab';
 import { TeamNetworkDevices } from './TeamNetworkDevices';
 import { TeamNotificationsTab } from './TeamNotificationsTab';
 
@@ -590,6 +592,8 @@ function TeamDetailCard({
               <TeamDatabasesTab teamId={team.id} />
               <TeamNetworkDevices team={team} />
             </>
+          ) : tab === 'hosts' ? (
+            <TeamHostsTab team={team} />
           ) : (
             <TeamNotificationsTab teamId={team.id} />
           )}

@@ -26,6 +26,33 @@ public final class MetricStoreLimits {
    */
   public static final int MAX_SERIES_TOTAL = 600_000;
 
+  /**
+   * Share of {@link #MAX_SERIES_TOTAL} the host agent's series ({@code host_*}, {@code nginx_*})
+   * may take (ADR-0011 C-339 (3)): the rest stays for database monitoring, network devices, AWS and
+   * Kafka.
+   */
+  public static final double HOST_AGENT_SHARE = 0.5;
+
+  /**
+   * Default active host agent series of one host entity ({@code argos.host-agent.max-series-per-
+   * host}, ADR-0011 C-339 (3)).
+   */
+  public static final int MAX_HOST_AGENT_SERIES_PER_ENTITY = 500;
+
+  /**
+   * Default active {@code custom_*} series of one host entity ({@code
+   * argos.host-agent.max-custom-series-per-host}, docs/27 section 3.3.12, ADR-0011 C-343 (3)),
+   * apart from {@link #MAX_HOST_AGENT_SERIES_PER_ENTITY}.
+   */
+  public static final int MAX_CUSTOM_SERIES_PER_ENTITY = 1_000;
+
+  /**
+   * Distinct {@code custom_*} names at most (a fifth of {@link #MAX_NAMES}): names are never
+   * forgotten, so the local custom metrics of many hosts must not fill the dictionary that every
+   * integration shares.
+   */
+  public static final int MAX_CUSTOM_NAMES = 2_000;
+
   /** Distinct metric names in the dictionary. */
   public static final int MAX_NAMES = 10_000;
 
@@ -41,8 +68,19 @@ public final class MetricStoreLimits {
   /** Points per ClickHouse block. */
   public static final int FLUSH_POINTS = 50_000;
 
-  /** How often {@code metric_series.last_seen} is persisted for active series. */
+  /**
+   * How far an active series' arrival may run ahead of its persisted {@code
+   * metric_series.last_seen} before it is written again.
+   */
   public static final Duration LAST_SEEN_PERSIST = Duration.ofHours(1);
+
+  /**
+   * How often the writer looks for series to persist. The persisted {@code last_seen} of a live
+   * series then lags its arrival by at most {@link #LAST_SEEN_PERSIST} plus this, which the query
+   * slack ({@code MetricQueryEngine.LAST_SEEN_SLACK}) must cover: an hourly check let it lag up to
+   * two hours, so short queries missed live series (ADR-0011 C-345, found 2026-12-15).
+   */
+  public static final Duration LAST_SEEN_PERSIST_CHECK = Duration.ofMinutes(1);
 
   /** Oldest accepted point (older points are invalid: {@code timestamp}). */
   public static final Duration MAX_POINT_AGE = Duration.ofHours(24);

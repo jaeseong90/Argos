@@ -212,6 +212,8 @@ CLI    argos-admin token create|issue --app --env [--expires-days n](생략 시 
 
 차단 상태는 메모리에만 둔다(서버 재시작 시 초기화 허용). 관리 화면 "수집 상태"에 차단 IP 목록 표시.
 
+**호스트 에이전트 OTLP의 인증 실패는 따로 센다**(ADR-0011 C-339 (1), docs/27 3.3.9.1). 같은 수집 포트의 OTLP `MetricsService`는 위 IP 차단기(Java 수집기 빈)를 쓰지 않고 앞단 `HostAuthFailures`의 OTLP 전용 IP 계수기(같은 임계·차단 시간)를 쓴다. 토큰 없음·형식 오류·모르는 토큰·앱 토큰만 IP에 센다. 알려진 호스트 토큰(폐기·만료)의 실패는 IP에 세지 않고 토큰마다 시간당 감사 `AGENT_AUTH_FAILED` 1행(대상 = 토큰 접두사)만 남긴다. 그래서 폐기한 토큰을 계속 쓰는 호스트(수집기는 15초마다 파이프라인마다 보냄)가 같은 NAT·호스트 뒤 Java 에이전트를 막지 않고, 모르는 토큰 폭주로 막힌 IP도 OTLP에서만 막힌다. 차단 응답은 위와 같은 `RESOURCE_EXHAUSTED` + `auth_blocked`.
+
 ### 2.6 에이전트 측 보관·마스킹
 
 | 방식 | 설정 | 동작 |
@@ -478,6 +480,22 @@ COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EX
 | 내려받기 | 관리자 + 앱 범위, 세그먼트마다 인증한 뒤 스트리밍 복호화(`application/gzip`, `Content-Disposition: attachment; filename="heapdump-<instance>-<UTC>.hprof.gz"`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`), HEAVY 레이트 리밋, 감사 HEAP_DUMP_DOWNLOADED. 분석은 Eclipse MAT·VisualVM(Argos는 분석하지 않음) |
 | 보존·삭제 | `argos.retention.heap-dumps-days`(7일, 1~30) 뒤 파일·키 삭제(`expired`), 관리자 삭제(HEAP_DUMP_DELETED). 대기 15분 넘은 요청은 `no_upload`, 서버 재기동 중 끊긴 업로드는 `server_restarted`로 실패 처리하고 남은 조각 파일을 지운다 |
 
+### 5.9 호스트 에이전트 원격 수집 설정: 호스트 쪽(SEC-146, ADR-0011 C-342, docs/27 3.3.13)
+
+서버 쪽 끝점·프로필 규칙은 SEC-145(7.6, docs/27 3.3.11). 호스트는 서버를 믿지 않는다: 설정 본문은 데이터일 뿐이고 무엇을 할 수 있는지는 호스트 root가 정한다.
+
+| 위협 | 대책 |
+|---|---|
+| 서버 계정·관리자 세션 탈취로 비밀 파일을 읽게 하거나 다른 곳으로 보냄 | 본문은 수집 옵션만(설치 옵션이 한 줄이라도 있으면 전체 거부), 전송 대상·토큰·CA·TLS·내보내기는 템플릿과 `install.conf`(root 0644)에서만. 로컬 정책(`/etc/argos-host-agent/policy`, root 0644)의 기능 스위치·로그 디렉터리·이름 패턴과 고정 거부 목록(`/etc/shadow*`·`/etc/gshadow*`·`/root`·`.ssh`·키 파일 이름·로그인 기록·커널 경로·에이전트 디렉터리), 원격 경로의 `[...]` 금지(이름 패턴 우회), 수집기 `exclude`에 같은 거부 목록(`**`·`?`가 닿는 경우) |
+| 서버 데이터로 명령 실행(주입) | `eval`·명령 치환·글로브 펼침 없음(`set -f`), 옵션 값은 정규식 검사 후 렌더러가 YAML 작은따옴표 안에만 넣음(`$`·따옴표·줄바꿈·탭·CR·NUL 거부), 템플릿 지시어는 템플릿 파일에서만, 본문 ≤ 64 KiB·300줄·줄 1,024바이트 |
+| 나쁜 설정으로 수집 중단 | `otelcol-contrib validate`, 원자 교체, `SIGHUP` 뒤 30초 안에 새 인스턴스가 자기 지표를 내지 못하면 이전 설정 복원(`rejected` 보고), 정책이 좁아지면 설치 기본(버전 0)으로 |
+| 토큰 노출 | 토큰은 systemd `EnvironmentFile`(root 0600)에서 동기화 프로세스 환경으로만, curl에는 `-K -`(표준 입력)로: 명령줄·`/proc/<pid>/cmdline`·로그·상태 파일·출력에 없음. 상태 보고에 토큰 없음 |
+| 중간자 | `--proto =https`(평문 설치만 http), 설치 CA 다음 시스템 신뢰(다른 CA면 실패), 리다이렉트 따르지 않음 |
+| 동기화 프로세스 권한 | 에이전트 사용자(root면 거부), 능력 0(`CapabilityBoundingSet=`), `NoNewPrivileges`·`ProtectSystem=full`·`ProtectHome=yes`·`PrivateTmp`·`PrivateDevices`·`UMask=0077`, 정식 유닛은 `RestrictAddressFamilies`·`ProtectKernelTunables`·`ProtectControlGroups` |
+| 수집기 권한 | 원격 모드 능력은 정책이 허락할 수 있는 것만 설치 때(`--deny-remote`가 빼면 유닛에도 없음), 준 능력마다 WARN 1줄. AL2(systemd 219) 호환 유닛은 능력 0 |
+
+남는 위험(위협 모델에도): (1) 수집기는 심볼릭 링크를 따른다: 허용 디렉터리 안의 링크가 밖의 파일을 가리키면 `exclude`(경로 문자열 기준)로 막지 못한다(`CAP_DAC_READ_SEARCH`가 있으면 그 파일을 읽는다). 허용 디렉터리에 쓸 수 있는 사용자는 이 방법으로 정책 밖 파일을 보낼 수 있다. (2) 원격 모드 설정 파일은 에이전트 사용자가 쓸 수 있다(동기화가 바꾸므로): 수집기 프로세스를 장악한 공격자는 설정을 바꿔 재시작 뒤에도 남길 수 있다(로컬 모드는 root 소유). 수집기를 장악하면 이미 그 능력·네트워크를 가지므로 더해지는 것은 지속성이다. (3) 사용자 지표 수신기(127.0.0.1)는 그 호스트의 모든 로컬 사용자가 쓸 수 있다(지표 이름·라벨 주입, 서버 상한 안). (4) 수집기 자기 지표 포트(127.0.0.1:8888, `--telemetry-port`로 바꿈)를 다른 로컬 프로세스가 먼저 잡으면 수집기가 시작하지 못한다. 설치와 동기화는 적용 전에 그 포트와 사용자 지표 포트를 확인해 멈추거나 거부한다(27 3.3.13 (11)). 확인과 시작 사이에 다른 프로세스가 잡는 경합은 남고, 그때 상태 확인이 새 인스턴스 id를 보지 못해 롤백 쪽으로 실패한다.
+
 ## 6. 개인정보 구현
 
 ### 6.1 분류표 → 설정 키 매핑
@@ -494,6 +512,10 @@ COMMAND_REQUESTED, COMMAND_SENT, COMMAND_COMPLETED, COMMAND_REJECTED, COMMAND_EX
 | SQL 원문 | (정규화기) | 정규화 성공분만 | 실패 시 미전송(`<unparsed>`) | 사전 64 KiB·90일 미참조 정리·관리자 삭제 |
 | 스레드·환경 덤프 | 5장 | 명령 시만 | 마스킹(환경), 암호화 저장, 30일 | |
 | 애플리케이션 로그 줄·표준 출력(C-280) | `logs.enabled`, `logs.capture-stdout`, `logs.level`, `logs.mask-keys`, `logs.mdc-keys` | 꺼짐 | 켜면 에이전트 내장 규칙 마스킹(10 §6.9.2, 사용자 정규식 없음) 뒤 전송 | 같은 규칙으로 2차 마스킹(12 §3.10), 개인정보 삭제 대상(13 §9), 보존 7일 |
+| 호스트 로그 줄·속성(ADR-0011 C-340) | 호스트 에이전트 `install.sh --log`·`--nginx-access-log`·`--nginx-error-log`·`--journald`(설정 생성기 같은 이름) | 꺼짐(옵션을 준 호스트만, 설치 뒤 새 줄만) | 수집기는 지정 경로만(에이전트 토큰·상태 디렉터리·`/etc/shadow*`·`/proc`·`/sys`·`/dev`·`/run` 제외), 저널은 `MESSAGE`·`PRIORITY`·`SYSLOG_IDENTIFIER`·`_SYSTEMD_UNIT`만 남김 | 서버가 C-280 규칙(12 §3.10)으로 메시지·스택·속성 값 마스킹, nginx remote user·질의 값·리퍼러 질의 버림, 주소는 서버 기본 IP 모드, 개인정보 삭제 대상(속성 값 포함, 6.8), 보존은 `logs`와 같음, 가시성은 호스트 엔터티(7.11) |
+| 호스트 상위 프로세스(ADR-0011 C-343 (1)) | 호스트 에이전트 `--top-processes <n>`(원격 프로필 옵션) | 0(꺼짐), Default 프로필 20 | 수집기는 모든 프로세스를 보내지만 서버는 실행 파일 이름·CPU·RSS만 읽고 이름으로 합침(pid·명령줄·경로·소유자 버림, SEC-143) | `host_processes` 8일, 호스트 가시성(7.11), 개인정보 삭제 대상 아님(이름에 개인정보 없음 가정) |
+| 호스트 HTTP 검사(C-343 (2)) | `--http-check <name>=<url>` | 꺼짐 | 에이전트가 `http.url` 삭제, 서버는 URL을 담은 오류 메시지를 읽지 않음 | 검사 이름과 수치만 범용 메트릭, URL은 프로필 옵션 행에만(관리자) |
+| 호스트 사용자 지표(C-343 (3)) | `--custom-metrics-otlp`·`--custom-metrics-statsd <port>`(127.0.0.1만) | 꺼짐 | 앱이 정한 이름·속성(≤ 10, 값 ≤ 128자) | 범용 메트릭, 호스트당 1,000 시리즈, 라벨 값은 운영자 책임(개인정보를 넣지 말 것, 설치 문서 경고) |
 
 `remote-config.allow` 기본값에 위 키는 하나도 없다(5.5). 즉 수집 범위를 넓히려면 앱 서버의 yml을 바꿔야 한다. 예외는 로그 수집(ADR-0010 C-280): `logs.*`는 `logs.mdc-keys`를 빼고 기본 허용이다. 켜도 마스킹을 끌 방법이 없고(`logs.mask-keys`는 원격으로 추가만), 서버가 다시 마스킹하며, 수집은 관리자 감사(설정 변경 이력)에 남기 때문이다.
 
@@ -558,7 +580,7 @@ POST   /api/v1/admin/privacy/deletions   (관리자, 사용자당 시간당 5회
   → 202 {job_id}   PostgreSQL privacy_jobs(id, subject, value_hash, from, to, status, mutation_ids[], created_by, created_at, finished_at)
 GET    /api/v1/admin/privacy/jobs/{job_id}  → 상태(QUEUED|RUNNING|DONE|FAILED), 삭제 추정 행 수
 ```
-동작: `user_id`는 앱별 모드에 따라 평문 또는 HMAC 값으로 매칭. 범위를 일 파티션 단위로 쪼개 `ALTER TABLE xlog DELETE WHERE app_id=? AND ts BETWEEN ? AND ? AND user_id=?`와 `profile_step`(해당 tx_id 목록 선조회 후 `tx_id IN`) 뮤테이션을 CH `argos_migrator` 계정(10.8)으로 실행하고 `system.mutations`로 완료를 추적한다. 롤업은 집계값이라 대상에서 제외하며 응답과 문서에 명시한다. IP 삭제는 `remote_ip` 매칭(`masked` 모드면 `/24` 전체가 지워짐을 경고). 실행은 감사 PRIVACY_DELETE_REQUESTED/COMPLETED. 대상 값은 URL에 두면 서버·프록시 액세스 로그에 남으므로 요청 본문으로만 받는다(1.0 전이라 쿼리스트링 형태 `DELETE /admin/privacy/subjects`는 하위 호환 없이 제거, C-241 (3)·C-242 (1)). 값은 로그·오류 본문·감사·PostgreSQL에 남기지 않는다(`privacy_jobs`와 감사에는 SHA-256만). 뮤테이션 비용은 P-4에서 측정(15장).
+동작: `user_id`는 앱별 모드에 따라 평문 또는 HMAC 값으로 매칭. 범위를 일 파티션 단위로 쪼개 `ALTER TABLE xlog DELETE WHERE app_id=? AND ts BETWEEN ? AND ? AND user_id=?`와 `profile_step`(해당 tx_id 목록 선조회 후 `tx_id IN`) 뮤테이션을 CH `argos_migrator` 계정(10.8)으로 실행하고 `system.mutations`로 완료를 추적한다. 롤업은 집계값이라 대상에서 제외하며 응답과 문서에 명시한다. IP 삭제는 `remote_ip` 매칭(`masked` 모드면 `/24` 전체가 지워짐을 경고). 실행은 감사 PRIVACY_DELETE_REQUESTED/COMPLETED. 대상 값은 URL에 두면 서버·프록시 액세스 로그에 남으므로 요청 본문으로만 받는다(1.0 전이라 쿼리스트링 형태 `DELETE /admin/privacy/subjects`는 하위 호환 없이 제거, C-241 (3)·C-242 (1)). 값은 로그·오류 본문·감사·PostgreSQL에 남기지 않는다(`privacy_jobs`와 감사에는 SHA-256만). 뮤테이션 비용은 P-4에서 측정(15장). `logs`(C-280 (9))는 메시지·MDC 값과 그 트랜잭션의 줄을 지우고, 호스트 로그(ADR-0011 C-340)는 `app_id`를 주지 않은 요청에서 속성 값까지 본다: user_id는 속성 값 전체 일치, 주소는 `network.client.ip`를 주소로 비교(IPv6 줄인 표기)하거나 속성 값 안 부분 문자열(XFF·업스트림 목록), 원문·마스킹 형태 둘 다(T-SV-760).
 
 ### 6.9 `docs/data-collected.md` 생성 규약
 
@@ -645,6 +667,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 - 상태 변경 메서드(POST·PUT·PATCH·DELETE)는 `X-Argos-CSRF` 헤더 == `argos_csrf` 쿠키(더블 서브밋) **그리고** `Origin`(없으면 `Referer`)이 설정된 공개 오리진(`argos.server.public-origin`)과 일치해야 한다. `Sec-Fetch-Site`가 `cross-site`면 거부. 실패 403 `csrf_invalid`(C-106 (2)).
 - 로그인 성공 시 CSRF 쿠키와 세션(sid)을 새로 발급한다(세션 고정 방지, `ST-43-3`).
 - 로그인 엔드포인트 자체는 CSRF 토큰 대신 Origin 검사만 적용(쿠키 없는 첫 요청).
+- 예외 하나(ADR-0011 C-342, SEC-145): 호스트 에이전트 동기화 스크립트의 `POST /api/v1/host-agent/settings/status`는 `Authorization: Bearer`가 있으면 CSRF·Origin 검사를 하지 않는다(`CsrfFilter.isHostTokenStatus`: 메서드·경로 정확히 일치, 끝 `/`·다른 경로·다른 스킴은 해당 없음). 이 끝점은 쿠키를 읽지 않고 호스트 토큰만 인증에 쓰므로(세션이 있어도 무시) 브라우저가 대신 보내는 요청으로 상태를 바꿀 수 없다. `GET .../settings`는 원래 CSRF 대상이 아니다. 두 끝점 모두 `Set-Cookie` 없음·`Cache-Control: no-store`.
 
 ### 7.7 WebSocket
 
@@ -747,6 +770,7 @@ CREATE INDEX user_sessions_user_idx ON user_sessions(user_id) WHERE revoked_at I
 - **변경 반영**: 범위·부여 변경은 역할 변경처럼 사용자의 세션을 모두 폐기(`role_changed`, 7.4)하고 WS는 `reauth` 뒤 4401, 감사 `APP_ACCESS_CHANGED`(before/after: `app_scope`, `app_ids`, `app_groups`). 앱 그룹 변경은 사용자 변경이 아니므로 세션을 끊지 않는다: 정책의 앱 그룹 지도(5초 캐시)를 관리자가 그룹을 바꿀 때 즉시 비우고, WS 세션 점검이 가시 집합을 다시 계산한다.
 - **누락 방지**: 계약 시험 T-SEC-49d가 OpenAPI의 `{appId}`·`{instanceId}` 경로 또는 `app` 질의 매개변수를 가진 모든 operation(관리자 전용은 관리자가 늘 `all`이라 제외)을 부여 없는 `listed` 사용자로 불러 404와 정책의 거절을 단언한다. 새 엔드포인트가 검사를 빠뜨리면 실패한다.
 - **조직(C-284 (1)~(4), SEC-95)**: 조직(`teams`, 평면, 역할 없음)의 구성원(`team_members`, 사용자당 ≤ 20)과 담당 서비스(`team_apps`, 앱 id·앱 그룹, 조직당 ≤ 200). `listed` 사용자의 범위 = 개인 부여 ∪ 속한 조직들의 담당 서비스이고, 세션 레코드(7.3)가 이 합집합을 싣는다(관리 API의 `app_access`는 개인 부여만, `team_ids`는 따로). `all`·관리자는 조직과 무관. 구성원·담당 서비스 변경과 조직 삭제는 같은 트랜잭션에서 영향받는 구성원의 범위를 전후로 계산해 **달라진 구성원만** 세션을 폐기(`role_changed`, WS `reauth` 뒤 4401), 감사 `TEAM_MEMBERS_CHANGED`·`TEAM_APPS_CHANGED`·`TEAM_DELETED`. 조직 필터 `team=<id>|mine`(전체 현황·앱 목록·전 앱 알림 이력·리포트 목록)은 볼 수 있는 앱과의 교집합만 남기며(모르는 조직 400 `filter_invalid`), `GET /teams`의 `app_ids`는 호출자가 볼 수 있는 앱만. 통지 발송은 세션이 없으므로 `AppAccessPolicy.canUserSeeApp(userId, appId)`가 현재 DB 상태(활성·미삭제, 관리자·`all`, 개인 부여 ∪ 조직 담당, 그룹은 호출 시점)로 답한다(캐시 없음). 조직 대시보드(`visibility=team`, 지정 조직 ≤ 10)는 그 조직 구성원·소유자·관리자만 읽고 그 밖은 404. 사용자 이메일(`users.email`)은 관리자 API와 본인 `/account/email`만 보이고, 본인 변경은 현재 비밀번호 확인(틀리면 로그인 실패처럼 잠금 계산), 감사에는 `email_set`만 남는다.
+- **호스트 로그(ADR-0011 C-340)**: 전역 `/logs/*`는 `AppAccessPolicy`가 보이는 앱의 줄(앱 id ≠ 0)과 `EntityCatalog.visibility`가 보이는 호스트 엔터티의 줄(앱 id 0, `entity_id`)만 읽는다. 필터로 보지 않는 앱·호스트를 이름 붙여도 아무것도 고르지 않고(모두를 고르지 않음), 패싯의 호스트 목록도 같은 범위다. 앱 경로 `/apps/{appId}/logs/*`는 앱 판정 그대로이고 호스트 필터를 받지 않는다(T-SV-765·768).
 - **엔터티(ADR-0011 C-289, C-295 (1))**: 엔터티 API(14 §4.23)와 범용 메트릭·알림의 엔터티 범위는 `EntityAccess` 하나로 거른다. `all` 범위(관리자 포함)는 모든 엔터티, `listed` 사용자는 볼 수 있는 앱의 서비스·인스턴스(`AppAccessPolicy`), 그 인스턴스가 도는 호스트, 볼 수 있는 서비스가 쓰는(`uses`) 데이터베이스와 자기 조직에 배정된(`team_entities`) 데이터베이스, 그리고 그런 데이터베이스와 `member_of`로 한 단계 이어진 클러스터·멤버만 본다. 볼 수 없는 엔터티는 404 `not_found`(없는 엔터티와 같다), 목록·관계에서는 말없이 빠지고 개수도 드러내지 않는다. 조직 소속은 15초마다 다시 읽는 카탈로그 문맥에서 판단한다(조직 구성원 변경 후 최대 15초, 앱 범위는 세션 레코드라 즉시). 운영자 태그·별칭·조직 배정 변경은 관리자만 하고 감사 기록을 남긴다(11.1).
 
 ### 7.12 Actuator
@@ -840,6 +864,18 @@ JVM 비정상 종료 로그(ADR-0010 C-282 (2)): `crash_reports.body_enc`는 명
 | 웹훅(본문 템플릿) | URL 전체, `secret` 표시한 헤더 값, 서명 키(8.4) | URL `https://<host>/****`, 비밀 헤더 `****` | 비밀 아닌 헤더 값·본문 템플릿은 평문 저장(운영자 입력, 내보내기·감사에 보임). 화면에 "토큰은 비밀 헤더에" 안내 |
 
 모두 `secrets rekey`·`secrets verify` 대상(같은 열 `notification_channels.config_enc`). 감사는 기존 `CHANNEL_CREATED`·`CHANNEL_UPDATED`·`CHANNEL_DELETED`(변경 필드 이름만, 값 없음).
+
+**목적지가 바뀌면 비밀값을 버린다**(ADR-0011 C-339 (4), SEC-125 (4)). 저장된 비밀값은 입력된 목적지에만 보낸다(DB 대상 비밀번호 SEC-100, Kafka·네트워크 장비 자격증명과 같은 규칙). 수정 요청이 목적지를 바꾸면서 비밀값을 비워 두면(= "유지") 422 `invalid_request`, `details`의 그 필드 `secret_required`이고 아무것도 바뀌지 않는다. 탈취한 관리자 세션이 `api_base`만 공격자 서버로 바꿔 시험 전송으로 봇 토큰을 빼내는 경로를 막는다.
+
+| 종류 | 목적지(이것이 바뀌면) | 다시 넣어야 할 비밀 | 필드 |
+|---|---|---|---|
+| Telegram | `api_base`(스킴·호스트·포트·경로, 대소문자·기본 포트·끝 `/`는 같은 것으로 봄) | 봇 토큰 | `secret` |
+| SNMP | 대상 호스트(대소문자 무시)·포트(같은 버전 안에서. 버전 전환은 원래 `required`) | v2c 커뮤니티 / v3 인증 암호, 암호화 암호가 있었으면 그것도 | `community` / `auth_passphrase`·`priv_passphrase` |
+| 웹훅(본문 템플릿) | URL(위 비교에 경로·쿼리·사용자 정보 포함) | `secret` 표시한 헤더 값 전부 | `headers`(`secret_required:<헤더 이름>`) |
+| Teams·Slack·웹훅(일반) | URL 자체가 비밀 | URL을 새로 넣어야만 바뀐다 | - |
+| 웹훅 서명 키(8.4) | - | 전송되지 않으므로 유지 | - |
+
+화면은 목적지 칸을 바꾸면 "목적지가 바뀌어 저장된 비밀값은 유지되지 않습니다" 안내를 보이고 비밀 칸이 차기 전에는 저장을 막는다(T-UI-650). 저장된 Telegram 설정은 API 주소의 호스트만 돌려주므로 화면은 API 주소 칸에 무엇이든 입력하면 바뀐 것으로 본다.
 
 ### 8.7 새 채널의 목적지 검증 (SEC-126, C-316)
 
@@ -1046,7 +1082,7 @@ Compose: `server`만 `${ARGOS_HTTP_BIND:-0.0.0.0}:8080:8080`, `${ARGOS_GRPC_BIND
 |---|---|---|---|
 | 인증 | LOGIN_SUCCESS, LOGIN_FAILED, ACCOUNT_LOCKED, ACCOUNT_UNLOCKED, LOGOUT, SESSION_REVOKED(reason), SESSION_REUSE_DETECTED, KIOSK_SESSION_ISSUED, PASSWORD_CHANGED, PASSWORD_RESET, MUST_CHANGE_ENFORCED | M | user, sid, ip, ua |
 | 사용자·역할 | USER_CREATED, USER_UPDATED, USER_DISABLED, USER_DELETED, ROLE_CHANGED(before/after), APP_ACCESS_CHANGED(before/after: `app_scope` all·listed, `app_ids`, `app_groups`, C-276), USER_EMAIL_CHANGED(before/after `email_set`만, 주소 값 없음, C-284 (4)), TEAM_CREATED, TEAM_UPDATED, TEAM_DELETED, TEAM_MEMBERS_CHANGED, TEAM_APPS_CHANGED(before/after: 이름·설명, 구성원 user id, `app_ids`·`app_groups`, C-284 (7)), TEAM_NOTIFICATION_CHANGED(before/after: `channels`·`member_email`·`min_severity`·`include_resolved`, C-284 (5)), USER_SUBSCRIPTIONS_CHANGED(before/after: 구독 목록 `kind`·`app_id`·`app_group`·`min_severity`·`include_resolved`, 주소 값 없음, C-284 (6)) | M | target user(조직 이벤트는 target team) |
-| 토큰 | TOKEN_ISSUED(prefix, expires), TOKEN_ROTATED, TOKEN_REVOKED, TOKEN_EXPIRED, HOST_TOKEN_ISSUED(name, prefix, expires), HOST_TOKEN_REVOKED, HOST_AGENT_RETIRED(host, state), AGENT_AUTH_FAILED(ip, prefix?), AGENT_AUTH_BLOCKED(ip), AGENT_SESSION_REJECTED(reason) | M | app, token prefix |
+| 토큰 | TOKEN_ISSUED(prefix, expires), TOKEN_ROTATED, TOKEN_REVOKED, TOKEN_EXPIRED, HOST_TOKEN_ISSUED(name, prefix, expires, teams), HOST_TOKEN_REVOKED, HOST_AGENT_RETIRED(host, state), HOST_AGENT_BINDING_REFUSED(host, prefix, bound_token_id, ip; 호스트·토큰당 1행/시간), HOST_AGENT_REBOUND(host, token prefix 또는 unbound), HOST_AGENT_PROFILE_CHANGED(프로필 이름·설명·옵션 줄 before/after·버전, 삭제), HOST_AGENT_PROFILE_ASSIGNED(프로필, 호스트 수·entity_id 또는 토큰 prefix, 이전 지정), HOST_AGENT_SETTINGS_REJECTED(host, 프로필·버전, 호스트가 보낸 사유; 호스트·버전당 1행/시간), AGENT_AUTH_FAILED(ip, prefix?), AGENT_AUTH_BLOCKED(ip), AGENT_SESSION_REJECTED(reason) | M | app, token prefix |
 | 앱·인스턴스 | APP_CREATED, APP_UPDATED, APP_DELETED, APP_APPROVED, APP_REJECTED, INSTANCE_ARCHIVED, INSTANCE_DELETED, EVENT_CREATED, EVENT_DELETED(배포 등 이벤트 마커 `POST`/`DELETE /events`, 행위자는 사용자 또는 앱 토큰 prefix) | M | app, env |
 | 알림 | RULE_CREATED/UPDATED/DELETED/DISABLED, RULE_ACKED(만료가 있으면 after `expires_at`, 일괄이면 `bulk: true`), RULE_UNACKED(ACK 취소, C-285 (4)), MUTE_CREATED/DELETED, MAINTENANCE_CREATED/CHANGED/DELETED(점검 시간, C-285 (2): 범위 id·일정·`reason_chars`, 지금 종료는 CHANGED의 after `ended_early_at`), CHANNEL_CREATED/UPDATED/DELETED, CHANNEL_TEST_SENT(status), CHANNEL_SIGNING_KEY_ROTATED | M | rule, channel, alert_event, maintenance_window |
 | SLO(C-285 (9)) | SLO_CREATED(필드), SLO_CHANGED(바뀐 필드의 before/after), SLO_DELETED(필드와 함께 지운 규칙 id. 연결 규칙마다 RULE_DELETED, reason `slo_deleted`) | M | slo(id, 이름), app. 소진 속도 알림 만들기는 규칙마다 RULE_CREATED(reason `slo`, after에 `slo_id`) |

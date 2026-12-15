@@ -428,6 +428,12 @@ public final class SelfMeterCatalog {
               Meter.Type.GAUGE,
               Appears.AT_START,
               "C-295"),
+          meter(
+              "argos_metricstore_series_host_agent",
+              "argos.metricstore.series.host.agent",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-339"),
           // Network device monitoring (docs/24 section 6.8, ADR-0011 C-307 (13) PD-11).
           meter(
               "argos_ndm_devices",
@@ -529,7 +535,26 @@ public final class SelfMeterCatalog {
               "argos.aws.cost.limited",
               Meter.Type.GAUGE,
               Appears.ON_EVENT,
-              "C-334"));
+              "C-334"),
+          // The host agent's top-process writer (docs/27 section 3.3.12, CH V012).
+          meter(
+              "argos_host_processes_written_total",
+              "argos.host.processes.written",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-343"),
+          meter(
+              "argos_host_processes_dropped_total",
+              "argos.host.processes.dropped",
+              Meter.Type.COUNTER,
+              Appears.AT_START,
+              "C-343"),
+          meter(
+              "argos_host_processes_queue",
+              "argos.host.processes.queue",
+              Meter.Type.GAUGE,
+              Appears.AT_START,
+              "C-343"));
 
   /** The meters WO-28 adds beyond 12 §9.4 (plan 2.2 contract). */
   public static final List<Entry> ADDED =

@@ -180,4 +180,31 @@ class AgentDownloadControllerTest {
       assertThat(response.getStatus()).as("download " + i).isEqualTo(200);
     }
   }
+
+  @Test
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-741 the published checksums (C-339 (7)): AgentDownloads states the version and the"
+          + " SHA-256 of the tarball and of the jar the controller serves (the ETag values);"
+          + " nothing without a usable tarball")
+  void publishedChecksums() throws Exception {
+    byte[] tgz = tarball(true);
+    AgentDownloads downloads = new AgentDownloads(new AgentTarball(new ByteArrayResource(tgz)));
+    AgentDownloads.Published p = downloads.published().orElseThrow();
+    assertThat(p.version()).isEqualTo("1.2.3");
+    assertThat(p.tarballSha256()).isEqualTo(sha256(tgz)).hasSize(64);
+    assertThat(p.jarSha256()).isEqualTo(sha256(JAR)).hasSize(64);
+    MockHttpServletResponse jar = new MockHttpServletResponse();
+    new AgentDownloadController(downloads).agentJar(get(AgentDownloadController.JAR_PATH), jar);
+    assertThat(sha256(jar.getContentAsByteArray())).isEqualTo(p.jarSha256());
+    assertThat(jar.getHeader("ETag")).isEqualTo("\"sha256-" + p.jarSha256() + "\"");
+    assertThat(
+            new AgentDownloads(new AgentTarball(new ByteArrayResource(tarball(false)))).published())
+        .isEmpty();
+    assertThat(
+            new AgentDownloads(
+                    new AgentTarball(new ClassPathResource("argos/downloads/none.tar.gz")))
+                .published())
+        .isEmpty();
+  }
 }

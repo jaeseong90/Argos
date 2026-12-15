@@ -162,9 +162,26 @@ final class MetricQueryPlanner {
    * most {@value MetricStoreLimits#AUTO_MAX_STEPS} steps (the coarsest step when none has).
    */
   static Duration autoStep(TableLevel level, Instant from, Instant to) {
+    return autoStep(level, from, to, null);
+  }
+
+  /**
+   * The smallest step of {@link SourceSelector#STEPS} at or above the level's granularity and the
+   * series' collection interval with at most {@value MetricStoreLimits#AUTO_MAX_STEPS} steps (the
+   * coarsest step when none has; ADR-0011 C-345 (2): a bucket finer than the interval is partly
+   * empty, and an empty bucket breaks the line).
+   *
+   * @param interval the collection interval of the series ({@link SeriesIntervals}), or null
+   */
+  static Duration autoStep(
+      TableLevel level, Instant from, Instant to, @Nullable Duration interval) {
+    Duration floor = level.granularity();
+    if (interval != null && interval.compareTo(floor) > 0) {
+      floor = interval;
+    }
     Duration chosen = null;
     for (Duration step : SourceSelector.STEPS) {
-      if (step.compareTo(level.granularity()) < 0) {
+      if (step.compareTo(floor) < 0) {
         continue;
       }
       chosen = step;
@@ -172,7 +189,34 @@ final class MetricQueryPlanner {
         return step;
       }
     }
-    return chosen;
+    return chosen != null ? chosen : SourceSelector.STEPS.get(SourceSelector.STEPS.size() - 1);
+  }
+
+  /**
+   * The plan of an automatic-step query with the series' collection interval as the finest step
+   * (ADR-0011 C-345 (2)); {@code plan} itself for an explicit step, an unknown interval, or when
+   * the same step results. A step the selector refuses keeps {@code plan}.
+   */
+  static SourcePlan withInterval(
+      SourcePlan plan,
+      MetricQuery q,
+      @Nullable Duration interval,
+      QuerySources sources,
+      SourceSelector.Family family,
+      @Nullable HttpServletRequest request) {
+    if (q.step() != null || interval == null) {
+      return plan;
+    }
+    Duration auto = autoStep(plan.level(), q.from(), q.to(), interval);
+    if (auto.compareTo(plan.step()) <= 0) {
+      return plan;
+    }
+    try {
+      return sources.plan(
+          q.from(), q.to(), TimeQueries.stepText(auto), SourceSelector.SERIES_MAX, family, request);
+    } catch (ApiException e) {
+      return plan;
+    }
   }
 
   /** Steps of {@code step} from {@code from} floored to the step up to {@code to} (exclusive). */

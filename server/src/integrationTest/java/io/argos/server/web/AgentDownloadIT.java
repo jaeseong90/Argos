@@ -3,10 +3,14 @@ package io.argos.server.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.argos.server.auth.Role;
 import io.argos.server.config.IntegrationLogs;
 import io.argos.server.config.ServerBuild;
 import io.argos.server.testing.ServerTestEnvironment;
+import io.argos.server.testing.auth.ApiResponse;
+import io.argos.server.testing.auth.ApiTestClient;
 import io.argos.server.testing.auth.ArgosTestServer;
+import io.argos.server.testing.auth.TestUsers;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -189,6 +193,29 @@ class AgentDownloadIT {
           .isEqualTo(version);
       assertThat(manifest.getMainAttributes().getValue("Premain-Class")).isNotBlank();
     }
+  }
+
+  @Test
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-742 GET /api/v1/about publishes agent_download (C-339 (7)): the version and the SHA-256"
+          + " of the tarball and of the jar equal the files the anonymous downloads serve, so an"
+          + " operator checks a download against a value that did not come with it")
+  void publishedChecksums() throws Exception {
+    TestUsers.TestUser user =
+        new TestUsers(env).create(Role.VIEWER, o -> o.mustChangePassword(false));
+    ApiTestClient client = server.client();
+    ApiResponse login = client.login(user.username(), user.password());
+    assertThat(login.status()).as(login.toString()).isEqualTo(200);
+    ApiResponse about = client.get("/api/v1/about");
+    assertThat(about.status()).as(about.toString()).isEqualTo(200);
+    var published = about.json().path("data").path("agent_download");
+    String version = server.bean(ServerBuild.class).version();
+    assertThat(published.path("version").asString()).isEqualTo(version);
+    byte[] tgz = request("GET", AgentDownloadController.TARBALL_PATH).body();
+    byte[] jar = request("GET", AgentDownloadController.JAR_PATH).body();
+    assertThat(published.path("tarball_sha256").asString()).isEqualTo(sha256(tgz));
+    assertThat(published.path("jar_sha256").asString()).isEqualTo(sha256(jar));
   }
 
   @Test

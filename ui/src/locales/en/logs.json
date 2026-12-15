@@ -1,7 +1,10 @@
 {
   "page": {
     "title": "Logs",
-    "description": "Application log lines the agents collected, masked before they were sent. Collection is off unless logs.enabled is set for the application."
+    "description": "Application log lines the agents collected, masked before they were sent. Collection is off unless logs.enabled is set for the application.",
+    "globalTitle": "Logs of all applications and hosts",
+    "globalDescription": "Lines of every application and host you may see: Java agent lines, and the files, nginx logs and system journal that host agents read. Filter by source, host or file.",
+    "openGlobal": "All applications and hosts"
   },
   "filters": {
     "label": "Log filters",
@@ -13,6 +16,14 @@
     },
     "instance": "Instance",
     "allInstances": "All instances",
+    "source": "Source",
+    "allSources": "All sources",
+    "host": "Host",
+    "allHosts": "All hosts",
+    "hostById": "Host {{id}}",
+    "file": "File",
+    "filePlaceholder": "File path prefix, e.g. /var/log/app/",
+    "facetsTruncated": "The source, host and file choices come from the busiest part of this range; narrow the range to see them all.",
     "logger": "Logger",
     "loggerPlaceholder": "Logger name prefix",
     "search": "Search",
@@ -49,6 +60,12 @@
   },
   "detail": {
     "label": "Log line details",
+    "source": "Source",
+    "host": "Host",
+    "file": "File",
+    "application": "Application",
+    "openApplicationLogs": "Open the application's logs",
+    "attributes": "Parsed fields",
     "message": "Message",
     "stack": "Exception",
     "mdc": "MDC values",
@@ -71,7 +88,8 @@
   },
   "empty": {
     "title": "No log lines in this range",
-    "description": "Widen the range or clear the filters. Lines appear only for applications whose agents have logs.enabled set."
+    "description": "Widen the range or clear the filters. Lines appear only for applications whose agents have logs.enabled set.",
+    "globalDescription": "Widen the range or clear the filters. Lines appear for applications whose agents have logs.enabled set and for hosts whose host agent reads logs (--log, --nginx-access-log, --nginx-error-log, --journald)."
   },
   "tab": {
     "label": "Logs",
@@ -80,5 +98,12 @@
     "empty": "No log lines were collected for this transaction.",
     "traceEmpty": "No log lines were collected for this trace.",
     "openAll": "Open in Logs"
+  },
+  "source": {
+    "java": "Java",
+    "file": "File",
+    "nginx": "nginx access",
+    "nginx_error": "nginx error",
+    "journald": "Journal"
   }
 }

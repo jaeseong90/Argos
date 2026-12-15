@@ -11,6 +11,7 @@ import io.argos.server.alert.rule.RuleSpec;
 import io.argos.server.alert.rule.RuleSpec.TargetType;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
+import io.argos.server.api.query.SourceSelector;
 import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.metricstore.api.MetricQuery;
 import io.argos.server.metricstore.api.MetricQueryResult;
@@ -45,12 +46,13 @@ import tools.jackson.databind.JsonNode;
  * <p>A {@code metric_query} rule (ADR-0011 C-295 (3)) is previewed with one query of the generic
  * metric store ({@link MetricQueryService}, with the requesting user's principal: only the series
  * of entities the user may see) over the range in buckets of {@code step} (the rule window rounded
- * up to whole minutes, at least {@code days × 1440 / }{@value #MAX_METRIC_POINTS} minutes), each
- * bucket aggregated as the rule aggregates its window. Each group's buckets breach and fire as
- * above; the values of the {@value #MAX_PREVIEW_GROUPS} groups with the highest last values are
- * returned (the store orders them), the firings of every group (at most {@value
- * #MAX_PREVIEW_FIRINGS}). A query the store refuses answers {@code 400 invalid_request} with {@code
- * query/invalid_query}; a store failure {@code 503 storage_unavailable}.
+ * up to whole minutes, at least {@code days × 1440 / }{@value #MAX_METRIC_POINTS} minutes, then up
+ * to the next step the store accepts, see {@link #metricStep}), each bucket aggregated as the rule
+ * aggregates its window. Each group's buckets breach and fire as above; the values of the {@value
+ * #MAX_PREVIEW_GROUPS} groups with the highest last values are returned (the store orders them),
+ * the firings of every group (at most {@value #MAX_PREVIEW_FIRINGS}). A query the store refuses
+ * answers {@code 400 invalid_request} with {@code query/invalid_query}; a store failure {@code 503
+ * storage_unavailable}.
  */
 public class RulePreviewService {
 
@@ -276,6 +278,23 @@ public class RulePreviewService {
         java.util.Collections.unmodifiableList(values));
   }
 
+  /**
+   * The bucket of a metric query preview: the smallest step the metric store accepts ({@link
+   * SourceSelector#STEPS}) that is at least the rule window in whole minutes and at least {@code
+   * days × 1440 / }{@value #MAX_METRIC_POINTS} minutes (the largest step when none is). The store
+   * refuses any other step, so a 7-day preview asks for 1h buckets, not 34-minute ones.
+   */
+  static Duration metricStep(long windowMinutes, int days) {
+    long minPerPoint = ((long) days * 1440 + MAX_METRIC_POINTS - 1) / MAX_METRIC_POINTS;
+    Duration need = Duration.ofMinutes(Math.max(windowMinutes, minPerPoint));
+    for (Duration step : SourceSelector.STEPS) {
+      if (step.compareTo(need) >= 0) {
+        return step;
+      }
+    }
+    return SourceSelector.STEPS.get(SourceSelector.STEPS.size() - 1);
+  }
+
   /** The preview of a {@code metric_query} rule (ADR-0011 C-295 (3)): one query of the store. */
   private Preview metricPreview(RuleSpec spec, int days, ArgosPrincipal principal) {
     MetricQueryService svc = metrics.get();
@@ -283,8 +302,7 @@ public class RulePreviewService {
       throw new ApiException(ErrorCode.STORAGE_UNAVAILABLE);
     }
     long windowMinutes = Math.max(1, (spec.window().toSeconds() + 59) / 60);
-    long minPerPoint = ((long) days * 1440 + MAX_METRIC_POINTS - 1) / MAX_METRIC_POINTS;
-    long stepMs = Math.max(windowMinutes, minPerPoint) * 60_000;
+    long stepMs = metricStep(windowMinutes, days).toMillis();
     long endMs = (Math.floorDiv(clock.millis(), 60_000) + 1) * 60_000;
     long points = ((long) days * 86_400_000L) / stepMs;
     long startMs = endMs - points * stepMs;

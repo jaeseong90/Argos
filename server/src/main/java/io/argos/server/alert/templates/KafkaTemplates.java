@@ -17,10 +17,12 @@ import java.util.Map;
  * <p>Aggregations: the presence signals (cluster reachable, broker up, controller present) take the
  * largest value of the window for each series, so one late poll does not fire them, except
  * kafka_cluster_unreachable which keeps docs/27's average; the partition counts take the smallest
- * value of the window (a problem in every poll of the window); lag, stall and inflow stopped take
- * the largest value. kafka_topic_inflow_stopped is 1 when a watched topic has been idle for at
- * least its own allowed idle seconds (each topic has its own limit, so the rule needs no
- * threshold). Across the series of a group the worst one counts. The groups are entity tags ({@code
+ * value of the window (a problem in every poll of the window); stall and inflow stopped take the
+ * largest value. Consumer lag takes the last value of a 1-minute window held for 5 minutes
+ * (ADR-0011 C-341 (2)): the largest value of a 5-minute window kept a lag that had cleared and
+ * fired after it. kafka_topic_inflow_stopped is 1 when a watched topic has been idle for at least
+ * its own allowed idle seconds (each topic has its own limit, so the rule needs no threshold).
+ * Across the series of a group the worst one counts. The groups are entity tags ({@code
  * kafka_cluster}, {@code kafka_broker}, {@code consumer_group}) and the series label {@code topic}.
  */
 public final class KafkaTemplates {
@@ -137,10 +139,10 @@ public final class KafkaTemplates {
             "Consumer lag high",
             "kafka_consumer_lag_seconds",
             Map.of(),
-            Aggregation.MAX,
+            Aggregation.LAST,
             Aggregation.MAX,
             GROUP_TOPIC,
-            FIVE,
+            ONE,
             FIVE,
             new Condition(Operator.GTE, 300.0, 900.0),
             null,

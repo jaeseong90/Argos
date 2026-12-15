@@ -101,7 +101,8 @@ public record ReaderQuery(
           "dbm_plan_sample",
           "dbm_deadlock",
           "ndm_trap",
-          "ndm_event");
+          "ndm_event",
+          "host_processes");
 
   /** Placeholder of the segment union in an outer template. */
   public static final String SEGMENTS = "{segments}";

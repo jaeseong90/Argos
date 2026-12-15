@@ -856,7 +856,7 @@ WO 수락 기준은 아래 ID를 인용한다. 번호는 예약이며 구현 시
 | T-SV-014e | (WO-29, C-244 (4)) 정리로 지운 키는 사전 캐시에서도 빠지고, 에이전트가 다시 쓰면 `DictionaryRequest`로 복구, 앱별 상한 합계 재적재(`DictionaryResolverForgetTest`·`DictionaryCleanupJobTest`·`DictionaryCleanupJobIT`) | 단위·통합 | SEC-13 |
 | T-SV-014f | (WO-29) 오래된 사전 행 100,000개를 10,000행 배치로 삭제한 소요(`[wo29-dict-cleanup]`, 참고값, `DictionaryCleanupJobIT`)와 부하 시험 사전 폭주 공격 행(`AttackPhase`) | 통합·부하 | SEC-13 |
 | T-SV-022b | (WO-29, ADR-0010 C-240 (1)·C-244 (2), 11 §4.2·§5) `AgentHello.check_only` Hello: 검사 1~5와 토큰별 Hello 레이트만, instance_id 0·세션 id 없음·스트림 정상 종료, 등록·승인 대기 행·세션 상한·상태·이벤트·알림 없음, 미등록 앱 + 자동 등록이면 app_id 0, 자동 등록 꺼짐이면 `APP_NOT_REGISTERED`, 살아 있는 세션은 그대로(`HelloServiceTest`·`CheckOnlySessionTest`·`CheckOnlyHelloIT`, 11 §16 벡터 session #5 `ContractVectorsIT`) | 단위·통합 | F-A27 |
-| T-SV-023b | (WO-29, ADR-0010 C-240 (1)·C-244 (3)) 인스턴스 이벤트 `type='start'`: 새 에이전트 프로세스마다 1건(`detail.agent_version`, 앱·env·인스턴스, 서버 시각), 같은 프로세스의 재접속·서버 재기동 뒤 재접속은 0건(agent_epoch LRU 10,000 + `instances.started_at` ≠ `process_start_ms`, PG를 못 읽으면 남기지 않음), 수집 중단 구간에 영향 없음(`AgentStartTest`·`HelloServiceTest`·`AgentStartEventIT`·`OutagesTest`) | 단위·통합 | F-A26, S-17 |
+| T-SV-023b | (WO-29, ADR-0010 C-240 (1)·C-244 (3)) 인스턴스 이벤트 `type='start'`: 새 에이전트 프로세스마다 1건(`detail.agent_version`, 앱·env·인스턴스, 서버 시각), 같은 프로세스의 재접속·서버 재기동 뒤 재접속은 0건(agent_epoch LRU 10,000 + `instances.started_at` ≠ `process_start_ms`, PG를 못 읽으면 남기지 않음), `start` 행은 수집 중단 구간을 열지 않는다(DOWN 뒤 `start` 행은 그 구간을 DOWN에서 닫는다, ADR-0011 C-345 (4), T-SV-841)(`AgentStartTest`·`HelloServiceTest`·`AgentStartEventIT`·`OutagesTest`) | 단위·통합 | F-A26, S-17 |
 | T-SEC-05b | (WO-43, ADR-0010 C-238 (14)·C-247) `argos-admin token revoke`(서버 캐시·세션에 접근하지 않는 별도 프로세스)로 폐기한 토큰의 살아 있는 에이전트 세션이 5초 안에 UNAUTHENTICATED로 끊기고 재접속도 거부, 활성·만료 전·회전 유예 토큰은 그대로(`TokenRevocationWatcherTest`, `AgentTokenSecurityTest` `commandLineRevocation`) | 단위·보안 | SEC-04·05, C-238 |
 | T-SEC-52e | (WO-43, ADR-0010 C-247 (1)) 다른 마스터 키로 restore: `secrets verify`가 모든 저장 비밀값 실패를 보고(`SecretsVerifyCommandTest`·`SecretsVerifyIT`: 스테이징 DB 읽기, 회전 중 이전 키, 키 파일 없음·형식 오류 종료 1), `restore.sh --master-key <다른 유효 키>`는 어떤 docker 호출보다 먼저 manifest kid 비교로 종료 1, PG 상태·감사 행·서버 컨테이너·기동 시각·키 파일 불변, 스테이징 잔여 없음(`backup-cases.sh`, `backup-roundtrip.sh` `[wo43-wrongkey]`). 셸 부분은 traceabilityReport 밖이라 결과 줄이 수동 증거 | 단위·통합·셸(수동 증거) | SEC-52, SEC-84, DSN-17-14 |
 | T-SEC-84a~d | (WO-43, ADR-0010 C-247 (6)(9)) a: 호출자 umask 022에서도 백업 세트 디렉터리 0700·파일 0600, 세트는 `pg.dump`(또는 `.age`·`.gpg`)와 `manifest.json`만, `--dir` 디렉터리도 0700 / b: 보존 7일(`--keep-days`): 넘은 세트 삭제·젊은 세트 유지, 유지되는 CH 증분이 기대는 세트는 남김 / c: age 우선·GPG 대안(호스트에 있을 때만, 없으면 종료 2), 암호화 세트와 `/tmp`에 평문 덤프 없음, 복원 때 복호화, 모르는 GPG 키면 docker 호출·세트 없음 / d: 진단 묶음 `argos-diag-compose-*.tar.gz` 0600(`backup-cases.sh`·`diag-cases.sh`, `deploy/compose/test/run-all.sh`의 Ubuntu·Alpine·PostgreSQL 컨테이너). 셸 스위트, traceabilityReport 밖, 수동 증거. Linux Docker Engine 실호스트 모드는 사람 확인 | 셸(수동 증거) | SEC-84 |
@@ -2534,7 +2534,7 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-E2E-live-7 | (C-332, 스택) 관리자 API로 `logs` 영역·`alerts` 화면 숨김(숨길 수 없는 `live`는 400) → 메뉴에서 빠짐, `/alerts`는 안내와 함께 열림, 네트워크 Beta 배지, 끝나면 원래 설정 | E2E | C-332, SEC-139 |
 | T-E2E-live-8 | (C-329 (1), 스택) `apps` 키의 앱 = 채움 요청 = 구독(순서 유지), `lines=total`이 다시 읽어도 유지 | E2E | C-329, F-U14 |
 
-### A.44 호스트 에이전트·OTLP 수신·nginx (ADR-0011 C-336, SEC-142·143, `docs/27` 2.2·2.3·3.3)
+### A.44 호스트 에이전트·OTLP 수신·nginx (ADR-0011 C-336·C-339·C-341, SEC-142·143, `docs/27` 2.2·2.3·3.3)
 
 설계는 `docs/27` 3.3(호스트 에이전트 = 업스트림 otelcol-contrib 0.166.0 + Argos 설정·`deploy/host-agent/install.sh`, 수집 포트 OTLP `MetricsService/Export`, 호스트 토큰, 서버 계산 `host_agent_up`·`nginx_up`). 통합 시험 `hostagent.HostAgentIntakeIT`(실제 PostgreSQL·ClickHouse·TLS 수집 포트, 시험 시계)와 `hostagent.HostAgentCollectorE2eIT`(다이제스트 고정 otelcol-contrib 컨테이너, 실시간 75초 판정, `@Tag("slow")`)는 `./gradlew :server:integrationTest --tests 'io.argos.server.hostagent.*'`, 셸 시험은 `bash deploy/compose/test/host-agent-install.test.sh`(Docker, `run-all.sh` 포함).
 
@@ -2546,17 +2546,133 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-SV-674 | 감시 프로세스: 이름별 개수·CPU %·RSS 합, 보고에 없는 감시 이름은 35초 뒤 0, 명령줄·인자·소유자·pid·실행 경로 센티널이 어떤 점·라벨에도 없음(`HostMetricsConverterTest`) | 단위 | C-336, SEC-143 |
 | T-SV-675 | nginx: 연결 게이지 4종, 요청·accepted·handled 증가량, `nginx_connections_dropped` = accepted 증가 − handled 증가, 형식이 틀린 `argos.nginx` 라벨 무시(`HostMetricsConverterTest`) | 단위 | C-336 |
 | T-SV-676a~d | (분할) 설정 생성기: 클래스패스 템플릿 = `deploy/host-agent/config.yaml.tmpl` / `deploy/host-agent/test/cases.tsv`의 사례마다 Java 렌더 = 골든 파일(= `install.sh --print-config`) / 템플릿 규칙(`#@IF`·`#@IFNOT`·`#@EACH`·변수 우선순위·모르는 이름 유지·끝 빈 줄) / 옵션 검증(서버·env·CA 경로·TLS 이름·프로세스 이름과 정규식, `$$`·`${` 금지, 프로세스 ≤ 50, nginx ≤ 8·루프백 http만·같은 host:port 중복 거부, 오류 문구에 값 없음)(`HostAgentConfigRendererTest`) | 단위 | C-336 |
-| T-SV-677a~e | (분할) 템플릿: `host_down`(avg < 1, critical, 1m·1m, 장애 선언) / 자원 템플릿 7종의 지표·임계값·group-by / `host_process_missing`(max < 1, host·process) / `nginx_down`·`nginx_dropped_connections` / V049 억제 규칙의 대상 목록 = HostTemplates 키(host_down 제외) + ec2 5종, `equal` host(`HostTemplatesTest`) | 단위 | C-336 |
-| T-SV-678a~c | (분할) 별칭 해석: EC2 통합이 먼저 만든 엔터티에 호스트 에이전트 보고가 `ec2:<id>`로 합쳐지고 이름(Name 태그) 유지, 호스트 이름이 그 엔터티로 풀림, Java 에이전트 Hello도 그 엔터티에 `runs_on` / 호스트 에이전트가 먼저면 EC2 별칭이 호스트 이름 엔터티로, Hello도 같음, env는 에이전트 `--env` / Java 에이전트가 먼저면 같은 엔터티를 다시 씀(`HostAliasTest`) | 단위 | C-336 |
+| T-SV-677a~e | (분할) 템플릿: `host_down`(avg < 1, critical, 1m·1m, 장애 선언) / 자원 템플릿 7종의 지표·임계값·group-by / `host_process_missing`(max < 1, host·process) / `nginx_down`·`nginx_dropped_connections` / V049 억제 규칙의 대상 목록 + V051이 더한 `nginx_5xx_rate` = HostTemplates 키(host_down 제외) + ec2 5종, `equal` host(`HostTemplatesTest`, C-340으로 V051 포함) | 단위 | C-336 |
+| T-SV-678a~c | (분할) 별칭 해석: EC2 통합이 먼저 만든 엔터티(사설 DNS 이름, `ec2:<id>` 별칭)가 있으면 이름이 다른 호스트 에이전트 보고는 합쳐지지 않고 자기 호스트 이름 엔터티에 태그 `ec2_instance_id`, 별칭 없음, EC2 엔터티는 이름(Name 태그)·별칭 유지, Hello는 호스트 이름 엔터티에 `runs_on`(C-339 (2)로 바뀜) / 호스트 에이전트가 먼저면 EC2 별칭이 호스트 이름 엔터티로, Hello도 같음, env는 에이전트 `--env` / Java 에이전트가 먼저면 같은 엔터티를 다시 씀(`HostAliasTest`) | 단위 | C-336 |
 | T-SV-679a~b | (분할) 호스트 토큰 형식(`argos_h_` + 43자, 앱 토큰 형식 아님, 16자 표시 접두사, 그 밖 마스킹) / `authorization: Bearer` 파싱(`HostTokensTest`) | 단위 | C-336, SEC-142 |
-| T-SV-685a~c | (분할) 실서버 OTLP 수신: 엔터티·시리즈·CPU 값·호스트 목록 행(up·env·출처·os 태그) / 상세(CPU 수·메모리·파일시스템·프로세스), 모르는 id 404·잘못된 id 400 / `ec2:<host.id>` 별칭과 cloud 태그, 태그 필터(`HostAgentIntakeIT`) | 통합 | C-336 |
-| T-SV-687a~b | (분할) 호스트당 요청 속도(10초 창 50) 초과분은 부분 성공(`rejected_data_points`)으로 거부, 같은 토큰의 다른 호스트는 정상 / 토큰당 호스트 1,000 다음 호스트의 점은 부분 성공으로 거부(`HostAgentIntakeIT`) | 통합 | C-336, SEC-142 |
-| T-SV-688a~b | (분할) 관리 API: 토큰 발급(원문 1회·no-store·접두사)·목록·폐기, 호스트 에이전트 목록(버전·os·up·nginx), 설정 생성기(install 명령·토큰 없음·원격 nginx URL 400), OPERATOR 403 / 퇴역 → `host_agent_up` 더 쓰지 않음·상태 retired, 다시 보고하면 active(`HostAgentIntakeIT`) | 통합 | C-336 |
+| T-SV-685a~c | (분할) 실서버 OTLP 수신: 엔터티·시리즈·CPU 값·호스트 목록 행(up·env·출처·os 태그 = 배포판 이름·버전 `Rocky Linux 9.4`, uname·코드명 없음, C-341 (5)) / 상세(CPU 수·메모리·파일시스템·프로세스), 모르는 id 404·잘못된 id 400 / `ec2:<host.id>` 별칭과 cloud 태그, 태그 필터(`HostAgentIntakeIT`) | 통합 | C-336 |
+| T-SV-687a~b | (분할) 호스트당 요청 속도(10초 창 50) 초과분은 부분 성공(`rejected_data_points`)으로 거부, 같은 토큰의 다른 호스트는 정상 / 토큰당 새 호스트 분당 60(61번째 거부, 시험 시계 61초씩), 토큰당 호스트 1,000 다음 호스트의 점은 부분 성공으로 거부, 퇴역으로 빈 자리에 새 호스트, 가득 찬 토큰으로 퇴역 호스트 복귀 거부(C-339 (3), `HostAgentIntakeIT`) | 통합 | C-336, C-339, SEC-142 |
+| T-SV-688a~b | (분할) 관리 API: 토큰 발급(원문 1회·no-store·접두사)·목록·폐기, 호스트 에이전트 목록(버전·os·up·nginx), 설정 생성기(install 명령·토큰 없음·원격 nginx URL 400), OPERATOR 403 / 퇴역 → `host_agent_up` 더 쓰지 않음·상태 retired, 다른 토큰의 보고는 거부되고 retired 유지, 묶인 토큰으로 다시 보고하면 active(C-339 (2), `HostAgentIntakeIT`) | 통합 | C-336, C-339 |
 | T-SV-689a | (분할) `host_agent_up` 1 → 보고 없이 60초 지나면 0(시험 시계 + 틱), `nginx_up` 점 있는 끝점 1·설정됐는데 점 없는 끝점 첫 수집 뒤 0(`HostAgentIntakeIT`) | 통합 | C-336 |
 | T-SV-690a | (분할) 다이제스트 고정 otelcol-contrib 0.166.0이 서버 생성 설정으로 TLS·호스트 토큰 보고 → 호스트 에이전트 목록 up·버전, `host_*` 시리즈·감시 프로세스, 컨테이너 정지 후 `host_agent_up` 0이 75초 안(실시간, `[c336-e2e]` 줄)(`HostAgentCollectorE2eIT`) | 통합 | C-336 |
 | T-SV-695 | `install.sh`: 골든 설정 = `--print-config`(Rocky 9 bash·gawk, Ubuntu dash·mawk, Alpine BusyBox), 옵션 오류 종료 2(원격·https nginx, `$$`·`${`, 줄바꿈 값, 51개 프로세스, 9개 nginx), 고정 SHA-256 아닌 패키지 거부, root 아님 거부, 앱 토큰 거부, 시험 대역(systemctl·rpm·otelcol-contrib)으로 설치: 토큰 0600 환경 파일·출력에 없음, 설정 0640, 유닛(MemoryMax·Restart·사용자·`--process` 때만 능력), 재실행 같은 설정, 검증 실패 설치 실패, tar.gz 경로, `--uninstall` 전부 제거(`deploy/compose/test/host-agent-install.test.sh`) | 셸 | C-336, SEC-142, SEC-143 |
+| T-SV-700 | (C-339 (1)) 폐기한 호스트 토큰으로 한 연결에서 4개 파이프라인 × 10회 보고 → 40회 모두 `UNAUTHENTICATED`(`RESOURCE_EXHAUSTED` 없음), OTLP·Java 주소 차단 없음, 같은 gRPC 연결의 Java FakeAgent 적재·새 세션 수락, 그 토큰의 `AGENT_AUTH_FAILED` 감사 1행(원문 없음)(`HostAgentTrustIT`) | 통합 | C-339, SEC-142 |
+| T-SV-701 | (C-339 (1)) 모르는 호스트 토큰 20회 → 그 주소 OTLP 차단(21번째부터·유효 토큰도 `RESOURCE_EXHAUSTED`), Java 제한기는 차단 아님, 같은 연결 Java 세션 적재·새 세션 수락, `block-minutes` 뒤 OTLP 다시 수락(`HostAgentTrustIT`) | 통합 | C-339, SEC-142 |
+| T-SV-702 | 폐기·만료 토큰 실패 100회는 주소를 막지 않음, 모르는 토큰 20회는 OTLP 계수기에서 차단·감사 이벤트 20·차단 1, 다른 주소 무관, 10분 뒤 풀림(`HostAuthFailuresTest`) | 단위 | C-339, SEC-142 |
+| T-SV-703 | 수신 감사 시간당 1행: 토큰별 `AGENT_AUTH_FAILED`, 호스트·제시 토큰별 `HOST_AGENT_BINDING_REFUSED`, 59분 안 재발 없음·60분 뒤 다시(`HostAuthFailuresTest`) | 단위 | C-339 |
+| T-SV-704 | (C-339 (2)) 토큰 A에 묶인 호스트를 토큰 B로 3회 보고 → 부분 성공 거부(`host_bound_to_other_token`), `HOST_AGENT_BINDING_REFUSED` 1행(행위자 B 접두사, 묶인 토큰 id, 원문 없음), 목록의 `token_id`·`bound_at`(`HostAgentIntakeIT`) | 통합 | C-339, SEC-142 |
+| T-SV-705 | (C-339 (2)) 다시 묶기 API: OPERATOR 403, 모르는 호스트 404, 형식 오류 400, 없는 토큰 400 `not_found`, 폐기 토큰 400 `not_active`, 풀기 → 다음 토큰 B 보고가 묶음·A 거부, 토큰 지정 묶기 → A 수락·B 거부, `HOST_AGENT_REBOUND` 2행(`unbound`·접두사), 감사에 토큰 원문 없음(`HostAgentIntakeIT`) | 통합 | C-339, SEC-142 |
+| T-SV-706 | 추적기: 첫 토큰에 묶임·다른 토큰 거부(다른 이름으로 풀린 같은 엔터티도), 쓰기는 호출자가 아니라 쓰기 스레드(`flush`)에서 배치, 묶인 토큰·시각 저장, 팀 리스너 1회, 퇴역 호스트는 묶인 토큰으로만 복귀(`HostAgentTrackerBindingTest`) | 단위 | C-339 |
+| T-SV-707 | 추적기 토큰 상한: 분당 새 호스트(토큰별), 토큰당 active 호스트, 퇴역이 자리를 비움, 가득 찬 토큰으로 퇴역 복귀 거부·묶음을 푼 다른 토큰 호스트의 보고 거부(`HostAgentTrackerBindingTest`) | 단위 | C-339 |
+| T-SV-708 | 다른 호스트가 가진 EC2 인스턴스 id를 보고한 호스트는 병합되지 않고 자기 엔터티·`ec2_instance_id`, 첫 호스트는 별칭·`aws_instance_id` 유지(`HostAliasTest`) | 단위 | C-339 |
+| T-SV-709 | 추적기 다시 묶기: 풀기 → 다음 토큰이 묶고 팀 리스너, 토큰 지정 → 바로 묶음, 즉시 저장(`bind`)·`HOST_AGENT_REBOUND`, 모르는 호스트 빈 결과(`HostAgentTrackerBindingTest`) | 단위 | C-339 |
+| T-SV-710 | 토큰별 점 예산: 1분치 용량, 초당 비율로 채움, 토큰별, 오래 쉬어도 1분치까지, 시계가 뒤로 가면 채움 없음(`HostIntakeLimitsTest`) | 단위 | C-339 |
+| T-SV-711 | 라벨 값 128자 초과 점·한 보고의 파일시스템·디스크·인터페이스 65번째 값부터의 점은 버리고 따로 셈(같은 값의 다른 지표는 새 값 아님)(`HostIntakeLimitsTest`) | 단위 | C-339 |
+| T-SV-712 | 메트릭 저장 출처 몫: `host_`·`nginx_`는 전체의 절반까지(`cap_origin`)·호스트당 상한(`cap_origin_entity`), 호스트 엔터티의 다른 출처 시리즈는 세지 않음, DB 출처는 나머지 절반, 출처 이름(`MetricOrigins`)(`SeriesRegistryTest`) | 단위 | C-339 |
+| T-SV-713 | (C-339 (3)) 실서버, 저장 전체 상한 4,000(개발 키 `argos.testing.metric-series-total`): 한 토큰의 호스트 300대(분당 60, 시험 시계)가 호스트 에이전트 시리즈 ≤ 2,000, `cap_origin` 드롭 > 0, `cap_total` 0, DB·Kafka 시리즈 100개 모두 수락(`HostAgentLimitsIT`) | 통합 | C-339, SEC-142 |
+| T-SV-714 | `os` 태그: `<PRETTY_NAME> (<uname -a>)`에서 uname·코드명을 뺀 배포판 이름·버전(Rocky·Ubuntu·Amazon Linux·Debian), uname뿐이면 커널 이름·릴리스(호스트 이름 없음), 없으면 `os.type`, 128자(`HostIntakeLimitsTest`) | 단위 | C-341 |
+| T-SV-715 | 추적기 쓰기 실패 → 다음 `flush`에 다시, 팀 리스너는 묶음이 저장된 뒤에만(`HostAgentTrackerBindingTest`) | 단위 | C-339 |
+| T-SV-716 | 기본 상한: 호스트 에이전트 몫 = 전체 × 0.5, 호스트당 500, 시험 전체 상한도 같은 비율(`SeriesRegistryTest`) | 단위 | C-339 |
+| T-SV-717 | (C-339 (5)) 호스트 토큰 기본 만료 365일, `no_expiry` 무기한, 둘 다 400 `conflict`, 0·3651일 400, 만료 게이지 `argos_agent_token_expiry_seconds{token_prefix}`에 호스트 토큰(`HostAgentIntakeIT`) | 통합 | C-339, SEC-142 |
+| T-SV-720 | (C-341 (1)) 팀을 고른 호스트 토큰: 목록에 팀, 발급 감사에 팀, 없는 팀 400 `not_found`, 그 토큰에 묶인 호스트가 팀을 받음(`team_entities`), 팀원 `/hosts/:id` 200·외부인 404, `host_down` 템플릿 규칙의 장애가 라우팅 정책 없이 그 팀(`incident_teams`)·그 호스트, 팀원 장애 열람(`HostAgentTrustIT`) | 통합 | C-341, C-337 |
+| T-SV-721 | (C-341 (1)) 팀 엔터티 API `kind=host`: 목록·교체(팀원이 그 호스트를 봄), DB id는 `not_host`, 호스트 id를 DB 목록에 `not_database`, 모르는 kind 400, DB 목록 교체가 호스트를 지우지 않음, 감사 `TEAM_ENTITIES_CHANGED`(kind), OPERATOR 403(`HostAgentTrustIT`) | 통합 | C-341 |
+| T-SV-722 | (C-339 (5)) `install.sh --process`는 `CAP_SYS_PTRACE`·`CAP_DAC_READ_SEARCH` 경고 1줄, `--process` 없으면 경고 없음(`deploy/compose/test/host-agent-install.test.sh`) | 셸 | C-339, SEC-143 |
 | T-SEC-142a~c | (분할) (SEC-142) 실서버 TLS 수집 포트: 토큰 없음·앱 토큰·모르는·형식 오류 호스트 토큰 `UNAUTHENTICATED`, 아무것도 저장 안 함 / 토큰 목록에 원문·해시 없음, 폐기 후 5초 안 거부, 감사 `HOST_TOKEN_ISSUED`·`HOST_TOKEN_REVOKED` / 20,001점·압축 해제 4 MiB 초과(gzip 폭탄) 요청 `RESOURCE_EXHAUSTED`, 그 뒤 다른 요청 정상(`HostAgentIntakeIT`) | 통합 | SEC-142 |
 | T-SEC-143a | (분할) (SEC-143) 명령줄·인자·소유자·실행 경로에 시드 센티널을 넣은 보고 뒤 PG 전 테이블·CH 문자열 열·서버 로그에 센티널 0(`HostAgentIntakeIT`) | 통합 | SEC-143 |
+
+### A.44a 호스트 로그 (ADR-0011 C-340, C-341 (5), SEC-142·143, `docs/27` 3.3.9.7·3.3.10, `docs/23` 8장)
+
+설치 옵션·설정(셸·골든), 서버 OTLP 로그 수신·변환·nginx 파싱·로그 기반 지표·템플릿, 조회 API 범위, 실서버 통합(`HostLogsIT`: 실제 PostgreSQL·ClickHouse, 가짜 호스트 에이전트 = OTLP/gRPC TLS 클라이언트). 실제 otelcol 컨테이너 종단(서버 중단 중 유실 0)은 아직 없다(메모리).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-750 | 로그 옵션: `--log <glob>[=<source>]`마다 `file_log` 수신기(디스크 오프셋, Java 스택 멀티라인 `recombine`(FIX2: `preserve_leading_whitespaces`, 수신기 `multiline` 없음, `--log` 수신기마다 하나, nginx 수신기에는 없음), source), nginx 접근·오류·저널 수신기, 로그 전용 내보내기(디스크 큐 1 GiB, 재시도 무기한), 검증(절대 경로, `/proc`·`/sys`·`/dev`·`/run`·에이전트 디렉터리 금지, 예약 source, `--log` ≤ 20·nginx ≤ 8·유닛 ≤ 50, 중복 거부, 오류 문구에 값 없음)(`HostAgentConfigRendererTest`) | 단위 | C-340 |
+| T-SV-751 | (C-341 (5)) 템플릿이 0.166.0 이름(`host_metrics`·`resource_detection`·`file_log`)을 쓰고 파일시스템 수집이 읽기 전용 이미지(`iso9660`·`udf`·`squashfs`·`erofs`·`cramfs`)를 건너뜀(`HostAgentConfigRendererTest`) | 단위 | C-341 |
+| T-SV-752 | `install.sh` 로그 옵션: 렌더 = 골든(`logs`·`journal`), 검증 오류(종료 2)와 문구, 파일 합 500 상한, 맞는 파일 없음 WARN, `CAP_DAC_READ_SEARCH` 경고 1줄·0700 상태 디렉터리·`systemd-journal` 보조 그룹, `--uninstall`이 상태 디렉터리 삭제(Rocky·Alpine 컨테이너, `deploy/compose/test/host-agent-install.test.sh`) | 셸 | C-340, SEC-143 |
+| T-SV-753 | nginx 확장 접근 줄: 메서드·경로·상태·상태 등급·바이트·리퍼러·UA·요청·업스트림 시간·업스트림 주소·상태·요청 길이·XFF, 시각 = `$time_local`, 5xx ERROR(`NginxLogParsersTest`) | 단위 | C-340 |
+| T-SV-753a | combined·패키지 `main`(XFF)·끝이 맨 `$request_time`인 형식을 읽고 다른 줄은 접근 줄 아님(`NginxLogParsersTest`) | 단위 | C-340 |
+| T-SV-753b | 길고 악의적인 줄은 거부하거나 선형 시간(16 KiB, 역추적 없음)(`NginxLogParsersTest`) | 단위 | C-340 |
+| T-SV-754 | 접근 줄 개인정보: masked면 클라이언트·XFF·업스트림 주소 마지막 옥텟 0(IPv6 48비트만), off면 `<ip>`, remote user와 질의 값은 메시지·속성 어디에도 없음(`NginxLogParsersTest`) | 단위 | C-340, SEC-143 |
+| T-SV-754a | 주소 마스킹이 포트·괄호를 지키고 IPv4 매핑 IPv6를 읽고 이름은 그대로, 질의 값 마스킹·키 유지·조각 버림(`NginxLogParsersTest`) | 단위 | C-340, SEC-143 |
+| T-SV-755 | nginx 오류 줄: 심각도 → 수준, 업스트림 실패 원인, 클라이언트(IP 모드)·server·요청 경로·업스트림(질의 값 없음)(`NginxLogParsersTest`) | 단위 | C-340 |
+| T-SV-756 | 파일 항목: source·파일 경로 유지, 여러 줄 Java 스택은 한 줄(첫 줄 메시지·나머지 스택·예외 클래스·ERROR), 수준은 severity → 수준 낱말 → INFO, 시각은 레코드 → 관측 시각(`HostLogConverterTest`) | 단위 | C-340 |
+| T-SV-756a | 빈 레코드는 줄 아님, 메시지 8 KiB·스택 16 KiB 자르기(truncated), trace·span id 유지(`HostLogConverterTest`) | 단위 | C-340 |
+| T-SV-878 | 수집기가 합친 Java 항목(FIX2): logback(`Suppressed:`·`... 2 more`·`Caused by:`·`common frames omitted`)·log4j2(`~[shop.jar:?]`)·메시지 없는 `java.lang.StackOverflowError`·Spring Boot·`Exception in thread "x" ...` → 첫 줄 메시지·나머지 스택·예외 클래스(접두어 없는 `java.lang.Exception`·`java.lang.Error`도)·수준(WARN 줄은 WARN, 수준 낱말 없는 줄 + 스택은 ERROR), 산문 줄 "java.lang.Exception thrown somewhere"는 클래스·스택 없음(`HostLogConverterTest`) | 단위 | C-340 |
+| T-SV-757 | (SEC-143) 저널 항목은 `MESSAGE`·`PRIORITY`·`SYSLOG_IDENTIFIER`·`_SYSTEMD_UNIT`만 읽음(PRIORITY 0~3 ERROR·4 WARN, logger = 식별자), 명령줄·사용자·pid 등은 버림(`HostLogConverterTest`) | 단위 | C-340, SEC-143 |
+| T-SV-758 | nginx 레코드는 파싱한 줄(못 읽으면 원문 줄)이 되고 로그 지표에 들어감(`HostLogConverterTest`) | 단위 | C-340 |
+| T-SV-759 | 호스트·줄 시각 10초 칸마다 `nginx_http_requests{status_class}`(counter, 단위 1)·`nginx_request_time{stat=avg,p95,max}`(gauge ms)·`nginx_http_5xx_percent`, 칸은 시작 15초 뒤에 쓰고 나머지는 멈출 때(`NginxLogMetricsTest`) | 단위 | C-340 |
+| T-SV-759a | 23시간보다 오래되거나 1분보다 미래인 줄은 세지 않음, 다시 온 칸은 다시 열림, 열린 칸 최대 2만·넘친 것은 셈(`NginxLogMetricsTest`) | 단위 | C-340 |
+| T-SV-759b | 5xx 비율 게이지는 응답 10건 이상인 칸만 씀, 그보다 한가한 칸도 요청 카운터·시간은 씀(`NginxLogMetricsTest`) | 단위 | C-340 |
+| T-SV-760 | 개인정보 삭제의 logs 조건이 호스트 줄 속성까지: user_id는 속성 값 전체, 주소는 `network.client.ip`를 주소로 비교(IPv6 줄인 표기 포함)·속성 값 안 부분 문자열, 원문·마스킹 형태(`DeletionQueriesTest`, 실제 ClickHouse 행 수 `HostLogsIT`) | 단위·통합 | C-340, SEC-33 |
+| T-SV-761 | `nginx_5xx_rate`: 호스트별 `nginx_http_5xx_percent` 5분 평균 ≥ 5%가 5분, warning만, 장애 없음(`HostTemplatesTest`) | 단위 | C-340 |
+| T-SV-762 | 호스트 줄은 엔터티·source·file·속성(값 마스킹)과 함께 쓰이고 앱 할당량을 쓰지 않으며 `hasRoom`이 큐 여유를 알려 줌(`LogIngestServiceTest`) | 단위 | C-340 |
+| T-SV-763 | 로그 예산: 줄·바이트 1분치, 초당 비율로 채움, 전부 아니면 전무, 키별, 거부된 요청이 가져간 것은 돌려줌, 영원히 안 맞는 요청 판정(`HostLogIntakeTest`) | 단위 | C-340, SEC-142 |
+| T-SV-764 | 예산·큐 거부는 `RESOURCE_EXHAUSTED` + `RetryInfo`(수집기가 재시도·디스크 큐 유지), 너무 큰 요청은 `RetryInfo` 없음(`HostLogIntakeTest`) | 단위 | C-340, SEC-142 |
+| T-SV-765 | `/logs` 범위: `app_id`·`host_entity_id` 필터가 없으면 보는 앱·호스트 전부, 있으면 그중 보는 것만(보지 않는 값은 아무것도 고르지 않음), 전부 보는 사용자는 좁히지 않음(`LogsServiceTest`) | 단위 | C-340 |
+| T-SV-765a | source 이름 검증(소문자, 32자, 20개)(`LogsServiceTest`) | 단위 | C-340 |
+| T-SV-766 | 실서버: 호스트 토큰 OTLP 로그(파일 + 스택, nginx 접근·오류, 저널) → `logs` 행(엔터티·source·file·속성, `app_id` 0)·`/logs` 검색·필터(source·file·q)·히스토그램·패싯·CSV에 호스트 이름, nginx 접근 줄 → 호스트의 `nginx_http_requests`·`nginx_request_time`, 10초 10줄(503 1건)인 둘째 호스트만 `nginx_http_5xx_percent` 10(`HostLogsIT`) | 통합 | C-340 |
+| T-SV-767 | (SEC-143) 시드 센티널(이메일·비밀번호·Bearer·카드·remote user·질의·리퍼러 질의·저널 `_CMDLINE`·클라이언트 주소)이 호스트 줄 CH 행과 API 응답에 0(`HostLogsIT`) | 통합 | C-340, SEC-143 |
+| T-SV-768 | 가시성: 토큰 팀원은 호스트 줄을 보고 Java 줄은 못 봄, 팀 밖 viewer는 호스트를 이름으로 골라도 0·패싯에 호스트 없음, 관리자는 둘 다, 앱 경로는 앱 범위 그대로(`host_entity_id` 필터 400)(`HostLogsIT`) | 통합 | C-340 |
+| T-SV-769 | 상한: 레코드 10,001·버스트보다 큰 요청은 재시도 정보 없는 `RESOURCE_EXHAUSTED`, 호스트 예산 초과는 `RetryInfo` 5초·그 요청 저장 0, 토큰 없음 `UNAUTHENTICATED`, 다른 토큰에 묶인 호스트·`host.name` 없는 리소스는 partial success, 이유별 `argos_collector_rejected_total`(`HostLogsIT`) | 통합 | C-340, SEC-142 |
+
+### A.44b 원격 수집 설정, 서버 몫 (ADR-0011 C-342·C-343 (5)·C-344 (2)·C-345 (1), SEC-145, `docs/27` 3.3.11)
+
+HA-SETTINGS 갈래(2026-12-14). 단위(프로필 옵션 파서·정규형·거부 목록·기본 정책 경고, 설정 본문·ETag·If-None-Match·상태 보고·동기화 상태·정책 요약·버전 비교, 설치 명령의 `--ec2`·원격 모드, 로그 원천 결합, CSRF 면제 범위)와 실서버 통합(`HostAgentSettingsIT`: 실제 PostgreSQL·ClickHouse, `HostAgentIntakeIT.OffsetClock`으로 10초 창을 건너뜀, 호스트 끝점은 쿠키 없는 JDK `HttpClient`, OTLP는 TLS 가짜 호스트 에이전트). 호스트 쪽 동기화 스크립트·로컬 정책(셸)은 HA-AGENT 갈래, 실제 otelcol 종단은 사람 확인. 바뀐 기대: T-SV-676c는 "목록 안에서 항목 값 먼저, 전역 나중"을 단언했으나 이제 전역 먼저(항목 값이 자리표시자로 읽히지 않음, install.sh awk와 같음). 생성기 `telemetry_port`(T-SV-785~788)는 WRAP 갈래(2026-12-15)가 더했다. T-SV-789는 LOCAL-VIEW-2 실제 종단(2026-12-15)에서 찾은 상태 보고 해석 차이를 고치며 더했다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-770 | 원격 옵션 11종이 모두 받아들여지고 install.sh `ha_option_lines`의 정규형이 된다: 고정 순서, `--process name=^name$`, `--log glob=file`, 앞 0 없는 숫자, `--top-processes 0` 빠짐, CRLF·앞뒤 공백·빈 줄 무시, 두 번 정규화해도 같음, 수집 선택(`Collection`) 값(`HostSettingsOptionsTest`) | 단위 | C-342 (1) |
+| T-SV-771 | 설치 옵션 17종(`--server`·`--token-file`·…·`--settings-file`)은 `option_not_remote`, 모르는 옵션 `option_unknown`, 주석 `comment_not_kept`, 옵션 아닌 줄·탭 `line_invalid`, 플래그 값 `value_not_allowed`, 값 없음 `value_required`, 문제마다 줄 번호(`HostSettingsOptionsTest`) | 단위 | C-342 (1), SEC-145 |
+| T-SV-772 | 값 규칙: top-processes 0~50, http-check 이름·URL(http/https, 사용자 정보·`$`·따옴표 없음, ≤ 512, 포트 ≤ 65535)·이름 중복 `duplicate`·21개 `too_many`, statsd 1024~65535, env 반복 `option_repeated`, 프로세스·nginx URL·로그 경로·예약 원천 오류 코드(`HostSettingsOptionsTest`) | 단위 | C-342 (1), C-343 (1)~(3) |
+| T-SV-773 | 300줄·줄 1,024바이트·64 KiB 상한, 고정 거부 목록(`/etc/shadow*`·`/etc/gshadow*`·`/root`·`.ssh`·`wtmp`·`btmp`·에이전트 자기 디렉터리·`*.key`·`*.p12`·`*.pem`)은 `log_path_denied`, `/proc`·`/run`은 렌더러 규칙 `*_invalid`, 기본 정책 밖은 경고(`log_root_not_default` 2행·`log_name_not_default` 3행)만, glob 마지막 부분은 글자 그대로 비교(`HostSettingsOptionsTest`) | 단위 | C-342 (4), SEC-145 |
+| T-SV-774 | 설정된 로그 원천(`--log` 원천·nginx 접근·오류·저널 유닛)과 glob 일치(doublestar `*`·`**`·`?`·`[...]`, `+` 글자 그대로)(`HostSettingsOptionsTest`) | 단위 | C-343 (5) |
+| T-SV-775 | 설정 본문 = 머리 3줄 + 정규형 줄, ETag `"<id>-<version>"`, If-None-Match는 같은 태그·W/·목록·`*`가 맞고 다른 버전·따옴표 없는 값은 아님, 본문 줄 ≤ 1,024바이트·탭·CR·NUL 없음(`HostSettingsContractTest`) | 단위 | C-342 (3) |
+| T-SV-776 | 상태 보고 파서: 호스트 정규화, version 0~9자리, state 3종, 거부 사유 500자로 자름·없으면 "no reason given"·applied면 버림, 모르는 키 무시, 필드 오류는 400 그 필드(body 없음·8 KiB 초과·50줄 초과·제어 문자, host, version, state, agent, mode, policy 500자 초과)(`HostSettingsContractTest`) | 단위 | C-342 (3) |
+| T-SV-777 | 동기화 상태: 보고 없음 never, 유효 프로필·버전 적용 applied, 그 버전 거부 rejected, 이전 버전 거부·다른 프로필 같은 번호는 pending(`HostSettingsContractTest`) | 단위 | C-342 (3) |
+| T-SV-789 | 거부 보고의 `version`은 호스트가 계속 돌리는 버전(`argos-host-agent-sync`, 0 = 적용 없음)이고, 서버는 거부를 마지막으로 제공한(200) 프로필·버전에 기록한다: 제공 3·적용 2·보고 `version 2 state rejected` → 거부 3 → 표시 rejected, 설치 기본으로 내려간 `version 0`도 제공 버전, 보고가 제공 버전을 직접 말해도 같음, 제공 기록이 없으면 보고의 프로필·버전(`HostSettingsContractTest`) | 단위 | C-342 (3) |
+| T-SV-778 | 정책 요약 → 맵(목록 값 이어 붙임, 쓰레기 무시), 수집기 버전 비교: 고정 버전과 같음 false, 더 낮음 true(`-rc` 무시), 더 높음 false, 모르는 형식·null은 null(`HostSettingsContractTest`) | 단위 | C-342 (3), C-344 (2) |
+| T-SV-779 | 설치 명령의 `--ec2`: 고르면 on, 끄면 off, 선택 없을 때만 auto(`HostAgentCommandTest`) | 단위 | C-345 (1) |
+| T-SV-780 | 로컬 모드 설치 명령은 새 수집 옵션까지 담고(셸이 읽을 값은 따옴표), 원격 모드는 `--api-url`·`--allow-log-root`·`--allow-log-pattern`·`--deny-remote`만(수집 옵션·`--env` 없음), `api_url` + 로컬은 `--remote-settings off`, 토큰 없음(`HostAgentCommandTest`) | 단위 | C-342 (2) |
+| T-SV-781 | 프로필 렌더: `argos.settings.version` = 버전, `argos.settings.mode` = remote, HTTP 검사 URL·statsd 포트, 남은 자리표시자 없음, 로컬 옵션은 mode local(`HostAgentCommandTest`) | 단위 | C-342 (3), C-343 |
+| T-SV-782 | 로그 원천 결합: 원천마다 glob·원천이 맞는 파일, receiving·silent·not_seen, 줄 수 합·마지막 줄, 같은 파일이라도 원천이 다르면 따로, 어느 원천에도 맞지 않는 파일은 unconfigured, 원격 설정 없으면 전부 unconfigured(`HostLogSourcesJoinTest`) | 단위 | C-343 (5) |
+| T-SV-783 | 원격 로그 경로의 `[ ]`(`--log`·`--nginx-access-log`·`--nginx-error-log`, `*[access_log]*`·`app[0-9].log`·`x]y.log`)는 `log_path_brackets`, 문구에 `[ ]`·remote settings, 경고 없음, 고정 거부 목록이 먼저, 줄마다 따로 보고, `?`·`*`는 그대로 허용, 로컬 설치 옵션(렌더러 `logFile`·`logPath`)은 `[ ]` 유지(`HostSettingsOptionsTest`) | 단위 | C-342 (4), SEC-145 |
+| T-SV-784 | 서버 원격 경로 규칙 = `deploy/host-agent/lib.sh`: 파일에서 읽은 `HA_DEFAULT_LOG_ROOTS`·`HA_DEFAULT_LOG_PATTERNS` = 서버 기본값, `ha_denied_path` 패턴 줄과 대괄호 거부 줄이 있고 각 패턴의 예가 서버 거부 목록에 걸림, 기본 정책 수락·디렉터리 밖·로그 같지 않은 이름(`/var/log` 바로 아래 확장자 없는 파일 포함) 판정이 `ha_policy_path`와 같음(`HostSettingsOptionsTest`) | 단위 | C-342 (4) |
+| T-SV-785 | 설정 생성기 `telemetry_port` 규칙 = lib.sh `ha_check_telemetry_port`: 4~5자리(앞 0 허용, `08888` = 8888), 1024~65535, 4317·4318 거부, 1023·65536·`008888`·부호·공백·16진·빈 값·문자 거부(option `telemetry_port`, 문구에 값 없음), 렌더 검사도 같음, lib.sh 파일에서 읽은 `HA_DEFAULT_TELEMETRY_PORT=8888`·`ha_check_port`·`4317 \| 4318` 줄이 서버 값과 같음(`HostAgentConfigRendererTest`) | 단위 | C-342 (2) |
+| T-SV-786 | 텔레메트리 포트 렌더 = 셸 렌더러: 골든 `telemetry`(cases.tsv `--telemetry-port 18888`, `install.sh --print-config` 출력)와 바이트 동일, 포트 없는 같은 옵션과 다른 줄은 자기 스크레이프 대상·텔레메트리 리더 `port` 두 줄뿐, 8888을 주든 안 주든 골든 `minimal`과 같음(`HostAgentConfigRendererTest`) | 단위 | C-342 (2) |
+| T-SV-787 | 설치 명령: 8888이 아닌 포트는 로컬·원격 모두 `--package` 바로 앞 `--telemetry-port N` 한 번(원격은 정책 플래그 뒤, 프로필의 수집 옵션 없음), 8888·없음이면 플래그 없음, 원격 프로필 렌더도 그 포트(8888 없음)(`HostAgentCommandTest`) | 단위 | C-342 (2) |
+| T-SV-788 | 실서버: 생성기 `telemetry_port=18888`(로컬)·`09888`(원격, 프로필·`deny_remote`) → 200, 명령 끝 `--telemetry-port N --package`, 설정 `127.0.0.1:N`·`port: N`(8888 없음), `8888`·없음은 두 모드 모두 플래그 없음·8888, 1023·4317·4318·65536·-1은 두 모드 모두 400 `telemetry_port:invalid`, 숫자 아님 400 `telemetry_port:invalid_format`(`HostAgentSettingsIT`) | 통합 | C-342 (2) |
+| T-SV-790 | CSRF 면제는 Bearer가 있는 `POST /api/v1/host-agent/settings/status` 한 경로: 헤더 없음·Basic·PUT·GET 경로·끝 `/`·관리 PUT은 면제 아님(`CsrfFilterTest`) | 단위 | SEC-145 |
+| T-SV-791 | 실서버: Default 기본 제공(`--top-processes 20`, 고정 id), 만들기 version 1·정규형 lines, 나쁜 옵션 400 `options[2]:option_not_remote`·`options[3]:top_processes_invalid`·`options[4]:log_path_denied`·`options[5]:log_path_brackets`(message에 2행 문구), 기본 정책 밖 경로는 저장 응답 `warnings`, 이름 중복(대소문자 무시) 409, 설명만 바꾸면 버전 그대로·옵션 바꾸면 +1, 낡은 version 409 `version:stale`, Default 삭제 409 `profile:built_in`, operator 403, 미리보기 경고·원격 렌더·본문, 감사 `HOST_AGENT_PROFILE_CHANGED`(`HostAgentSettingsIT`) | 통합 | C-342 (1), SEC-145 |
+| T-SV-792 | 실서버: 호스트 토큰 없음·형식만 맞는 모르는 토큰 401, host 없음 400, 200 `text/plain`·`no-store`·`Set-Cookie` 없음·ETag·Default 본문(호스트 이름 정규화), 10초 안 같은 호스트 429 `Retry-After: 10`, 창 뒤 같은 ETag 304 빈 본문, 폐기한 토큰 401(`HostAgentSettingsIT`) | 통합 | C-342 (3), SEC-145 |
+| T-SV-793 | 실서버: 유효 프로필 = 호스트 지정 → 토큰 기본 → Default(ETag 바뀜), 사용 중 프로필 삭제 409 `profile:in_use`·풀면 204, 지정 해제(null) 뒤 토큰 기본, 다른 토큰에 묶인 호스트 403 `bound_to_other_token`, `default_profile_id`로 발급한 토큰은 곧바로 그 프로필·토큰 목록에 표시, 지정 감사 `HOST_AGENT_PROFILE_ASSIGNED`(`HostAgentSettingsIT`) | 통합 | C-342 (1), C-339 |
+| T-SV-794 | 실서버: 상태 보고(쿠키·CSRF 없는 Bearer) 204·Bearer 없으면 CSRF 403·호스트 토큰 아닌 Bearer 401, 호스트 목록 `agent_version`·`agent_outdated`·`settings`(프로필·출처 token·원하는/적용 버전·applied·mode·정책 맵), 상세 `expected_version`, 프로필 새 버전은 pending, 거부 두 번(창 사이) → rejected·적용 버전 유지·사유·PG `host_agent_sync`·감사 1행(결과 rejected, after에 버전·사유), 감사에 토큰 원문 없음(`HostAgentSettingsIT`) | 통합 | C-342 (3), C-344 (2), SEC-145 |
+| T-SV-795 | 실서버: `observeReported`(형식이 틀린 값은 버림)와 `flushReported` 뒤 호스트 목록 `settings.reported_version`·`reported_mode`(`HostAgentSettingsIT`) | 통합 | C-342 (3) |
+| T-SV-796 | 실서버: OTLP 로그(원천 `shop`·`legacy`) 뒤 `GET /hosts/{id}/log-sources` = 적용 버전 2, `shop/log` receiving(1시간 줄 2·파일), nginx 접근·저널 not_seen, `legacy` unconfigured(`HostAgentSettingsIT`) | 통합 | C-343 (5) |
+| T-SV-797 | 실서버: 설정 생성기 원격 모드(`api_url`·`profile_id`·`allow_log_root`·`deny_remote`·`ec2=false`) → `mode` remote·명령에 `--api-url`·정책 플래그·`--ec2 off`, 수집 옵션 없음, 설정에 프로필 버전·remote, 원격 모드 + `process` 400 `process:not_in_remote_mode`, plaintext 없는 http `api_url` 400, 로컬 모드 그대로(`HostAgentSettingsIT`) | 통합 | C-342 (2), C-345 (1) |
+
+### A.44c 원격 수집 설정·새 파이프라인, 호스트 몫 (ADR-0011 C-342·C-343 렌더링·C-344, SEC-142·143·145, `docs/27` 3.3.13)
+
+HA-AGENT 갈래(2026-12-14). 셸 시험은 다이제스트 고정 이미지 안에서 시험 대역(systemctl·rpm·otelcol-contrib·수집기 프로세스)과 시험 안의 가짜 설정 서버(`deploy/compose/test/container/fake-settings-server.py`, Python 2·3)로 돈다. 실행: `REQUIRE_DOCKER=1 bash deploy/compose/test/host-agent-install.test.sh`(설치 7종 + 렌더 Alpine + 동기화 4종, 이 노트북 약 5분, 이미지를 처음 받으면 약 12분)와 `REQUIRE_DOCKER=1 bash deploy/compose/test/host-agent-collector.test.sh`(실제 otelcol-contrib 0.166.0, 약 1.5분). 서버 렌더러 동일성은 T-SV-676a·b(템플릿 바이트 동일, `cases.tsv` 골든).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-860 | `--api-url` 설치: 정책 파일(root 0644)·`install.conf`·원격 설정 위치(`/var/lib/argos-host-agent/config.yaml`, 에이전트 0640)·동기화 서비스·타이머(사용자·EnvironmentFile·하드닝·60초)·설치 직후 시작, 수집 옵션과 함께 주면 종료 2와 안내, root로 동기화 실행 거부, HTTPS: 설치 CA로 검증·다른 CA 실패·시스템 신뢰로 재시도(Rocky 9), 로컬 모드 재설치가 동기화 유닛을 지움, `--uninstall` 전부 제거 | 셸(컨테이너) | C-342 (2)(3), SEC-145 |
+| T-SV-861 | 가져오기·적용: 요청 경로·`host`·`User-Agent`·Bearer(가짜 서버가 확인, 명령줄·출력에 토큰 없음), 200 → 렌더·validate·원자 교체·`SIGHUP`(같은 pid)·새 인스턴스 확인, 상태 보고 줄(host·version·state applied·agent·sync·mode·policy·os), 304는 보고 없음, 1시간 뒤 `unchanged` | 셸(컨테이너) | C-342 (3) |
+| T-SV-862 | 거부는 지금 설정을 지킨다: 고정 거부 경로(`/etc/shadow`), 설치 옵션(`--server`·`--token-file`), 모르는 옵션, 정책 밖 경로(`/opt/app/conf/*`·`/etc/app/a.log`), 사용자 정보 URL, `$`가 든 값, 형식 줄 없음, CR, 버전 없음, validate 거부 → `rejected` + 사유(500자), 같은 버전은 시간당 1번 다시 보고 | 셸(컨테이너) | C-342 (4), SEC-145 |
+| T-SV-863 | validate는 통과했지만 수집기가 시작하지 못하는 설정 → 이전 설정 복원·수집기 다시 살아남·`rejected`("rolled back") | 셸(컨테이너) | C-342 (3) |
+| T-SV-864 | 정책이 좁아지면(304여도) 설치 기본(버전 0)으로 내려가 `rejected`, 넓어지면 그 버전으로 복귀; 429 `Retry-After` 지킴, 403·401 사유, 오류 백오프 60초 → 두 배, 성공하면 지움, 실행 중 잠금, 서버 없음 | 셸(컨테이너) | C-342 (3)(4) |
+| T-SV-865 | Amazon Linux 2(systemd 219) 호환 유닛: `MemoryLimit`, `StateDirectory`·`AmbientCapabilities`·`RandomizedDelaySec` 없음, 능력 0, 상태 디렉터리를 스크립트가 만듦, WARN 1줄, 정책 요약 `caps=none`; 동기화 왕복이 Python 2 가짜 서버와 같은 흐름으로 통과 | 셸(컨테이너) | C-344 (3) |
+| T-SV-866 | 원격 본문(`test/settings/*.txt`)을 `--print-config --settings-file`로 렌더 = 골든(`remote-empty`·`remote-full`), 렌더 셸 3종(bash·gawk, dash·mawk, BusyBox) | 셸(컨테이너) | C-342 (1), C-343 |
+| T-SV-867 | 새 수집 옵션(`--top-processes`·`--http-check`·`--custom-metrics-otlp`·`--custom-metrics-statsd`) 값 규칙과 오류 문구, 본문 형식 규칙(머리줄·버전·탭·NUL·1,024바이트·300줄), 설치 옵션 18종 원격 거부, 기본 정책의 허용·거부 경로(브래킷 표현 `[...]` 거부 포함), `--allow-log-root`·`--allow-log-pattern`이 넓힘, `--deny-remote` 기능 5종 | 셸(컨테이너) | C-342 (4), C-343 |
+| T-SV-868 | 원격 모드 유닛 능력은 정책대로(logs → `CAP_DAC_READ_SEARCH`, process → `CAP_SYS_PTRACE` 더함, journald → 그룹, deny면 뺌), 준 능력마다 WARN 1줄, curl 없는 호스트는 원격 설치 거부 | 셸(컨테이너) | C-342 (4), SEC-142 |
+| T-SV-869 | `--upgrade --package`: 토큰·정책·`install.conf`·적용한 원격 설정을 그대로 두고 바이너리·`lib.sh`·템플릿·동기화 스크립트를 바꿈, 로컬 설치는 저장한 옵션으로 다시 렌더, 설치 기록 없으면 종료 2 | 셸(컨테이너) | C-344 (1) |
+| T-SV-870 | 골든 9개(`telemetry` 포함) 전부 실제 otelcol-contrib 0.166.0 `validate` 종료 0·출력 0줄(사용 중단 경고 없음) | 셸(실제 수집기) | C-343, C-341 (5) |
+| T-SV-871 | 원격 본문으로 렌더한 설정이 실제로 돌며 싱크 수집기로 보낸 것: 모든 리소스에 `argos.settings.version`·`mode`, 검사 점마다 `argos.check`(up·down), `http.url`·`error.message`·검사 URL 어디에도 없음, 실패 검사의 `httpcheck.error`, top은 실행 파일 이름·CPU·메모리만(pid·명령줄·소유자·경로 없음)·`argos.top.limit`, self는 `otelcol_` 이름만(가동 시간·대기열), 호스트 지표엔 `argos.pipeline` 없음, statsd·OTLP 사용자 지표 도착·보낸 쪽 `host.name` 대체, 로그 줄 도착·`.ssh` 아래 줄 0(`**` 글로브가 닿아도) | 셸(실제 수집기) | C-343, SEC-143 |
+| T-SV-872 | 다음 버전을 원자 교체하고 `SIGHUP` → 같은 프로세스(재시작 0·시작 시각 같음)가 새 설정으로 보냄(env v2, 사라진 검사 없음), 수집기 로그에 토큰 없음 | 셸(실제 수집기) | C-342 (3) |
+| T-SV-873 | `--telemetry-port`(PM 후속): 렌더에 리더 `port`와 자기 스크레이프 대상이 그 값, 앞 0 제거, 80·1023·65536·4317·4318·문자·빈 값 종료 2, `--upgrade`와 함께 종료 2, 원격 본문의 `--telemetry-port`는 "never by the Argos server"로 거부, 원격 설정 렌더도 호스트 값 유지. `ha_config_ports`가 골든에서 텔레메트리·OTLP·StatsD를 읽음, ss 출력 읽기(127.0.0.1·0.0.0.0·`*`·`[::ffff:127.0.0.1]`·`%lo`, 다른 주소·`::1` 제외, `pid=`와 iproute2 4.0 이전 형식) | 셸(설치, Alpine 포함) | 27 3.3.13 (3)·(11) |
+| T-SV-874 | 설치의 포트 검사: 127.0.0.1:8888을 다른 프로세스가 쥐면 종료 1·포트와 `--telemetry-port`를 말함·아무것도 설치 안 됨, `--telemetry-port 18888`로 설치(정책 `telemetry_port 18888`), 수집기(MainPID)가 쥔 자기 포트는 재설치·`--upgrade` 통과, 같은 포트를 다른 프로세스가 쥐면 종료 1·설치 그대로, 127.0.0.2:8888은 충돌 아님, 0.0.0.0의 StatsD UDP·OTLP 4317 충돌은 그 옵션을 말함, `[::]:8888`(Python 있는 이미지), ss 경로(다른 pid → 종료 1, MainPID → 통과, 프로세스 없는 4317 → 종료 1). 실제 소켓, ss 없는 이미지라 `/proc/net` 경로 | 셸(설치 7종) | 27 3.3.13 (11) |
+| T-SV-875 | 동기화의 포트 검사: StatsD 포트를 다른 프로세스가 쥐면 `rejected`(사유에 `18125/udp`·옵션), 지금 설정 유지·재적재 없음, 다음 실행은 If-None-Match 없이 다시 받고 같은 사유는 1시간 안에 다시 보고 안 함, 포트가 비면 적용·수집기가 그 포트를 엶, 수집기 자기 포트를 유지하는 새 버전은 적용, 0.0.0.0:4318 OTLP 충돌, 정책 `telemetry_port 18888`을 다른 프로세스가 쥐면 거부(사유에 `--telemetry-port`) → 비면 수집기가 18888로 옮김(8888 안 들음), 정책 `telemetry_port 4317`은 닫힌 쪽(종료 1), ss 경로(프로세스 없는 소켓은 지금 설정이 들을 때만 수집기 것, ss가 다른 pid를 보이면 지금 설정이 들어도 충돌). 가짜 수집기 `fake-collector.py`가 설정대로 포트를 실제로 염 | 셸(동기화 4종) | 27 3.3.13 (6)·(11) |
+| T-SV-876 | 실제 수집기: 같은 네트워크 네임스페이스에서 다른 프로세스(nc)가 127.0.0.1:8888을 쥐면 기본 설정의 otelcol-contrib 0.166.0은 0이 아닌 코드로 끝나고 로그에 `127.0.0.1:8888`·"address already in use", `--telemetry-port 18888`로 렌더한 원격 설정은 돌며 `metrics/self`가 18888에서 자기 메트릭을 보냄(T-SV-871 검사), nc는 끝까지 8888을 쥠 | 셸(실제 수집기) | 27 3.3.13 (11) |
+| T-SV-877 | (FIX2 2026-12-15) 실제 otelcol-contrib 0.166.0에서 Java 스택이 한 항목: 설치 뒤 쓴 `--log` 파일 6개(`multiline_cases.py`)의 항목 목록이 기대와 정확히 같음. logback(`Suppressed:`·`... 2 more`·`Caused by:`·`... 5 common frames omitted`, `%rEx` 근본 원인 먼저와 `Wrapped by:`), log4j2(`~[shop.jar:?]`·`... 1 more`·메시지 없는 머리줄·`StackOverflowError`), Spring Boot(스택 앞뒤 빈 줄은 빠짐), `Exception in thread "worker-1" ...`, 파일 끝의 스택(5초 플러시), 보통 줄 11개는 줄마다 한 항목(`ERROR:`·`com.example.shop.Shop - ...`·`Caused trouble`·`WARNING:`·콜론만 있는 이름·산문 속 `java.lang.Exception`), 탭 유지, source `app`. nginx 접근 로그는 앞 공백·예외 모양 줄도 줄마다(`nginx`). 옛 `line_start_pattern`으로 되돌리면 4건 실패(음성 대조, 보고서 기록)(`host-agent-collector.test.sh`) | 셸(실제 수집기) | C-340, 27 3.3.10 (2) |
 
 ### A.45 Kafka 통합: 자체 운영 Kafka와 MSK (ADR-0011 C-335, SEC-140·141, `docs/27` 2.2·2.3·3.2)
 
@@ -2686,3 +2802,150 @@ SLO 모델·계산·알림 지표·API·화면의 시험. 단위는 `:server:tes
 | T-E2E-infra-4 | (C-336·SEC-142, 스택) 호스트 토큰은 한 번만: 닫은 뒤·새로 고침 뒤 페이지·스토리지에 없음, 목록 API는 접두사만, 폐기하면 revoked | E2E | C-336, SEC-142 |
 | T-E2E-infra-5 | (C-336, 스택) 설치 명령·설정 = 같은 옵션의 `GET /admin/host-agents/config` | E2E | C-336 |
 | T-E2E-infra-6 | (C-336, 스택) 조회자는 통합 화면 금지·`/hosts`에 설치 링크 없음 | E2E | C-336 |
+| T-E2E-infra-7 | (C-342, 스택, HA-UI) 수집 프로파일 카드에 기본 제공 Default 1행, 설치 안내 원격 모드의 명령·설정 = 같은 `api_url`·`server`·`allow_log_root`의 `GET /admin/host-agents/config`, 방화벽 안내에 API 포트 항목 | E2E | C-342 |
+
+### A.49 보안 점검·서비스 점검 후속: 채널 목적지·번들·에이전트 내려받기·앱 없는 장애 알림·Kafka (ADR-0011 C-339 (4)(6)(7)(8)·C-341 (2)(3)(4), SEC-72·125·144)
+
+설계는 16 §8.6(목적지에 묶인 비밀값), 12 §5.8(새 채널), 17 §6.2(에이전트 내려받기), `docs/install/agent.md` 2장·5장, `docs/install/compose.md` 2장(오프라인 번들), `docs/27` 2.3(`kafka_consumer_lag`)·3.4.4(앱 없는 장애 가시성), 14 §4.13·§4.14. A.48은 같은 회차의 호스트 갈래 몫이다. 바뀐 기대(설계 변경 C-339 (4)): `ChannelSettingsTest.changeKeepsSecrets`는 "포트만 바꾸면 v3 암호 유지"를 단언했으나 이제 SNMP 호스트·포트가 바뀌면 `secret_required`(T-SV-731).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-730 | Telegram `api_base`가 바뀌는 수정에 봇 토큰이 없으면 422 `secret: secret_required`, 같은 목적지(대소문자·끝 `/`·기본 포트 차이)는 토큰 유지, 토큰을 다시 넣으면 수락(`ChannelSettingsTest`) | 단위 | C-339, SEC-125 |
+| T-SV-731 | SNMP: PDU·base OID만 바꾸면 커뮤니티·암호 유지, 호스트(대소문자 무시)·포트가 바뀌면 v2c `community`, v3 `auth_passphrase`·(암호가 있던) `priv_passphrase` `secret_required`, 다시 넣으면 수락, 버전 전환은 기존 `required` 규칙(`ChannelSettingsTest`) | 단위 | C-339, SEC-125 |
+| T-SV-732 | 템플릿 웹훅 URL이 바뀌면 저장된 '비밀' 헤더 값은 버림: 헤더를 다시 보내지 않거나 비밀 헤더 값이 비면 `headers: secret_required:<이름>`, 값을 넣으면 수락, URL이 같으면 유지(`ChannelSettingsTest`) | 단위 | C-339, SEC-125 |
+| T-SV-733 | 목적지 비교: 스킴·호스트 대소문자, 기본 포트(80·443), 경로 끝 `/`는 같은 목적지, 경로·쿼리·사용자 정보·포트가 다르면 다른 목적지, 해석 불가·null은 다름(`ChannelSettingsTest`) | 단위 | C-339 |
+| T-SV-734 | 실서버: Telegram `api_base`를 다른 수신기로 바꾸는 PUT은 토큰 없이 422·새 토큰으로 200·시험 전송이 새 수신기의 새 토큰 경로로만 감(옛 수신기 요청 0), 템플릿 웹훅을 다른 URL로 옮기면 비밀 헤더 다시 입력 요구·입력 후 새 수신기가 새 값을 받음, SNMP 포트 변경은 `auth_passphrase` 요구·PDU만 변경은 수락·응답에 암호 없음(`ChannelsApiIT`) | 통합 | C-339, SEC-125 |
+| T-SV-740 | 오프라인 번들: 설치된 호스트에서 번들 파일 하나가 `SHA256SUMS`와 다르면 종료 1·그 파일 이름·`.env` 그대로·load/up 없음, 빠진 파일도 종료 1, 되돌린 뒤(`compose.override.yaml` 없이)는 통과(`deploy/compose/test/install.test.sh`, 컨테이너) | 셸 | C-339, SEC-72 |
+| T-SV-741 | 공개 SHA-256: `AgentDownloads.published()`의 버전·tarball·jar SHA-256 = 내려주는 파일의 SHA-256·ETag, jar 없는 묶음·자원 없음은 비어 있음(`AgentDownloadControllerTest`), `/about`의 `agent_download` JSON(`LicenseCatalogTest`) | 단위 | C-339, SEC-72 |
+| T-SV-742 | 실서버: viewer의 `GET /about` `agent_download` = `/downloads/argos-agent.tar.gz`·`.jar`를 실제로 받아 계산한 SHA-256, 버전 = 서버 버전(`AgentDownloadIT`) | 통합 | C-339, SEC-72 |
+| T-SV-743 | `deploy/agent/install.sh --jar-sha256`: 64자리 16진수가 아니면 종료 2, install 외 모드와 함께면 종료 2, 다른 jar는 종료 1·아무것도 바꾸지 않음(설치 디렉터리·설정·토큰 없음), 맞으면 설치·대문자 입력 허용(`deploy/compose/test/agent-install.test.sh`, Debian·Alpine 컨테이너) | 셸 | C-339, SEC-72 |
+| T-SV-744 | (SEC-144) 팀의 앱 없는 장애에 붙은 알림: 팀 operator(앱 범위 listed)는 `/overview/alerts`(`team=mine` 포함)·`/alerts/events`·자동 증거에서 보고 ACK 200, 팀 viewer는 보지만 ACK 403, 팀 밖 operator는 목록에 없음·ACK·증거 404·일괄 ACK `not_found`, 관리자는 봄(`ApplessIncidentIT`) | 통합 | C-339, SEC-144 |
+| T-SV-745 | `kafka_consumer_lag` 템플릿 = 시간 집계 last·공간 max·창 1분·지속 5분, 마지막 폴에서 풀린 지연은 세지 않고(옛 5분 max는 셈) 남은 지연은 임계 이상(`KafkaTemplatesTest`) | 단위 | C-341 |
+| T-SV-746 | 앱 없는 알림 제목은 `- server` 대신 대상(그룹 값을 group-by 순서로 ` / `, env·`db_entity` 제외, 120자·제어 문자 없음): 하나면 그 이름, 여럿이면 최대 3개 + "and N more", Argos 자기 알림은 `server`, 앱 알림은 그대로, 묶음 창에서도 같음(`GrouperTest`) | 단위 | C-341 |
+| T-SV-747 | 실서버: 등록 Kafka 클러스터의 브로커가 멈추면 목록 `brokers_up` null, 상세 `brokers[].up` null(알 수 없음)·`last_seen`은 멈추기 전 값(`KafkaCollectionIT` T-SV-628 안) | 통합 | C-341 |
+| T-SV-747a | 브로커를 모르는 때 = 마지막 실행이 마지막 성공보다 뒤이거나 성공한 적 없음, 성공했지만 문제를 찾은 폴(critical)·대기(pending)는 아님(`KafkaQueriesUnreachableTest`) | 단위 | C-341 |
+| T-UI-650 | 채널 수정 폼: Telegram `api_base`를 입력하면 다시 입력 안내·토큰 전까지 저장 불가·PUT 본문에 토큰과 `api_base`, SNMP는 PDU만 바꾸면 안내 없음·포트를 바꾸면 안내와 두 암호 전까지 저장 불가, 템플릿 웹훅 대상을 바꾸면 안내·비밀 헤더 자리표시 '유지' 없음·값 전까지 저장 불가(`NewChannelForms.test.tsx`) | 단위 | C-339, SEC-125 |
+| T-UI-651 | 서버의 422 `secret_required`는 그 필드 아래 "다시 입력" 오류로 보인다(`NewChannelForms.test.tsx`) | 단위 | C-339 |
+| T-UI-652 | 설치 명령: 서버가 밝힌 SHA-256이 있으면 `wget` 뒤 `echo '<sha>  argos-agent.tar.gz' \| sha256sum -c -`, `install.sh … --jar-sha256 <sha>`, 업그레이드도 같음, 64자리 16진수가 아니면 넣지 않음, `http:` 출처는 평문으로 판정(`javaagent.test.ts`) | 단위 | C-339, SEC-72 |
+| T-UI-653 | 설치 안내 화면: `/about` `agent_download`가 있으면 확인 줄과 `--jar-sha256`, 평문 HTTP 경고, 없으면 "확인 값을 모름" 안내와 확인 줄 없음(`AdminAppsPage.test.tsx`) | 단위 | C-339, SEC-72 |
+| T-UI-654 | Kafka 클러스터가 응답하지 않으면(상태 down·`up` null) 브로커 상태 "Unknown"·안내 문구·`data-up=unknown`, "Online" 없음(`KafkaPages.test.tsx`) | 단위 | C-341 |
+
+### A.50 전체 로그 화면·호스트 화면 로그 링크·호스트 에이전트 관리(로그 옵션·조직·만료·다시 묶기)·조직의 호스트 (ADR-0011 C-339 (3)·C-340·C-341 (1), SEC-60, `docs/27` 3.3.9.2·3.3.9.4·3.3.10, 15 §9.10·§9.18)
+
+LOGS-UI 갈래(2026-12-14). 서버 API는 같은 회차 LOGS-HOST·SEC-HOST 갈래의 것을 그대로 쓴다. 바뀐 기대(C-339 (3) "무기한은 명시 선택"): T-UI-634의 두 번째 경우는 "만료 일수를 비우면 `no_expiry: true`"였으나 이제 "만료 없음" 체크박스를 켜야 `no_expiry: true`이고, 일수를 비우면 오류로 요청하지 않는다(T-UI-670).
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-660 | 전체 로그 `/logs`: 전역 `POST /logs/search`·`/histogram`과 같은 범위의 `GET /logs/facets`만 부르고 앱 경로는 부르지 않음, 행마다 원천 칩(번역 이름)과 어디서(호스트 줄 = 호스트 이름, Java 줄 = 앱 이름), 인스턴스 선택 대신 원천·호스트·파일 입력, CSV는 전역 `POST /logs/export`에 같은 필터(`GlobalLogsPage.test.tsx`) | 단위 | C-340 |
+| T-UI-661 | 원천·호스트 선택지는 패싯(번역 이름·줄 수, `--log` 이름은 수집 글자이되 test id에 넣지 않음), 고르면 URL `source`·`host`와 요청 `source[]`·`host_entity_id[]`, 파일 접두는 검색 버튼으로 `file`(공백 제거), 필터 지우기는 셋 다 지움, `truncated` 안내, 서버가 거부할 URL 값(대문자·꺾쇠 원천, 숫자 아닌 호스트, 255자 넘는 파일)은 떨어짐(`GlobalLogsPage.test.tsx`) | 단위 | C-340 |
+| T-UI-662 | `?host=<id>` 깊은 링크는 `host_entity_id`로 묻고 호스트 선택에 패싯 이름, 패싯에 없으면 `GET /hosts/{id}` 이름. 링크 도우미: 호스트 링크는 범위 유지·`host`, 앱 로그 링크는 줄 시각 ±5분 절대 범위(`GlobalLogsPage.test.tsx`) | 단위 | C-340 |
+| T-UI-663 | 호스트 줄 상세: 원천, 파일, 호스트 링크(`/hosts/:id`, 눌러 이동), 속성 키·값 목록이 고정 순서(`http.method`·`http.path`·`http.status`·`nginx.request_time`·`nginx.upstream_*`·`network.client.ip`·`http.user_agent` 다음 나머지 이름순), 스레드·인스턴스·트랜잭션 없음. 전역 화면의 Java 줄은 원천·호스트·속성 없이 스레드와 "애플리케이션 로그 열기"(±5분)(`GlobalLogsPage.test.tsx`) | 단위 | C-340 |
+| T-UI-664 | (SEC-60) 호스트 이름·파일 경로·원천 이름·속성 키와 값·패싯 선택지의 XSS 시드가 텍스트로 보이고 주입 요소·속성·실행 0(`GlobalLogsPage.test.tsx`) | 단위 | C-340, SEC-60 |
+| T-UI-665 | 앱 로그 `/apps/3/logs`는 앱 경로만 부르고(전역 검색·패싯 0) 인스턴스 선택은 있고 원천·호스트·출처 열은 없음, "전체 로그" 링크가 범위·레벨·검색어를 실어 `/logs`를 열고 그 조건으로 전역 검색(`GlobalLogsPage.test.tsx`) | 단위 | C-340 |
+| T-UI-666 | 요청 조립: 전역 요청은 `source`·`host_entity_id`·`file`(공백 제거, 빈 값 없음), 앱 요청은 `host_entity_id`를 보내지 않음(서버 400 회피)(`GlobalLogsPage.test.tsx`) | 단위 | C-340 |
+| T-UI-667 | 쓸 수 있는 최근 앱이 없으면 메뉴 "로그"가 흐리지 않고 `/logs`(범위 유지)를 열고 그 화면에서 현재 항목, 최근 앱이 있어도 `/logs`에서는 `/logs`, `menuTarget` 규칙(다른 화면은 바뀌지 않음)(`globalLogsMenu.test.tsx`, 최근 앱 경로는 T-UI-156 그대로) | 단위 | C-340 |
+| T-UI-668 | 호스트 하나 머리의 "로그 보기" = `/logs?from=…&host=<id>`, 누르면 전체 로그가 그 호스트로 검색(`HostsPage.test.tsx`) | 단위 | C-340 |
+| T-UI-669 | 호스트 토큰 발급에 조직 체크 목록: 고른 조직이 본문 `teams`, 만료 기본 365일, 20개를 고르면 나머지 비활성(`InfraIntegrationTabs.test.tsx`) | 단위 | C-341, C-339 |
+| T-UI-670 | 만료 일수를 비우면 오류·요청 0, "만료 없음"을 켜야 `no_expiry: true`(일수 비활성·경고), 일수를 넣으면 `expires_in_days`(`InfraIntegrationTabs.test.tsx`, T-UI-634 두 번째 경우를 이 규칙으로 바꿈) | 단위 | C-339 |
+| T-UI-671 | 토큰 표: 조직 이름·묶인 호스트 수·만료("만료 없음" 또는 시각)(`InfraIntegrationTabs.test.tsx`) | 단위 | C-339, C-341 |
+| T-UI-672 | 호스트 표의 묶인 토큰(이름·접두, 없으면 "묶이지 않음"), 행 메뉴 "다시 묶기" 확인 대화 상자가 결과를 말하고(풀기/묶기 문구), 취소는 요청 0, 확인은 `{}`(풀기) 또는 고른 다른 활성 토큰 `{token_id}`(지금 토큰·폐기 토큰은 선택지에 없음)(`InfraIntegrationTabs.test.tsx`) | 단위 | C-339, SEC-142 |
+| T-UI-673 | 설치 안내의 로그 입력이 설정 요청 `log`(줄마다)·`nginx_access_log`·`nginx_error_log`·`journald=true`·`journald_unit`로 가고, 안내에 `CAP_DAC_READ_SEARCH`(파일이 있을 때만)·`systemd-journal`·디스크 큐(`/var/lib/argos-host-agent`), 저널을 끄면 유닛도 보내지 않음(`InfraIntegrationTabs.test.tsx`) | 단위 | C-340 |
+| T-UI-674 | 로그 입력의 서버 규칙(예약 원천·금지 디렉터리·`//`·`..`·첫 디렉터리 와일드카드·255자·목록 사이 같은 경로·유닛 형식·개수)을 브라우저가 먼저 검사해 그 칸 오류·요청 0, 고친 뒤에는 정착한 값만 보냄(거부된 값이 한 번도 나가지 않음), 서버 400의 `log` 필드는 그 칸 오류(`InfraIntegrationTabs.test.tsx`) | 단위 | C-340 |
+| T-UI-675 | 조직 관리 "호스트" 탭: 탭 순서, `GET ?kind=host`만, 호스트 링크·`/hosts?team=<이름>` 링크, 검색 → `PUT ?kind=host` 전체 집합 1회, 거절(`not_host`·`too_many`)은 대화 상자 안 이유·선택 유지, 빈 상태(`TeamHostsTab.test.tsx`) | 단위 | C-341 |
+| T-UI-676 | (SEC-60) 조직 호스트 탭·선택기의 호스트 이름·환경, 토큰 발급의 조직 이름·토큰 표의 조직·토큰 이름, 다시 묶기 대화 상자의 호스트·토큰 이름이 텍스트(`TeamHostsTab.test.tsx`, `InfraIntegrationTabs.test.tsx`) | 단위 | C-341, SEC-60 |
+
+### A.51 로컬 점검 후속: 차트 스텝·Kafka 그룹 상태 칸·죽은 인스턴스의 수집 중단·꺼진 장비의 이웃·호스트 로그 필터 (ADR-0011 C-345 (2)~(6), 12 §3.11·§4.2, 14 collection-health·`/metrics/query`·`/logs/*`, `docs/25` 2.1, `docs/27` 3.3.10·Kafka 화면)
+
+FIX 갈래(2026-12-14). 바뀐 기대(C-345 (4) "수집 중단은 끝없이 이어지지 않는다"): 단위 `OutagesTest`의 `clipping`(열린 구간은 STALE로 연다), `instanceStartRowsIgnored` → `instanceStartRows`(DOWN 뒤 `start` 행이 오면 구간은 DOWN에서 끝난다, T-SV-023b와 함께), `agentByeIsNoOutage`(앞선 `session_lost` 구간이 DOWN에서 끝남), `busyPeriods`(STALE..DOWN 구간이 DOWN에서 끝남)와 통합 `OutageIT`의 `sessionLost`·`byeIsNoOutage`(새 에이전트가 다시 붙어도 구간은 STALE..DOWN)를 이 규칙으로 바꿨다. 같은 프로세스가 DOWN 뒤 돌아오는 구간(T-ACC-18a·XlogIT·ReportsIT의 DOWN..UP 시드)은 그대로 재접속까지다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-840 | Bye 없이 죽은 인스턴스(STALE → DOWN, 다시 오지 않음)의 구간은 STALE..DOWN이고, 범위 끝까지 열려 있지 않다. DOWN 뒤 범위만 보면 구간 없음(`OutagesTest`) | 단위 | C-345 (4), D-18 |
+| T-SV-841 | DOWN 뒤 같은 프로세스(UP 사이에 `start` 행 없음)는 재접속까지, 새 프로세스(`start` 행)는 DOWN까지. 범위 끝에 열린 구간은 범위 뒤 첫 상태·`start` 행이 정한다(같은 프로세스면 범위 끝, 새 프로세스·없음이면 DOWN). `start` 행만으로는 구간이 없다(`OutagesTest`) | 단위 | C-345 (4) |
+| T-SV-842 | 보관 표지는 구간을 보관 시각에서(DOWN이 먼저면 DOWN에서), 삭제 표지는 마지막 상태 행에서 닫는다. 바쁨(BUSY) 구간도 같다(`OutagesTest`) | 단위 | C-345 (4), C-320 |
+| T-SV-843 | 실제 서버(MutableClock): FakeAgent가 Bye 없이 끊긴 뒤 DOWN까지 시계를 옮기면 화면이 쓰는 `GET /apps/{id}/xlog`의 `meta.outages`와 collection-health의 `outages`가 STALE..DOWN, 새 FakeAgent(새 epoch, `start` 2행)가 붙어도 그대로, DOWN 앞에서 자른 범위는 범위 끝까지(`DeadInstanceOutageIT`, `OutageIT.sessionLost`) | 통합 | C-345 (4), D-18 |
+| T-SV-844 | 같은 FakeAgent(같은 epoch)가 DOWN 뒤 다시 붙으면 구간은 STALE..재접속(`start` 1행)(`DeadInstanceOutageIT`) | 통합 | C-345 (4) |
+| T-SV-845 | STALE 12초 뒤 보관(`POST /instances/{id}/archive` 204, 상태 전이 없음)하면 구간은 STALE..`archived_at`, 삭제(`DELETE /instances/{id}` 204) 뒤에는 XLog·collection-health 구간 없음(`DeadInstanceOutageIT`) | 통합 | C-345 (4) |
+| T-SV-846 | 수집을 끈 장비(`PUT /admin/network/devices/{id}` `enabled: false`)는 노드로 남고 그 장비가 본 LLDP 링크·미등록 이웃(`lobby-phone`)은 지도에 없으며 `neighbors_stale`은 false, 켜진 장비 사이 링크는 그대로, 다시 켜면 링크가 돌아온다(`TopologyFacilityIT`) | 통합 | C-345 (5) |
+| T-SV-847 | 로그 범위: 호스트 필터는 보는 호스트에서 도는 인스턴스(runs_on) 중 보는 앱의 인스턴스 id를 더하고(보지 않는 앱·보지 않는 호스트·필터 없음은 빈 집합, 관리자는 전부), 커서 다이제스트에 들어간다(`LogsServiceTest`) | 단위 | C-345 (6), C-340 |
+| T-SV-848 | 실제 서버: Hello `host`가 `logs-host-1`인 FakeAgent의 Java 줄이 `POST /logs/search`·`/histogram`·`/export`의 `host_entity_id` 필터에 호스트 줄과 함께 나오고(다른 호스트에서 도는 앱의 줄은 아님), 히스토그램 합 = 검색 행 수, 그 앱을 보지 않는 조직 구성원은 호스트 줄만, 바깥 사용자는 0(`HostLogsIT`) | 통합 | C-345 (6), C-340, C-289 |
+| T-SV-849 | 자동 스텝은 시리즈의 수집 간격 아래로 내려가지 않는다: 원본 5분·1시간 범위에서 15초 간격 → 30초, 30초 → 30초, 45초 → 1분, 간격 모름·10초 → 10초, 6시간은 300버킷 상한대로 5분, 명시 스텝은 그대로(`MetricQueryPlannerTest`). T-SV-849a 잰 간격 = 간격 90번째 백분위, 간격 3개 미만·0 이하는 모름, 최대 1일 | 단위 | C-345 (2) |
+| T-SV-849a | 측정한 수집 간격: 간격 3개 이상의 90번째 백분위 간격, 그보다 적거나 0 이하면 없음, 최대 하루(`MetricQueryPlannerTest`) | 단위 | C-345 |
+| T-SV-850 | 실제 서버: 15초 간격 `host_memory_utilization`과 30초 간격 `host_http_check_up` 5분 범위를 스텝 없이 `POST /metrics/query`하면 둘 다 `step_seconds` 30·10칸·빈 칸 0, 명시 `10s`는 그대로 10초(30칸, 빈 칸 있음)(`MetricStoreIT`) | 통합 | C-345 (2), D-09 |
+| T-UI-710 | Kafka 클러스터의 소비 그룹 표: 상태 칸에는 상태 문자열만(한 줄, 문제 표시 없음), 문제는 따로 "진행" 칸(멈춤·멤버 없이 지연은 빨강, 소비 중은 흐림, 모름은 대시)(`KafkaPages.test.tsx`) | 단위 | C-345 (3) |
+
+### A.52 호스트 에이전트 상위 프로세스·HTTP 검사·사용자 지표·자기 상태, 서버 몫 (ADR-0011 C-342 표지·C-343 (1)~(4), SEC-143, `docs/27` 3.3.12)
+
+HA-DATA 갈래(2026-12-14). 지표 이름은 실제 otelcol-contrib 0.166.0 바이너리(리포 시험이 고정한 이미지 다이제스트)를 작은 설정으로 돌려 파일 내보내기로 받은 것이다. 시험 픽스처 `HostPipelineRequests`(testFixtures)가 그 모양(속성·종류·시간성)을 그대로 만든다. 단위 시험은 `:server:test`, 실서버 시험은 `HostAgentPipelinesIT`(`:server:integrationTest --tests '*HostAgentPipelinesIT'`, 실제 PG·CH + OTLP TLS 수신). 번호 T-SV-817~819·828~839는 쓰지 않았다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-800 | `argos.pipeline` 없음·`host`는 호스트 지표, `top`·`check`·`custom`·`self`는 각 파이프라인, 그 밖은 모름. 설정 표지는 `0`·`[1-9][0-9]{0,9}`(≤ 2^31−1)와 `remote`·`local`만, 틀리면 없음(`HostPipelinesTest`) | 단위 | C-342, C-343 |
+| T-SV-801 | 호스트의 리소스를 파이프라인으로 나눔: `top` 리소스는 호스트 변환에 가지 않고, 호스트 속성(env 등)은 `custom` 리소스에서 읽지 않으며, `custom`만 담은 요청은 따로 셈(`HostPipelinesTest`) | 단위 | C-343 |
+| T-SV-802 | (SEC-143) 프로세스 이름 = `process.executable.name`, 없으면 `process.command` 첫 낱말의 기본 이름, 제어 문자 제거·128자(서로게이트를 자르지 않음). pid·명령줄·경로·소유자 값이 어떤 행에도 없음(`TopProcessesTest`) | 단위 | C-343 (1) |
+| T-SV-803 | 같은 이름을 합침(수, 상태별 CPU 합 × 100, RSS 합), CPU 상위 n과 메모리 상위 n의 합집합, `argos.top.limit`(기본 20·최대 50), 한 요청의 두 스크레이프는 시각별로 따로, CPU 값이 없으면 NaN(`TopProcessesTest`) | 단위 | C-343 (1) |
+| T-SV-804 | `httpcheck.status`의 상태 분류 점에서 `host_http_check_up`(100~399면 1)·`host_http_check_status`(응답 분류의 코드, 연결 오류 0)·`httpcheck.duration`에서 `host_http_check_duration_ms`, `httpcheck.error`(URL을 담은 메시지)는 읽지 않음(`HttpChecksTest`) | 단위 | C-343 (2) |
+| T-SV-805 | `argos.check`가 없거나 이름 규칙 밖인 점은 버리고 셈, 21번째 검사부터 버림, `http_check.*` 이름도 받음(`HttpChecksTest`) | 단위 | C-343 (2) |
+| T-SV-806 | 이름 `custom_<정리>`(115자), 라벨 키 정리(숫자 시작 `_`, 예약 엔터티 태그·`service_name`은 `tag_<키>`), `service.name` → `service_name`, 라벨 10개·값 128자 초과 점은 사유별로 버림(`CustomMetricsTest`) | 단위 | C-343 (3) |
+| T-SV-807 | gauge → gauge, delta sum → counter, 누적 단조 sum → 증가량 counter(첫 값 기준만, 감소·새 시작은 다시 기준), 누적 비단조 → gauge, 히스토그램·지수 히스토그램 → `_count`·`_sum`(+ max가 있으면 `_max`), summary는 `host_custom_unsupported`(`CustomMetricsTest`) | 단위 | C-343 (3) |
+| T-SV-808 | 0.166.0 내부 텔레메트리: `otelcol_exporter_queue_size`·`_capacity` → `host_agent_queue_size`·`_capacity`·`_percent{exporter,signal}`, `otelcol_process_memory_rss` → `host_agent_memory_bytes`, `otelcol_process_uptime` → `host_agent_uptime_seconds`, 다른 이름(`otelcol_exporter_sent_*`·`up`·`scrape_*`)은 무시, `_total`·단위 접미사 변형도 받음(`SelfTelemetryTest`) | 단위 | C-343 (4) |
+| T-SV-809 | `otelcol_exporter_send_failed_*`·`otelcol_receiver_refused_*` → 신호별 `host_agent_send_failed`·`host_agent_refused` counter: 누적값의 증가량을 내보내기·주소·오류 종류에 걸쳐 합함, 첫 보고는 기준만(`SelfTelemetryTest`) | 단위 | C-343 (4) |
+| T-SV-810 | 템플릿 `http_check_down`: `host_http_check_up` 1분 최댓값 < 1이 1분, critical, 장애 선언, group-by host·check(`HostTemplatesTest`) | 단위 | C-343 (2) |
+| T-SV-811 | 템플릿 `host_agent_log_queue_filling`(`host_agent_queue_percent{signal=logs}` 1분 최솟값 > 50이 10분, warning)과 `host_agent_send_failing`(`host_agent_send_failed` 5분 합 > 0, warning), 둘 다 장애 없음(`HostTemplatesTest`) | 단위 | C-343 (4) |
+| T-SV-812 | V053이 기본 호스트 다운 억제의 대상 값에 세 템플릿을 더함(V049·V051 값 유지, 다시 돌려도 중복 없음)(`HostTemplatesTest`, 실서버는 T-SV-827) | 단위 | C-343 |
+| T-SV-813 | `HostProcessWriter`: 행이 `host_processes` 열 순서의 RowBinary 블록 하나로 가고, 실패하면 같은 블록을 다시 보내고, 큐가 차면 거절 수를 돌려줌(`HostProcessWriterTest`) | 단위 | C-343 (1) |
+| T-SV-814 | `custom_` 시리즈는 호스트 에이전트 몫(전체의 절반)에 세지만 호스트당 몫은 따로(`cap_custom_entity`), 서로 다른 이름 상한(`custom_name_limit`), 24시간 만료가 세 계수를 함께 줄임(`CustomSeriesCapTest`) | 단위 | C-343 (3) |
+| T-SV-815 | 받아들인 보고의 설정 표지가 기록 스레드의 flush에서 한 번만 리스너로 감, 같은 값은 다시 보내지 않음, 리스너가 실패하면 다음 flush에서 다시(`HostAgentTrackerSettingsTest`) | 단위 | C-342 |
+| T-SV-816 | 검사 보기: up은 마지막 값, since는 현재 상태가 시작된 분(창 시작부터 값이 있고 같으면 창 시작·`since_window_start`, 새 검사는 T-SV-879), 3분 동안 값이 없으면 stale, 값이 하나도 없으면 up·since null(`HostAgentDataControllerTest`) | 단위 | C-343 (2) |
+| T-SV-879 | (FIX2) 새 검사의 since: 창 중간에 처음 값이 온 up·down 검사는 그 첫 분(`since_window_start` false, 중간 빈 분 무시), 변화가 있으면 마지막 변화의 분, 창 시작 뒤 3분까지 빈 앞쪽은 창 전체(창 시작·true), 4분이면 첫 값(`HostAgentDataControllerTest`) | 단위 | C-343 (2) |
+| T-SV-820 | 실서버: `top` 리소스(pid·명령줄·소유자·경로 포함) → `host_processes` 행(이름·수·CPU·RSS), `GET /hosts/{id}/processes` cpu·memory 정렬, 오래된 `at`은 `snapshot_at` null, `sort=pid` 400, 다른 호스트 404, `host_process_*` 시리즈 없음(`HostAgentPipelinesIT`) | 통합 | C-343 (1) |
+| T-SV-821 | 실서버: `check` 리소스 → 세 지표, 잘못된 이름 점은 부분 성공 거절, `GET /hosts/{id}/checks` 두 검사(`HostAgentPipelinesIT`) | 통합 | C-343 (2) |
+| T-SV-880 | (FIX2) 실서버: 방금 보낸 두 검사(up·down)의 `since`가 그 점의 분(12시간 창 시작 아님), `since_window_start` false, API 경로·저장소 경로 둘 다(`HostAgentPipelinesIT`) | 통합 | C-343 (2) |
+| T-SV-881 | 살아 있는 시리즈의 저장된 `last_seen` 지연이 조회 여유(65분)보다 작다: 1분마다 확인하고 1시간 앞서면 쓰며, 쓰기 실패는 다음 확인에 다시(`SeriesRegistryTest`) | 단위 | C-345 |
+| T-SV-822 | 실서버: `custom` 리소스 → `custom_jobs_queue_depth{queue,service_name}`, summary는 거절 1, 호스트당 상한(시험 10)을 넘는 시리즈는 버림, `POST /metrics/query`로 조회(`HostAgentPipelinesIT`) | 통합 | C-343 (3) |
+| T-SV-823 | 실서버: `self` 리소스 → 대기열 % 50, `host_agent_send_failed{signal=metrics}` 15, 가동 시간, `GET /hosts/{id}/agent-health`(`HostAgentPipelinesIT`) | 통합 | C-343 (4) |
+| T-SV-824 | 실서버: 내보내기의 설정 표지가 `host_agent_sync.reported_version`·`reported_mode`에 쓰이고, 바뀌면(local·0) 바뀐 값으로(`HostAgentPipelinesIT`) | 통합 | C-342 |
+| T-SV-825 | 실서버: 모르는 `argos.pipeline` 리소스는 부분 성공 거절, 그것만 보낸 호스트는 엔터티가 생기지 않음(`HostAgentPipelinesIT`) | 통합 | C-343 |
+| T-SV-826 | (SEC-143) 실서버: 프로세스 센티널(명령줄·소유자·경로)과 검사 URL이 PG `argos` 스키마 모든 테이블의 행 텍스트·CH 모든 String 열·서버 로그(토큰 포함) 어디에도 없음(`HostAgentPipelinesIT`) | 통합 | C-343, SEC-143 |
+| T-SV-827 | 실서버: V053 뒤 기본 억제 규칙 대상에 `http_check_down`·`host_agent_log_queue_filling`·`host_agent_send_failing`(`HostAgentPipelinesIT`) | 통합 | C-343 |
+
+### A.53 호스트 에이전트 원격 설정·데이터 화면: 프로파일·할당·토큰 기본값·원격 설치 안내, 호스트 목록·호스트 화면 (ADR-0011 C-342·C-343·C-344·C-345 (1), SEC-60·SEC-142, `docs/27` 3.3.11~3.3.13·§4, 15 §9.10)
+
+HA-UI 갈래(2026-12-14). 서버 API는 같은 회차 HA-SETTINGS·HA-DATA·HA-LOGS 갈래의 것을 그대로 쓴다(생성 타입 `schema.ts`). 시험 파일은 `ui/src/features/admin/integrations/HostAgentProfiles.test.tsx`(T-UI-677~697)와 `ui/src/features/hosts/HostAgentSections.test.tsx`(T-UI-698~709). 서버 응답은 스텁(`installApiStub`)이고 서버 규칙(옵션 문제·경고, 저장 400 `options[<줄>]`, 409 `version_conflict`·`already_exists`·`invalid_state`/`in_use`, 원격 설정 생성기의 `api_url`·`allow_log_root`·`allow_log_pattern` 규칙)은 서버 시험이 본다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-677 | 옵션 빌더: 입력 칸 → 서버 정규화 순서의 옵션 줄(`--env`, `--top-processes`, `--process`, `--nginx-status-url`, `--log`, `--nginx-access-log`, `--nginx-error-log`, `--journald[=유닛]`, `--http-check`, `--custom-metrics-otlp`, `--custom-metrics-statsd`), 줄마다 어느 칸에서 왔는지 기억, 빈 입력은 빈 텍스트(`profileOptions`) | 단위 | C-342 |
+| T-UI-678 | 저장된 줄 → 입력 칸(`--process 이름=^이름$`은 이름만, `--log 경로=file`은 경로만), 모르는 줄은 "그 밖의 옵션 줄"에 그대로, 다시 만들어도 같은 옵션(`profileOptions`) | 단위 | C-342 |
+| T-UI-679 | 서버 문제·경고(줄 번호)가 그 줄의 칸으로, 줄 0·범위 밖은 전체 알림으로, 저장 400의 `options[<줄>]` 상세는 미리 보기 문구가 있으면 그 문구로(`profileOptions`) | 단위 | C-342 |
+| T-UI-680 | 프로파일 표: 기본 제공 Default가 첫 줄·"기본 제공"·"by Argos", 버전 `vN`·설명·바꾼 사람, Default는 삭제 메뉴 없음 | 단위 | C-342 |
+| T-UI-681 | 새 프로파일: 입력 칸 → 정착한 텍스트 한 번에 미리 보기 요청(키 입력마다가 아님), 옵션 줄·호스트가 만들 설정 표시, 저장 본문 `{name, description, options}`, "버전 1로 저장" | 단위 | C-342 |
+| T-UI-682 | 서버가 찾은 문제가 그 줄의 칸에 `줄 N: 문구`(data-line·data-code)로, 다른 칸에는 없음, 문제 수 알림과 저장 비활성, 고치면 사라지고 저장 가능 | 단위 | C-342 |
+| T-UI-683 | 경고(`log_root_not_default`)는 칸에 표시하되 저장을 막지 않음, 저장 뒤 알림에 저장 시점 `warnings`를 줄과 함께 다시 나열 | 단위 | C-342 |
+| T-UI-684 | 편집: 저장된 줄이 칸으로(환경·프로세스·로그·저널 유닛), 메타 줄(버전·바꾼 사람·쓰는 호스트·토큰 수), 저장 본문에 연 시점 `version` | 단위 | C-342 |
+| T-UI-685 | 그 사이 다른 사람이 바꾸면 409 `version_conflict` → 충돌 알림·저장 비활성, "다시 불러오기"가 새 버전·내용·바꾼 사람을 보여 주고 그 버전으로 저장 | 단위 | C-342 |
+| T-UI-686 | 저장 400 `options[2]`(duplicate)가 그 줄의 칸에, 409 `already_exists`는 이름 칸에 "이미 있는 이름" | 단위 | C-342 |
+| T-UI-687 | 삭제는 확인 뒤에만 요청, 409 `in_use`는 대화 상자 안에 이유, 다시 확인하면 삭제·대화 상자 닫힘 | 단위 | C-342 |
+| T-UI-688 | 프로파일 행 "호스트에 할당": 호스트 목록(지금 프로파일·출처·상태), 거르기·"보이는 것 선택"·선택 수, 한 요청 `{entity_ids, profile_id}`, "N개 바뀜 / 전체" | 단위 | C-342 |
+| T-UI-689 | 보고 호스트 카드의 "프로파일 할당": "자기 프로파일 없음"이면 `profile_id` 없이 보내 할당 해제, 선택 지우기는 제출 비활성 | 단위 | C-342 |
+| T-UI-690 | 토큰 발급에 기본 프로파일(`default_profile_id`), 기본 제공 Default를 고르면 보내지 않음, 발급 토큰이 저장소·URL에 없음 | 단위 | C-342, SEC-142 |
+| T-UI-691 | 토큰 표의 기본 프로파일 칸, 행 메뉴 "기본 프로파일…" 확인 대화 상자(영향 문구), Default를 고르면 `PUT …/default-profile` 본문 `{}` | 단위 | C-342 |
+| T-UI-692 | 보고 호스트 표의 설정 칸(적용 vN·거부 vN, 거부는 힌트에 이유), 고정 버전보다 오래된 에이전트에 "Outdated" | 단위 | C-342, C-345 (1) |
+| T-UI-693 | 설치 안내 "원격 설정": Argos 주소 없이는 요청 0·안내, 주소·허용 로그 루트·패턴·거부 기능·프로파일이 설정 요청 `api_url`·`allow_log_root`·`allow_log_pattern`·`deny_remote`·`profile_id`로(수집 옵션은 보내지 않음), 명령과 프로파일 설정 표시, 로컬로 돌아가면 기존 입력 그대로 | 단위 | C-342 |
+| T-UI-694 | 서버 규칙과 같은 클라이언트 검사(`api_url` 형식·http는 평문만, 로그 루트 금지 경로, 와일드카드뿐인 패턴)로 요청 전에 칸에 표시, 서버가 그래도 거부한 값은 그 칸에 | 단위 | C-342 |
+| T-UI-695 | `--telemetry-port`: 1024~65535(4317·4318 제외) 아니면 칸 오류·요청 안 함·명령 없음, 맞으면 두 모드 모두 설정 요청 매개변수 `telemetry_port`, 명령·설정은 서버 응답 그대로(브라우저가 플래그를 더 넣지 않음, 한 번), 서버 400 `telemetry_port`는 그 칸 오류(페이지 오류 아님)(WRAP 2026-12-15에 바뀐 기대) | 단위 | C-345 (1) |
+| T-UI-696 | 방화벽 안내(수집기 포트, 원격 모드에서만 API 포트 항목), `--upgrade` 한 줄 명령, 지원 OS 표(Amazon Linux 2 행 `caps=none` 제약) | 단위 | C-342, C-345 (1) |
+| T-UI-697 | 프로파일 이름·설명·바꾼 사람·미리 보기 줄과 설정·보고 호스트의 이름·버전·프로파일·거부 이유·할당 목록이 텍스트로(주입 요소 0, 스크립트 실행 0) | 단위 | SEC-60 |
+| T-UI-698 | 호스트 목록 설정 칸(적용 vN, 거부 vN + 힌트에 호스트의 이유)과 에이전트 버전 칸의 "Outdated" | 단위 | C-342, C-345 (1) |
+| T-UI-699 | 호스트 에이전트가 없는 호스트는 설정 상태·Outdated 표시 없음 | 단위 | C-342 |
+| T-UI-700 | 호스트 화면 설정 카드: 프로파일·출처(토큰 기본값)·대기 상태·원하는 버전 대 적용 버전·데이터의 버전·모드·마지막 동기화·로컬 정책 항목, 에이전트 버전 Outdated(머리 사실에도) | 단위 | C-342, C-345 (1) |
+| T-UI-701 | 거부 버전의 이유 문단, 적용 0은 "없음", `caps=none`이면 권한 없음 경고(Amazon Linux 2) / 한 번도 동기화하지 않은 호스트의 설명·정책 미보고·출처 Default | 단위 | C-342 |
+| T-UI-702 | 에이전트 자기 상태: 메모리·가동 시간, 신호별 송신 포기 수(0이 아니면 표시), 대기열 표의 80% 이상 채움 경고 / 5분간 자기 지표가 없으면 경고·값 대시 | 단위 | C-343 (4) |
+| T-UI-702a | (FIX2) 대기열 양의 단위: 로그 대기열(바이트 단위 큐)은 `922MiB / 1GiB`처럼 바이트 형식, 원래 바이트 수 없음, 지표 대기열(요청 수)은 `1 / 100`, 메모리 `120MiB`; 행은 `data-signal`로 찾음 | 단위 | C-343 (4) |
+| T-UI-703 | 상위 프로세스: 이름별 행(CPU 순), 첫 요청 `sort=cpu`·`at` 없음, "메모리"를 누르면 `sort=memory`, 스크레이프 시각 표시 | 단위 | C-343 (1) |
+| T-UI-704 | 시각 선택: 8일 안이면 그 시각 `at`으로 요청, 8일보다 이전은 오류·요청 0, "지금"이 `at` 없이 되돌림, 스냅숏 없음·빈 목록 문구 | 단위 | C-343 (1) |
+| T-UI-705 | HTTP 검사 표: 정상·실패 상태, 상태 0은 "응답 없음", 창 전체 같은 상태는 "12시간 넘게", stale은 "결과 없음" | 단위 | C-343 (2) |
+| T-UI-706 | 로그 원천 표: 설정 대 수신(옵션 이름·상태·줄 수), 조용한 설정 원천(silent·not_seen) 강조(data-quiet)와 개수 경고, 설정되지 않은 수신 원천은 강조·개수 밖, 파일 수와 힌트의 파일 이름, 잘림 안내 | 단위 | C-344 |
+| T-UI-707 | 호스트 에이전트가 없는 호스트에는 다섯 카드가 없고 네 API 요청도 0 | 단위 | C-342 |
+| T-UI-708 | 호스트 에이전트 호스트는 프로세스 다음에 설정·자기 상태·상위 프로세스·HTTP 검사·로그 원천 순, "로그 보기" 링크 유지 | 단위 | C-342, C-340 |
+| T-UI-709 | 설정(프로파일·이유·동기화 스크립트·정책 키와 값)·자기 상태(내보내기·신호)·프로세스 이름·검사 이름·로그 원천(이름·경로·옵션·상태·파일)·에이전트 버전이 텍스트로(주입 요소 0, 스크립트 실행 0) | 단위 | SEC-60 |

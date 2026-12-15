@@ -37,7 +37,9 @@
 # directory of this script.
 #
 # Exit codes: 0 installed (smoke.sh passed); 1 a step failed (the message names it; fix the cause
-# and run the same command again); 2 usage error or missing prerequisite (nothing was changed).
+# and run the same command again), also when a file of the bundle does not match its SHA256SUMS on
+# a new or an installed host (nothing was changed); 2 usage error or missing prerequisite (nothing
+# was changed).
 set -eu
 umask 077
 # Git Bash on Windows: keep MSYS from rewriting container paths in arguments.
@@ -269,13 +271,13 @@ if [ -n "$bundle_sums" ]; then
   (cd "$here" && sha256sum -c SHA256SUMS) >"$work/sums" 2>&1 || true
   bad=$(grep -v ': OK$' "$work/sums" | head -n 10 || true)
   if [ -n "$bad" ]; then
+    # ADR-0011 C-339 (6): a changed or missing file of the bundle stops a new installation and a
+    # run on an installed host (an upgrade) alike, before anything is changed.
+    printf '%s\n' "$bad" >&2
     if $installed; then
-      warn "these files of the bundle differ from SHA256SUMS (changed since the bundle was made?):
-$bad"
-    else
-      printf '%s\n' "$bad" >&2
-      die 1 "the bundle does not match its SHA256SUMS: copy it again (nothing was changed)"
+      die 1 "the bundle does not match its SHA256SUMS: restore these files from a fresh copy of the bundle (local settings belong in .env or compose.override.yaml, which SHA256SUMS does not cover) and run again (nothing was changed)"
     fi
+    die 1 "the bundle does not match its SHA256SUMS: copy it again (nothing was changed)"
   else
     note "bundle files match SHA256SUMS"
   fi
@@ -661,10 +663,13 @@ printf '       %s%s/argos-compose.sh token create --app <name> --env prod\n' "$r
 n=$((n + 1))
 printf '  %s. On the application host, download and install the agent (install.sh asks for the token):\n' "$n"
 printf '       wget %shttps://%s/downloads/argos-agent.tar.gz\n' "$wget_opt" "$domain"
+printf "       echo '<tarball SHA-256>  argos-agent.tar.gz' | sha256sum -c -\n"
 printf '       tar xzf argos-agent.tar.gz\n'
 printf '       sudo ./argos-agent/install.sh --app <name> --env prod --user <user of the application> --server %s:9100%s\n' "$domain" "$ca_opt"
 if [ -z "$ca_opt" ]; then
   printf '     If the JVM of the application does not trust the CA of your certificate, add --ca-file <CA certificate (PEM)>.\n'
 fi
+printf '     Admin > Applications > Install the agent shows these commands with the SHA-256 values\n'
+printf '     filled in (and --jar-sha256 for install.sh); a file that does not match is refused.\n'
 printf '     Then add the -javaagent option that install.sh prints and restart the application.\n'
 printf '\nClients need 443/tcp (browsers) and 9100/tcp (agents) to this host. Guide: docs/install/compose.md.\n'

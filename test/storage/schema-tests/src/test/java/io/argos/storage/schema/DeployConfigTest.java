@@ -99,7 +99,8 @@ class DeployConfigTest {
             "GRANT INSERT ON argos.dbm_plan_sample",
             "GRANT INSERT ON argos.dbm_deadlock",
             "GRANT INSERT ON argos.ndm_trap",
-            "GRANT INSERT ON argos.ndm_event");
+            "GRANT INSERT ON argos.ndm_event",
+            "GRANT INSERT ON argos.host_processes");
     assertThat(writer.stream().map(g -> g.substring("GRANT INSERT ON argos.".length())).toList())
         .containsExactlyElementsOf(SchemaParameters.RAW_TABLES);
     List<String> migrator =

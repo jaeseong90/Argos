@@ -7,7 +7,7 @@
 # ARGOS_HOST_TOKEN. Process command lines, arguments, owners and pids are not collected.
 
 receivers:
-  hostmetrics:
+  host_metrics:
     collection_interval: 15s
     scrapers:
       cpu:
@@ -24,7 +24,7 @@ receivers:
       paging: {}
       filesystem:
         exclude_fs_types:
-          fs_types: [autofs, binfmt_misc, bpf, cgroup, cgroup2, configfs, debugfs, devpts, devtmpfs, fusectl, hugetlbfs, mqueue, nsfs, overlay, proc, pstore, ramfs, rpc_pipefs, securityfs, squashfs, sysfs, tmpfs, tracefs]
+          fs_types: [autofs, binfmt_misc, bpf, cgroup, cgroup2, configfs, cramfs, debugfs, devpts, devtmpfs, efivarfs, erofs, fusectl, hugetlbfs, iso9660, mqueue, nsfs, overlay, proc, pstore, ramfs, rpc_pipefs, securityfs, squashfs, sysfs, tmpfs, tracefs, udf]
           match_type: strict
         exclude_mount_points:
           mount_points: ['^/(dev|proc|sys|run|snap)(/|$)', '^/var/lib/(docker|containers|kubelet)/']
@@ -39,13 +39,20 @@ receivers:
           match_type: regexp
       processes: {}
       system: {}
+  prometheus/argos_self:
+    config:
+      scrape_configs:
+        - job_name: argos-host-agent
+          scrape_interval: 30s
+          static_configs:
+            - targets: ['127.0.0.1:8888']
 
 processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 200
     spike_limit_mib: 50
-  resourcedetection:
+  resource_detection:
     detectors: [system]
     timeout: 5s
     override: false
@@ -58,6 +65,22 @@ processors:
     attributes:
       - key: argos.agent.version
         value: '0.166.0'
+        action: upsert
+      - key: argos.settings.version
+        value: '0'
+        action: upsert
+      - key: argos.settings.mode
+        value: 'local'
+        action: upsert
+  filter/argos_self:
+    error_mode: ignore
+    metrics:
+      metric:
+        - 'not IsMatch(name, "^otelcol_")'
+  resource/argos_self:
+    attributes:
+      - key: argos.pipeline
+        value: self
         action: upsert
 
 exporters:
@@ -84,9 +107,19 @@ service:
     logs:
       level: warn
     metrics:
-      level: none
+      level: basic
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+                port: 8888
   pipelines:
     metrics/host:
-      receivers: [hostmetrics]
-      processors: [memory_limiter, resourcedetection, resource/argos]
+      receivers: [host_metrics]
+      processors: [memory_limiter, resource_detection, resource/argos]
+      exporters: [otlp_grpc/argos]
+    metrics/self:
+      receivers: [prometheus/argos_self]
+      processors: [memory_limiter, filter/argos_self, resource_detection, resource/argos, resource/argos_self]
       exporters: [otlp_grpc/argos]

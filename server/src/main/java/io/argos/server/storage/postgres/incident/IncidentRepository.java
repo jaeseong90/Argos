@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -638,7 +639,7 @@ public class IncidentRepository {
    * @param now the current time
    */
   public Stats stats(Filter f, Instant now) {
-    Filter visible = new Filter(f.onlyApps(), f.includeAppless(), Set.of(), null, null, null, null);
+    Filter visible = visibilityOnly(f);
     StringBuilder where = new StringBuilder(" WHERE TRUE");
     List<Object> args = new ArrayList<>();
     if (!where(visible, where, args)) {
@@ -711,6 +712,16 @@ public class IncidentRepository {
         mttr[3] < 0 ? null : mttr[3],
         (int) mttr[4],
         (int) mttr[5]);
+  }
+
+  /**
+   * The visibility part of {@code f} only (applications, incidents without an application and the
+   * teams that make those visible, ADR-0011 C-337), without its statuses, severity, application,
+   * dates and event: the statistics and the shell count must count what the list shows.
+   */
+  static Filter visibilityOnly(Filter f) {
+    return new Filter(
+        f.onlyApps(), f.includeAppless(), Set.of(), null, null, null, null, null, f.applessTeams());
   }
 
   /**
@@ -1423,6 +1434,29 @@ public class IncidentRepository {
         eventId);
   }
 
+  /**
+   * The alert events among {@code eventIds} that are linked to an incident of no application one of
+   * {@code teamIds} is assigned to (ADR-0011 C-339 (8)): the alerts of an infrastructure incident a
+   * team member sees through team visibility (C-337), which they may open and, as an operator,
+   * acknowledge. Empty when either collection is empty.
+   */
+  public Set<UUID> teamVisibleAlertEvents(Collection<UUID> eventIds, Collection<UUID> teamIds) {
+    if (eventIds.isEmpty() || teamIds.isEmpty()) {
+      return Set.of();
+    }
+    return new LinkedHashSet<>(
+        jdbc.query(
+            "SELECT DISTINCT la.event_id FROM argos.incident_alerts la"
+                + " WHERE la.event_id = ANY (CAST(? AS uuid[]))"
+                + " AND NOT EXISTS (SELECT 1 FROM argos.incident_apps w"
+                + " WHERE w.incident_id = la.incident_id)"
+                + " AND EXISTS (SELECT 1 FROM argos.incident_teams t"
+                + " WHERE t.incident_id = la.incident_id AND t.team_id = ANY (CAST(? AS uuid[])))",
+            (rs, n) -> rs.getObject(1, UUID.class),
+            uuidArray(eventIds),
+            uuidArray(teamIds)));
+  }
+
   // --- names
   // --------------------------------------------------------------------------------------
 
@@ -1504,7 +1538,7 @@ public class IncidentRepository {
 
   /** Incidents of {@code f} that are active and stable now (statuses of the filter ignored). */
   public int[] openCounts(Filter f) {
-    Filter visible = new Filter(f.onlyApps(), f.includeAppless(), Set.of(), null, null, null, null);
+    Filter visible = visibilityOnly(f);
     StringBuilder where = new StringBuilder(" WHERE i.status <> 'resolved'");
     List<Object> args = new ArrayList<>();
     if (!where(visible, where, args)) {

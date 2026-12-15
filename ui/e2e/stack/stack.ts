@@ -84,7 +84,7 @@ import {
 import { DBM_TARGET_MEMORY_BYTES } from './seed/dbmTarget.ts';
 import { DEVICES, SNMPSIM_MEMORY_BYTES, TRAPPER_MEMORY_BYTES } from './seed/ndmDevices.ts';
 import { SESSION_FILE } from './session.ts';
-import { FatalWait, freePort, httpGet, waitFor } from './wait.ts';
+import { FatalWait, freePorts, httpGet, waitFor } from './wait.ts';
 
 const GIB = 1024 * 1024 * 1024;
 /** 1.5 GiB since the seeded targets (C-306, C-307) joined the 5 GiB of a run (was 2 GiB). */
@@ -585,7 +585,12 @@ export async function startStack(
 
   // Server ---------------------------------------------------------------------------------------
   const serverStart = Date.now();
-  const port = await freePort();
+  // Fixed host ports (the API, the management port, the gRPC port and, for a seeded stack, the fake
+  // SMTP receiver), all distinct: restart-server keeps the same published ports, so running agents
+  // reconnect to the restarted server.
+  const [port = 0, managementPort = 0, grpcHostPort = 0, smtpPort = 0] = await freePorts(
+    variant === 'seeded' ? 4 : 3,
+  );
   const publicUrl = `http://127.0.0.1:${String(port)}`;
   const serverEnv = envFile(
     join(secretDir, 'server.env'),
@@ -597,7 +602,7 @@ export async function startStack(
   if (variant === 'seeded') {
     receivers = receiverConfig(
       await resolveHostGateway(runId, images.serverJre, names.network, log),
-      await freePort(),
+      smtpPort,
     );
     writeReceiverConfig(runId, receivers);
   }
@@ -623,12 +628,7 @@ export async function startStack(
     ...(receivers === null ? [] : ['--add-host', `${RECEIVER_HOST_ALIAS}:host-gateway`]),
     ...bind(jars.server, '/opt/argos/argos-server.jar'),
     ...bind(secretDir, SECRETS_MOUNT),
-    '-p',
-    `127.0.0.1:${String(port)}:${String(port)}`,
-    '-p',
-    '127.0.0.1::8081',
-    '-p',
-    '127.0.0.1::9100',
+    ...serverPortArgs({ api: port, management: managementPort, grpc: grpcHostPort }),
     images.serverJre,
     ...serverArguments(publicUrl, receivers),
   ]);
@@ -652,6 +652,29 @@ export async function startStack(
   };
   writeRunState(state);
   return { state, secrets, jars };
+}
+
+/** The host ports of the server container (all on 127.0.0.1). */
+export interface ServerPorts {
+  readonly api: number;
+  readonly management: number;
+  readonly grpc: number;
+}
+
+/**
+ * The server container's port publications: every one on a fixed 127.0.0.1 host port, so a
+ * stopped and started container (restart-server) keeps them (Docker picks a new host port on every
+ * start only for a publication without one).
+ */
+export function serverPortArgs(ports: ServerPorts): string[] {
+  return [
+    '-p',
+    `127.0.0.1:${String(ports.api)}:${String(ports.api)}`,
+    '-p',
+    `127.0.0.1:${String(ports.management)}:8081`,
+    '-p',
+    `127.0.0.1:${String(ports.grpc)}:9100`,
+  ];
 }
 
 /**
@@ -682,7 +705,8 @@ async function waitServerReady(
  * Restarts the server of a running stack with the current boot jar (development of the UI or the
  * server against a seeded stack: `node e2e/stack/cli.ts restart-server`). The databases keep their
  * data; the server's /data tmpfs (JWT key, WAL, setup token) starts empty, so earlier sessions end.
- * Docker publishes the management and gRPC ports anew; run.json gets the new values.
+ * The published host ports stay the same (serverPortArgs; a stack started before they were fixed
+ * gets new management and gRPC ports, which run.json records).
  */
 export async function restartServer(state: RunState, log: Log): Promise<RunState> {
   if (state.containers === null) {

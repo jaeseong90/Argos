@@ -64,5 +64,39 @@
       "limit": "A team holds at most {{max}} databases."
     },
     "saved": "The team's databases were saved."
+  },
+  "teamHosts": {
+    "title": "Hosts",
+    "note": "Members of this team see these hosts with their metrics and logs, and a host-down incident names this team when no routing policy does. A host token's teams are added to every host it binds.",
+    "count_one": "{{count}} host",
+    "count_other": "{{count}} hosts",
+    "edit": "Assign hosts",
+    "openList": "Open in Hosts",
+    "none": "No host is assigned to this team",
+    "noneHint": "Assign the hosts this team owns, or issue the host token they report with for this team.",
+    "column": {
+      "name": "Host",
+      "env": "Environment",
+      "sources": "Reported by",
+      "lastSeen": "Last seen"
+    },
+    "picker": {
+      "title": "Assign hosts",
+      "search": "Search hosts",
+      "searchPlaceholder": "Host name",
+      "selected_one": "{{count}} selected",
+      "selected_other": "{{count}} selected",
+      "limit": "A team holds at most {{max}} hosts.",
+      "noMatch": "No host matches",
+      "moreResults": "More hosts match: refine the search.",
+      "loading": "Loading hosts",
+      "save": "Save"
+    },
+    "error": {
+      "not_host": "Only hosts can be assigned here.",
+      "not_found": "A host no longer exists. Reload and try again.",
+      "limit": "A team holds at most {{max}} hosts."
+    },
+    "saved": "The team's hosts were saved."
   }
 }

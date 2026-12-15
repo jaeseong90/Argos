@@ -316,6 +316,47 @@
   outline-offset: -2px;
 }
 
+/* A row that also says where the line comes from (the trace tab's application, the source and
+   host or application on the screen of every application and host, ADR-0011 C-340). */
+.log-row__summary--wide {
+  grid-template-columns: 7.5em 5.5em minmax(8em, 14em) minmax(8em, 16em) 1fr;
+}
+
+.log-row__origin {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.log-row__source {
+  flex: none;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+/* A choice of the source and host selects: the name, then its lines in the range. */
+.logs-option {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.logs-option__count {
+  flex: none;
+  color: var(--color-text-muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+}
+
 .log-row__time {
   font-family: var(--font-mono);
   color: var(--color-text-muted);

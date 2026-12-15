@@ -513,13 +513,19 @@ class KafkaCollectionIT {
 
   @Test
   @Order(4)
+  @Tag("req:C-341")
   @DisplayName(
       "T-SV-628 the broker stops: the next poll writes kafka_cluster_up 0, the health turns"
           + " critical kafka_unreachable (or timeout), the list shows the cluster down and the"
-          + " kafka_cluster_unreachable template rule fires")
+          + " kafka_cluster_unreachable template rule fires; T-SV-747 the brokers are unknown"
+          + " (up null, brokers_up null) with their last_seen kept")
   void brokerStops() throws Exception {
     UUID rule = createRule(KafkaTemplates.CLUSTER_UNREACHABLE);
     unreachableRule = rule;
+    JsonNode before = admin.get(VIEW + "/" + entityId).json().path("data").path("brokers").get(0);
+    assertThat(before.path("up").asBoolean()).isTrue();
+    String seen = before.path("last_seen").asString();
+    assertThat(seen).isNotBlank();
     STOP.set(true);
     stuckPoller.join(15_000);
     producer.close(Duration.ofSeconds(5));
@@ -540,6 +546,11 @@ class KafkaCollectionIT {
     }
     assertThat(row).isNotNull();
     assertThat(row.path("state").asString()).isEqualTo("down");
+    // T-SV-747 ADR-0011 C-341 (4): the brokers of the last snapshot are unknown, not up.
+    assertThat(row.path("brokers_up").isNull()).as(row.toString()).isTrue();
+    JsonNode broker = admin.get(VIEW + "/" + entityId).json().path("data").path("brokers").get(0);
+    assertThat(broker.path("up").isNull()).as(broker.toString()).isTrue();
+    assertThat(broker.path("last_seen").asString()).isEqualTo(seen);
     String cluster = entityId;
     Awaitility.await()
         .atMost(Duration.ofSeconds(60))

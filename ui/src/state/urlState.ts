@@ -964,6 +964,20 @@ export const LogsQ = {
   match: enumField('match', ['token', 'substring'], 'token'),
 } as const satisfies UrlSchema;
 
+/**
+ * Logs of every application and host `/logs` (docs/15 §9.18, ADR-0011 C-340): the keys of LogsQ
+ * plus the source (`source`, one name as the API spells it: `java`, `file`, `nginx`,
+ * `nginx_error`, `journald` or a `--log` name), the host entity (`host`, the host screen's "View
+ * logs" link) and a file path prefix (`file`). A superset of LogsQ, so one screen component reads
+ * both routes; on an application route the extra keys are never in the URL.
+ */
+export const GlobalLogsQ = {
+  ...LogsQ,
+  source: stringField('source', z.string().regex(/^[a-z][a-z0-9_.-]{0,31}$/)),
+  host: id64Field('host'),
+  file: boundedTextField('file', 255),
+} as const satisfies UrlSchema;
+
 export const SearchQ = {
   ...CommonQ,
   q: textField('q'),
@@ -1141,8 +1155,14 @@ export const AdminUsersQ = {
   q: textField('q'),
 } as const satisfies UrlSchema;
 
-/** The tabs of a team on `/admin/teams` (ADR-0010 C-284). */
-export const ADMIN_TEAM_TABS = ['members', 'services', 'databases', 'notifications'] as const;
+/** The tabs of a team on `/admin/teams` (ADR-0010 C-284; hosts ADR-0011 C-341 (1)). */
+export const ADMIN_TEAM_TABS = [
+  'members',
+  'services',
+  'databases',
+  'hosts',
+  'notifications',
+] as const;
 
 /**
  * Teams `/admin/teams` (docs/15 §9.10, ADR-0010 C-284): the name search, the selected team and

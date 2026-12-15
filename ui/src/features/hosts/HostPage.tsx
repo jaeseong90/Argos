@@ -9,6 +9,10 @@
 // CPU, network, EBS and status checks), the filesystems (size, used, inodes), the watched
 // processes (count, CPU, RSS), nginx status pages and the Java instances on the host (links to
 // their APM pages). Every collected string renders as text (SafeText).
+// ADR-0011 C-342~C-344: a host agent host also shows its settings (profile, desired and applied
+// version, last sync, local policy), the agent's own health, top processes at a chosen time, HTTP
+// checks and log sources configured against seen (HostAgentSections); the agent version carries
+// an "Outdated" mark when Argos pins a newer collector.
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -37,6 +41,7 @@ import { useClock, useTimeRange } from '../../state/useTimeRange';
 import { useUrlState } from '../../state/useUrlState';
 import { MISSING_DASH } from '../../utils/missing';
 import { InfraCharts, type InfraChartSpec } from '../infra/charts';
+import { AgentVersion } from '../infra/hostSettings';
 import {
   Ago,
   alertsOf,
@@ -51,6 +56,9 @@ import {
   useActiveAlerts,
 } from '../infra/parts';
 import { HOSTS_PATH } from '../infra/paths';
+import { hostLogsHref } from '../logs/links';
+
+import { HostAgentSections } from './HostAgentSections';
 
 import '../../components/controls.css';
 import '../infra/infra.css';
@@ -131,6 +139,7 @@ export function HostPage() {
 function HostBody({ detail }: { readonly detail: HostDetail }) {
   const { t } = useTranslation(['common', 'infra']);
   const format = useFormat();
+  const { state } = useUrlState(HostQ);
   const now = useClock(10_000);
   const host = detail.host;
   const fromEc2 = host.sources.includes('ec2');
@@ -156,6 +165,17 @@ function HostBody({ detail }: { readonly detail: HostDetail }) {
             <HostHealthBadge health={health} />
             <Sources sources={host.sources} />
           </span>
+        }
+        actions={
+          // The host's lines on the Logs screen of every application and host (ADR-0011 C-340):
+          // files, nginx logs and journal of its host agent, for the same range and environment.
+          <Link
+            to={hostLogsHref(host.entity_id, state)}
+            className="control-button"
+            data-testid="infra-host-logs"
+          >
+            {t('infra:host.viewLogs')}
+          </Link>
         }
       />
       <Card compact data-testid="infra-host-facts">
@@ -192,7 +212,12 @@ function HostBody({ detail }: { readonly detail: HostDetail }) {
                 <SafeText value={detail.agent.os} />
               </Fact>
               <Fact label={t('infra:host.fact.agent')} data-testid="infra-host-agent">
-                <SafeText value={detail.agent.agent_version} />{' '}
+                <AgentVersion
+                  outdated={detail.agent.agent_outdated}
+                  expected={detail.agent.expected_version}
+                >
+                  <SafeText value={detail.agent.agent_version} />
+                </AgentVersion>{' '}
                 {detail.agent.state === 'retired' ? (
                   <span className="infra-muted">{t('infra:host.retired')}</span>
                 ) : null}
@@ -239,6 +264,11 @@ function HostBody({ detail }: { readonly detail: HostDetail }) {
       <HostCharts detail={detail} />
       <Filesystems detail={detail} />
       <Processes detail={detail} />
+      {detail.agent === null ? null : (
+        // ADR-0011 C-342~C-344: settings, the agent's own health, top processes, HTTP checks
+        // and log sources of a host agent host.
+        <HostAgentSections entityId={host.entity_id} agent={detail.agent} now={now} />
+      )}
       <Nginx detail={detail} now={now} />
       <Instances detail={detail} />
     </>

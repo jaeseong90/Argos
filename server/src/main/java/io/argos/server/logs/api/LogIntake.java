@@ -26,6 +26,16 @@ public interface LogIntake {
   Result accept(LogOrigin origin, List<LogLine> lines);
 
   /**
+   * Whether {@code lines} lines of about {@code bytes} bytes fit the queue now (ADR-0011 C-340): an
+   * intake whose sender keeps lines until they are taken (the host agent's disk queue) asks first
+   * and answers a retryable refusal instead of handing in lines {@link #accept} would drop. A true
+   * answer is no promise: a concurrent intake may fill the queue meanwhile.
+   */
+  default boolean hasRoom(int lines, long bytes) {
+    return true;
+  }
+
+  /**
    * The outcome of {@link #accept}.
    *
    * @param accepted lines queued for the writer

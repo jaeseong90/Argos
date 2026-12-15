@@ -51,14 +51,16 @@ class OutagesTest {
 
   @Test
   @DisplayName(
-      "T-ACC-18a an outage that began before the range starts at its start; an open one ends at"
-          + " the range end, or has no end when the range reaches now")
+      "T-ACC-18a an outage that began before the range starts at its start; an open one (the"
+          + " instance still STALE) ends at the range end, or has no end when the range reaches"
+          + " now")
   void clipping() {
+    // C-345 (4): an open period is a STALE one; a DOWN ends it (T-SV-840)
     List<StateEventRecord> events =
         List.of(
             state(7, FROM.minusSeconds(3600), "DOWN", "unknown_reason"),
             state(7, at(5), "UP", null),
-            state(8, at(50), "DOWN", null));
+            state(8, at(50), "STALE", null));
     assertThat(Outages.derive(events, FROM, TO, Set.of(), NOW))
         .containsExactly(
             new Outages.Outage(FROM, at(5), Outages.SESSION_LOST, 7),
@@ -72,27 +74,36 @@ class OutagesTest {
   @Test
   @Tag("req:F-A26")
   @Tag("req:S-17")
+  @Tag("req:C-345")
   @DisplayName(
-      "T-SV-023b an instance 'start' row (agent start, C-240 (1)) changes no outage: it neither"
-          + " opens nor ends one, inside or outside a DOWN span")
-  void instanceStartRowsIgnored() {
+      "T-SV-023b an instance 'start' row (agent start, C-240 (1)) never opens an outage and changes"
+          + " none it is not inside; after a DOWN it ends the outage at that DOWN (a new process:"
+          + " the old one was dead, C-345 (4))")
+  void instanceStartRows() {
     List<StateEventRecord> base =
         List.of(
-            state(7, at(10), "DOWN", null),
+            state(7, at(10), "STALE", null),
+            state(7, at(11), "DOWN", null),
             state(7, at(20), "UP", null),
-            state(8, at(40), "DOWN", null));
+            state(8, at(40), "STALE", null));
     List<StateEventRecord> withStarts =
         List.of(
             new StateEventRecord(7, at(5), "start", null, null),
-            state(7, at(10), "DOWN", null),
+            state(7, at(10), "STALE", null),
+            state(7, at(11), "DOWN", null),
             new StateEventRecord(7, at(15), "start", null, null),
             state(7, at(20), "UP", null),
-            new StateEventRecord(8, at(45), "start", null, null),
-            state(8, at(40), "DOWN", null),
+            new StateEventRecord(8, at(30), "start", null, null),
+            state(8, at(40), "STALE", null),
             new StateEventRecord(9, at(50), "start", null, null));
-    List<Outages.Outage> expected = Outages.derive(base, FROM, TO, Set.of(), NOW);
-    assertThat(expected).hasSize(2);
-    assertThat(Outages.derive(withStarts, FROM, TO, Set.of(), NOW)).isEqualTo(expected);
+    assertThat(Outages.derive(base, FROM, TO, Set.of(), NOW))
+        .containsExactly(
+            new Outages.Outage(at(10), at(20), Outages.SESSION_LOST, 7),
+            new Outages.Outage(at(40), TO, Outages.SESSION_LOST, 8));
+    assertThat(Outages.derive(withStarts, FROM, TO, Set.of(), NOW))
+        .containsExactly(
+            new Outages.Outage(at(10), at(11), Outages.SESSION_LOST, 7),
+            new Outages.Outage(at(40), TO, Outages.SESSION_LOST, 8));
     assertThat(Outages.derive(withStarts, FROM, TO, Set.of(9), NOW)).isEmpty();
   }
 
@@ -124,8 +135,9 @@ class OutagesTest {
             state(8, at(30), "STALE", "session_lost"),
             state(8, at(31), "DOWN", "session_lost"),
             state(9, FROM.minusSeconds(600), "DOWN", "agent_bye"));
+    // C-345 (4): the lost session ends at its DOWN (T-SV-840)
     assertThat(Outages.derive(events, FROM, TO, Set.of(), NOW))
-        .containsExactly(new Outages.Outage(at(30), TO, Outages.SESSION_LOST, 8));
+        .containsExactly(new Outages.Outage(at(30), at(31), Outages.SESSION_LOST, 8));
   }
 
   private static StateEventRecord liveness(
@@ -157,7 +169,9 @@ class OutagesTest {
   @Tag("req:C-321")
   @DisplayName(
       "T-SV-393b,c a period with STALE or DOWN is a session_lost outage from its start (a BUSY that"
-          + " turned DOWN included); a BUSY-only period is a pause with its cause and max pause")
+          + " turned DOWN included) up to the return of the same process, or up to its DOWN when"
+          + " it does not return (C-345 (4)); a BUSY-only period is a pause with its cause and max"
+          + " pause")
   void busyPeriods() {
     List<StateEventRecord> events =
         List.of(
@@ -175,7 +189,7 @@ class OutagesTest {
     assertThat(spans.outages())
         .containsExactly(
             new Outages.Outage(at(20), at(25), Outages.SESSION_LOST, 8),
-            new Outages.Outage(at(30), TO, Outages.SESSION_LOST, 9));
+            new Outages.Outage(at(30), at(32), Outages.SESSION_LOST, 9));
     assertThat(spans.pauses())
         .containsExactly(
             new Outages.Pause(7, at(10), at(11), "gc_pressure", 41_000L),
@@ -205,5 +219,115 @@ class OutagesTest {
             new Outages.Outage(at(40), at(45), Outages.SERVER_DOWN, null),
             new Outages.Outage(at(41), at(46), Outages.SESSION_LOST, 8));
     assertThat(spans.pauses()).isEmpty();
+  }
+
+  private static StateEventRecord marker(int instance, Instant ts, String type) {
+    return new StateEventRecord(instance, ts, type, null, null);
+  }
+
+  @Test
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-840 a dead instance has no data, not missing data (C-345 (4)): an instance that died"
+          + " without AgentBye (STALE, then DOWN, nothing after) shades from STALE to its DOWN"
+          + " only, in a closed range and in one that reaches now; a DOWN without STALE first"
+          + " shades nothing; a DOWN before the range shades nothing in it")
+  void deadInstanceEndsAtDown() {
+    List<StateEventRecord> events =
+        List.of(
+            liveness(7, at(10), "STALE", "session_lost", "stream_closed", null),
+            liveness(7, at(10).plusSeconds(15), "DOWN", "session_lost", "stream_closed", null),
+            liveness(8, at(20), "DOWN", "session_lost", "no_reconnect_after_restart", null),
+            liveness(9, FROM.minusSeconds(120), "STALE", "session_lost", "stream_closed", null),
+            liveness(9, FROM.minusSeconds(100), "DOWN", "session_lost", "stream_closed", null));
+    Outages.Outage dead =
+        new Outages.Outage(at(10), at(10).plusSeconds(15), Outages.SESSION_LOST, 7);
+    assertThat(Outages.derive(events, FROM, TO, Set.of(), NOW)).containsExactly(dead);
+    assertThat(Outages.derive(events, FROM, TO, Set.of(), TO.minusSeconds(1)))
+        .containsExactly(dead)
+        .allMatch(o -> o.to() != null);
+    // the last transition before the range is the DOWN: nothing is going on at the range start
+    assertThat(Outages.derive(events, at(30), TO, Set.of(), NOW)).isEmpty();
+  }
+
+  @Test
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-841 the same agent process coming back after a DOWN (UP without an agent start row in"
+          + " between: a partition) extends the outage to the reconnect; a new process (start row,"
+          + " then UP at the same time) keeps it ended at the DOWN; a restart within the STALE"
+          + " grace (start row, no DOWN) ends it at the start; a range that ends between the DOWN"
+          + " and the reconnect shades like the longer range (the first row after the range)")
+  void sameProcessOrNewProcess() {
+    Instant t = at(10);
+    List<StateEventRecord> events =
+        List.of(
+            liveness(7, t, "STALE", "session_lost", "stream_closed", null),
+            liveness(7, t.plusSeconds(15), "DOWN", "session_lost", "stream_closed", null),
+            liveness(7, at(14), "UP", "recovered", null, null),
+            liveness(8, t, "STALE", "session_lost", "stream_closed", null),
+            liveness(8, t.plusSeconds(15), "DOWN", "session_lost", "stream_closed", null),
+            // the UP row first: the reader sorts rows of one time, start before state
+            liveness(8, at(14), "UP", "recovered", null, null),
+            marker(8, at(14), Outages.AGENT_START),
+            liveness(9, t, "STALE", "session_lost", "stream_closed", null),
+            marker(9, t.plusSeconds(12), Outages.AGENT_START),
+            liveness(9, t.plusSeconds(12), "UP", "recovered", null, null));
+    assertThat(Outages.derive(events, FROM, TO, Set.of(), NOW))
+        .containsExactly(
+            new Outages.Outage(t, at(14), Outages.SESSION_LOST, 7),
+            new Outages.Outage(t, t.plusSeconds(15), Outages.SESSION_LOST, 8),
+            new Outages.Outage(t, t.plusSeconds(12), Outages.SESSION_LOST, 9));
+    // a range that ends between the DOWN and the reconnect: the first row after it (the
+    // repository's look-ahead row) decides, so the shading is that of the longer range
+    Instant cut = at(12);
+    List<StateEventRecord> lookAhead =
+        List.of(
+            events.get(0),
+            events.get(1),
+            events.get(2),
+            events.get(3),
+            events.get(4),
+            marker(8, at(14), Outages.AGENT_START));
+    assertThat(Outages.derive(lookAhead, FROM, cut, Set.of(), NOW))
+        .containsExactly(
+            new Outages.Outage(t, cut, Outages.SESSION_LOST, 7),
+            new Outages.Outage(t, t.plusSeconds(15), Outages.SESSION_LOST, 8));
+    // while the instance is DOWN and has not come back (the range reaches now): ended at the DOWN
+    assertThat(Outages.derive(events.subList(0, 2), FROM, at(13), Set.of(), at(13)))
+        .containsExactly(new Outages.Outage(t, t.plusSeconds(15), Outages.SESSION_LOST, 7));
+  }
+
+  @Test
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-842 an archived instance ends its period at archived_at (archived while STALE: no"
+          + " DOWN was ever written), or at its DOWN when it had one; a deleted instance ends it"
+          + " at its last state row; markers of instances with nothing going on, and markers"
+          + " before the range, add nothing; BUSY ended by the archive is a closed pause")
+  void archivedAndDeleted() {
+    Instant t = at(10);
+    List<StateEventRecord> events =
+        List.of(
+            liveness(7, t, "STALE", "session_lost", "stream_closed", null),
+            marker(7, t.plusSeconds(11), Outages.ARCHIVED),
+            liveness(8, t, "STALE", "session_lost", "stream_closed", null),
+            liveness(8, t.plusSeconds(15), "DOWN", "session_lost", "stream_closed", null),
+            marker(8, at(30), Outages.ARCHIVED),
+            liveness(9, t, "STALE", "session_lost", "heartbeat_missed", null),
+            marker(9, t, Outages.DELETED),
+            liveness(10, at(20), "UP", "recovered", null, null),
+            marker(10, at(25), Outages.ARCHIVED),
+            liveness(11, at(40), "BUSY", "busy", "gc_pressure", null),
+            marker(11, at(41), Outages.ARCHIVED),
+            marker(12, FROM.minusSeconds(60), Outages.ARCHIVED));
+    Outages.Spans spans =
+        Outages.spans(events, FROM, TO, Set.of(), TO.minusSeconds(1), Outages.DEFAULT_OUTAGE_MIN);
+    assertThat(spans.outages())
+        .containsExactly(
+            new Outages.Outage(t, t.plusSeconds(11), Outages.SESSION_LOST, 7),
+            new Outages.Outage(t, t.plusSeconds(15), Outages.SESSION_LOST, 8));
+    assertThat(spans.pauses())
+        .containsExactly(new Outages.Pause(11, at(40), at(41), "gc_pressure", null));
   }
 }

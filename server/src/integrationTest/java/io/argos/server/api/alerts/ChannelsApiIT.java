@@ -262,6 +262,83 @@ class ChannelsApiIT {
     assertThat(created.body()).doesNotContain(COMMUNITY);
   }
 
+  private static void changeRefused(
+      String id, Map<String, Object> body, String field, String reason) {
+    ApiResponse r = admin.put("/api/v1/alerts/channels/" + id, body);
+    assertThat(r.status()).as(r.toString()).isEqualTo(422);
+    assertThat(r.json().path("error").path("code").asString()).isEqualTo("invalid_request");
+    JsonNode d = r.json().path("error").path("details").get(0);
+    assertThat(d.path("field").asString()).as(r.toString()).isEqualTo(field);
+    assertThat(d.path("reason").asString()).as(r.toString()).isEqualTo(reason);
+  }
+
+  @Test
+  @Tag("req:C-339")
+  @Tag("req:SEC-125")
+  @DisplayName(
+      "T-SV-734 a destination change drops the stored secret (C-339 (4)): another Telegram"
+          + " api_base, templated webhook URL or SNMP port is refused with 422 secret_required"
+          + " until the request carries the secret again; the old secret never reaches the new"
+          + " destination")
+  void destinationChangeNeedsSecret() {
+    String telegramId = create(telegramChannel(telegram.url("")));
+    changeRefused(telegramId, Map.of("api_base", relay.url("")), "secret", "secret_required");
+    String newToken = "123123123:AAJ-ChannelsApiIT_second_token_value";
+    ApiResponse moved =
+        admin.put(
+            "/api/v1/alerts/channels/" + telegramId,
+            Map.of("api_base", relay.url(""), "secret", newToken));
+    assertThat(moved.status()).as(moved.toString()).isEqualTo(200);
+    relay.clear();
+    telegram.clear();
+    ApiResponse sent = admin.post("/api/v1/alerts/channels/" + telegramId + "/test", null);
+    assertThat(sent.status()).as(sent.toString()).isEqualTo(200);
+    FakeWebhookReceiver.Received got = relay.await(1, Duration.ofSeconds(10)).get(0);
+    assertThat(got.path()).isEqualTo("/bot" + newToken + "/sendMessage");
+    assertThat(got.path()).doesNotContain(TOKEN);
+    assertThat(telegram.requests()).isEmpty();
+
+    String relayId = create(templateChannel(relay.url("/send")));
+    List<Map<String, Object>> repeated =
+        List.of(
+            Map.of("name", "Authorization", "secret", true),
+            Map.of("name", "X-Sender", "value", "argos", "secret", false));
+    changeRefused(
+        relayId,
+        Map.of("target", teams.url("/send"), "headers", repeated),
+        "headers",
+        "secret_required:Authorization");
+    changeRefused(
+        relayId, Map.of("target", teams.url("/send")), "headers", "secret_required:Authorization");
+    ApiResponse again =
+        admin.put(
+            "/api/v1/alerts/channels/" + relayId,
+            Map.of(
+                "target",
+                teams.url("/send"),
+                "headers",
+                List.of(
+                    Map.of("name", "Authorization", "value", "Bearer second", "secret", true),
+                    Map.of("name", "X-Sender", "value", "argos", "secret", false))));
+    assertThat(again.status()).as(again.toString()).isEqualTo(200);
+    teams.clear();
+    ApiResponse s = admin.post("/api/v1/alerts/channels/" + relayId + "/test", null);
+    assertThat(s.status()).as(s.toString()).isEqualTo(200);
+    FakeWebhookReceiver.Received req = teams.await(1, Duration.ofSeconds(10)).get(0);
+    assertThat(req.header("Authorization")).isEqualTo("Bearer second");
+
+    String snmpId = create(snmpChannel("127.0.0.1", 16203));
+    changeRefused(snmpId, Map.of("port", 16204), "auth_passphrase", "secret_required");
+    ApiResponse pdu = admin.put("/api/v1/alerts/channels/" + snmpId, Map.of("pdu", "inform"));
+    assertThat(pdu.status()).as(pdu.toString()).isEqualTo(200);
+    ApiResponse port =
+        admin.put(
+            "/api/v1/alerts/channels/" + snmpId,
+            Map.of("port", 16204, "auth_passphrase", AUTH_PASS, "priv_passphrase", PRIV_PASS));
+    assertThat(port.status()).as(port.toString()).isEqualTo(200);
+    assertThat(port.body()).doesNotContain(AUTH_PASS).doesNotContain(PRIV_PASS);
+  }
+
   private static void refused(Map<String, Object> body, int status, String field, String reason) {
     ApiResponse r = admin.post("/api/v1/alerts/channels", body);
     assertThat(r.status()).as(r.toString()).isEqualTo(status);

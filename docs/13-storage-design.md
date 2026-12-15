@@ -303,6 +303,10 @@ SETTINGS ttl_only_drop_parts = 1,
 
 - 롤업 `metric_point_1m`·`metric_point_1h`는 4.8, 조회 순서는 6.5.
 
+### 3.8a `host_processes` — 호스트 상위 프로세스(ADR-0011 C-343 (1), V012)
+
+`deploy/clickhouse/schema/V012__host_processes.sql`. 호스트 에이전트의 `top` 파이프라인(docs/27 3.3.12.2)이 30초마다 보낸 프로세스를 서버가 실행 파일 이름으로 합쳐, CPU 상위 n과 메모리 상위 n의 합집합(n ≤ 50, 스크레이프당 ≤ 100행)만 쓴다. 열: `ts DateTime('UTC')`(스크레이프 초)·`entity_id UInt64`(host 엔터티)·`name LowCardinality(String)`(≤ 128자)·`processes UInt32`·`cpu_percent Float32`(한 코어 기준 %, 값이 없으면 NaN)·`rss_bytes UInt64`. `MergeTree`, 일 파티션, `ORDER BY (entity_id, ts, name)`, `TTL ts + 8일`(`ttl_only_drop_parts`), `non_replicated_deduplication_window = 1000`(재시도 블록 중복 제거). 롤업 없음(화면은 시각 하나의 스냅숏만 본다). pid·명령줄·경로·소유자 열은 없다(SEC-143). 기록기는 WAL 없이 서버 메모리 큐(10만 행)에서 2초 또는 2만 행마다 블록 하나(`HostProcessWriter`), 비상 보존(8장)은 첫 묶음에서 지운다. 용량: 호스트 100대 × 40행 × 2,880 스크레이프/일 ≈ 1,150만 행/일, 행당 압축 약 10바이트 → 약 115 MB/일, 8일 약 1 GB. `argos_writer` INSERT 권한(`users.d/argos.xml`), 읽기 `argos_reader`.
+
 ### 3.9 JENNIFER 수준 P0 가산(ADR 초안 C-310·C-313·C-317·C-320)
 
 전부 가산이다. 기존 열·값의 뜻은 바뀌지 않는다. 마이그레이션 번호는 구현 갈래가 그때 비어 있는 다음 번호를 쓴다.
@@ -744,7 +748,7 @@ HAVING abs(x - s) > c;
 
 1. 출처: 이름이 PG `metric_names`에 있으면 저장소(`metric_point*`), 없으면 읽기 어댑터(`metric*`). 한 이름은 한쪽에서만 온다(저장소는 에이전트 메트릭 이름을 `apm_name`으로 거절).
 2. 엔터티: 예약 태그 필터(env·team·service·instance·host·db_instance·db_vendor·version)가 있으면 `EntityRegistry.matching`, 없으면 그 이름의 시리즈를 가진 엔터티(PG `SELECT DISTINCT entity_id`, 어댑터는 인스턴스 엔터티 전부). 그다음 `EntityAccess.visible`(principal null = 알림 엔진·시스템은 전부). 엔터티 > 5,000이면 400.
-3. 시리즈: 저장소는 PG `metric_series`에서 `name = ? AND entity_id = ANY(?) AND labels ->> k = ANY(?) ... AND last_seen >= from − 65분 AND first_seen < to + 24시간`(늦게 온 점은 첫 점보다 최대 24시간 이를 수 있다)(인덱스 `(name, entity_id)`, `LIMIT 5,001`). 어댑터는 `metric_1h`(`metricstore/apm_series`, 기본 키 `(app_id, instance_id, name)` 앞부분, `name = base OR startsWith(name, base || '{')`, ≤ 20,001행)에서 저장 이름을 찾고 라벨을 풀어 거른다. 시리즈 > 5,000이면 400.
+3. 시리즈: 저장소는 PG `metric_series`에서 `name = ? AND entity_id = ANY(?) AND labels ->> k = ANY(?) ... AND last_seen >= from − 65분 AND first_seen < to + 24시간`(65분 = `last_seen` 저장 지연 상한 1시간 1분 + 여유, 12 메트릭 저장소 사전 행)(늦게 온 점은 첫 점보다 최대 24시간 이를 수 있다)(인덱스 `(name, entity_id)`, `LIMIT 5,001`). 어댑터는 `metric_1h`(`metricstore/apm_series`, 기본 키 `(app_id, instance_id, name)` 앞부분, `name = base OR startsWith(name, base || '{')`, ≤ 20,001행)에서 저장 이름을 찾고 라벨을 풀어 거른다. 시리즈 > 5,000이면 400.
 4. 그룹: 서버가 시리즈마다 group-by 값(라벨은 시리즈 라벨, 예약 키는 엔터티의 현재 태그)으로 그룹 번호(1..n)를 매긴다.
 5. ClickHouse: 6.1 소스 선택(`SourceSelector`, 자동 스텝은 300개 이하) 구간별 조각(`metricstore/points.{raw,1m,1h}`, 어댑터 `metricstore/apm_points.*`)이 시리즈·스텝별 부분 집계(개수·합·최소·최대·argMax 상태)를 내고, 바깥 문장(`*.outer`)이 시간 집계(avg = 합/개수, sum, min, max, last) → `transform(series → group)` → 공간 집계(avg·sum·min·max·count) → 그룹별 마지막 값 순위(`argMax(v, b) OVER (PARTITION BY g)`, `dense_rank`) → 상위 그룹만 반환한다. 결과 그룹 ≤ 500(그룹 × 스텝 ≤ 190,000값: `argos_reader` 결과 행 상한 200,000 안), `LIMIT`은 정확히.
 6. 읽는 양: 시리즈 ≤ 5,000 × 범위의 점(원본 6시간·10초 간격이면 시리즈당 2,160행, 1m 7일 10,080행, 1h 1년 8,760행)이라 최악 약 5천만 행으로 `max_rows_to_read` 20억·10초 안이다. 파라미터는 URL 쿼리 파라미터로 가므로(시리즈 id 5,000개 ≈ 100 KB) ClickHouse `http_max_uri_size`(1 MiB) 안이다.
@@ -910,7 +914,7 @@ ClickHouse 백업·복원(10장)도 `argos_migrator`로 한다. ClickHouse 26.8�
 
 - TTL 삭제는 `merge_with_ttl_timeout=14400`(4시간) 주기로 `ttl_only_drop_parts=1`에 따라 part 단위 drop으로만 일어난다. 하루 파티션이므로 TTL 경계와 part 경계가 맞아 재작성이 없다.
 - **보존 변경 절차**(WO-28, ADR-0010 C-99): 유효 보존은 설정 파일 `argos.retention.*`에 `PUT /api/v1/admin/settings/retention`이 저장한 PG `settings.retention` 값을 덮어쓴 것이다(API 값 우선, C-238 (3)). 서버는 CH 마이그레이션 뒤 기동 단계와 보존 변경 때 TTL이 다른 테이블에 적용한다(CH 러너는 생성 시 `{retention.*}` 렌더링만 하고 기존 테이블의 TTL을 바꾸지 않는다). 연장은 `ALTER TABLE … MODIFY TTL … SETTINGS materialize_ttl_after_modify = 0`(기존 part 재작성 없음), 단축은 `MODIFY TTL` 뒤 새 보존 밖 파티션을 `ALTER TABLE … DROP PARTITION`으로 제거한다(분당 10개 상한, C-238 (12)). 변경은 감사 `RETENTION_CHANGED`(전후 일수)로 남기고 `ch_schema_history`에는 쓰지 않는다. CLI는 `argos-admin retention show|apply`.
-- **디스크 임계**(F-S23): 80% 경고(알림 템플릿 "서버 디스크"). 90% 비상 보존 단축: `logs`·`profile_step` 가장 오래된 파티션(`logs`는 첫 묶음, C-280) → `metric`·`gc_events`(C-282 (1))·`*_stat_raw` 가장 오래된 파티션 → `xlog` 가장 오래된 파티션 순으로 85% 아래가 될 때까지 DROP하고, 수집 상태 패널·알림에 "비상 보존 단축(테이블·날짜)"을 표시하며 `events(type='retention_emergency')`를 남긴다. 95% 이상이면 ClickHouse insert를 멈추고 WAL만 쓴다(상한 10GiB), WAL 초과분은 서버 드롭으로 센다(D-06).
+- **디스크 임계**(F-S23): 80% 경고(알림 템플릿 "서버 디스크"). 90% 비상 보존 단축: `logs`·`profile_step` 가장 오래된 파티션(`logs`·`host_processes`는 첫 묶음, C-280·C-343 (1)) → `metric`·`gc_events`(C-282 (1))·`*_stat_raw` 가장 오래된 파티션 → `xlog` 가장 오래된 파티션 순으로 85% 아래가 될 때까지 DROP하고, 수집 상태 패널·알림에 "비상 보존 단축(테이블·날짜)"을 표시하며 `events(type='retention_emergency')`를 남긴다. 95% 이상이면 ClickHouse insert를 멈추고 WAL만 쓴다(상한 10GiB), WAL 초과분은 서버 드롭으로 센다(D-06).
 - **원본 보존 밖 롤업**: 31~90일 구간은 롤업만 있다. API는 `rawRetentionExceeded`를 응답에 넣고 UI는 "원본 보존 기간 경과: 상세·관련 트랜잭션 없음"을 표시한다(D-03 적용 범위).
 
 ## 9. 개인정보 삭제(SEC-33, F-S32)

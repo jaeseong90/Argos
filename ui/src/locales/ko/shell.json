@@ -152,6 +152,7 @@
     "globalMap": "전체 애플리케이션 맵",
     "explore": "트랜잭션 탐색",
     "logs": "로그",
+    "globalLogs": "전체 로그",
     "compare": "기간 비교",
     "reports": "리포트",
     "report": "리포트",

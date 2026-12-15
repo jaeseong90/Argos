@@ -1,6 +1,6 @@
 # Argos 로그 관리 설계 (Datadog Logs 패리티)
 
-상태: **초안 v0.1 (PM, 2026-12-07)**. 결정은 `docs/adr/0011-integrated-monitoring.md` C-305. 조사 원본(7개 영역, 출처 링크, 미확인 목록)은 PM 작업 기록 `logs-research-datadog.md`다. 기준은 C-294: Datadog Logs만큼 자세하고 안정적이어야 한다. 출발점은 지금의 JVM 안 로그 수집(ADR-0010 C-280: 기본 꺼짐, WARN 이상, 초당 200줄, CH `logs` 7일)이다.
+상태: **초안 v0.1 (PM, 2026-12-07)**, 호스트 파일 로그 v1 구현(C-340, 2026-12-14, 8장). 결정은 `docs/adr/0011-integrated-monitoring.md` C-305. 조사 원본(7개 영역, 출처 링크, 미확인 목록)은 PM 작업 기록 `logs-research-datadog.md`다. 기준은 C-294: Datadog Logs만큼 자세하고 안정적이어야 한다. 출발점은 지금의 JVM 안 로그 수집(ADR-0010 C-280: 기본 꺼짐, WARN 이상, 초당 200줄, CH `logs` 7일)이다.
 
 ## 0. 범위
 
@@ -55,6 +55,7 @@
    - 파일 tail(최대 500 파일, 회전 이후 남은 내용 소진, 자동 멀티라인).
    - 오프셋은 서버 확인 뒤 저장하고, 서버가 안 받으면 디스크 스풀(기본 1 GiB, 넘치면 오래된 것부터 버리고 셈)에 쌓는다.
    - 전송은 OTLP 로그(호스트 에이전트가 OTel Collector 기반이면) 또는 Argos 프로토콜이다. 서버는 둘 다 같은 내부 형식으로 바꾼다.
+   - 구현(C-340): OTel Collector `file_log`·`journald` + OTLP 로그. 큐가 차면 버리지 않고 읽기를 멈춘다(8장, 27 §3.3.10).
 3. **ALB 접근 로그:**
    - 운영자가 등록한 S3 버킷·접두사를 수집기(서버 내장 또는 VPC 수집기)가 1분마다 목록 조회해 새 객체만 읽는다.
    - 객체 키를 기록해 한 번만 읽는다(재시작 안전).
@@ -117,3 +118,23 @@
 - 안정성: 서버 중단 10분 동안 파일 로그 유실 0(스풀), 파일 회전·잘림·삭제, ALB 객체 중복 0, 시각 범위 밖·과대 줄 카운터.
 - 개인정보: PII 시드가 마스킹 뒤 저장소·API·로그 기반 메트릭 라벨에 0(T-NFR-10c 확장).
 - 패리티 표 v1 항목마다 e2e 1건 이상.
+
+## 8. 구현 현황 (C-340, LOGS-HOST 2026-12-14)
+
+자세한 내용은 `27-hosts-kafka-aws.md` §3.3.10.
+
+| 항목 | 상태 | 메모 |
+|---|---|---|
+| 호스트 파일 tail(2.2) | **구현** | `--log <glob>[=<source>]` 최대 20·파일 합 500, 회전 추적·오프셋은 수집기 `file_storage`, Java 스택 멀티라인(공백·`Caused by:`·`Wrapped by:`·예외 머리줄을 앞 항목에, `recombine` 5초, FIX2 2026-12-15 T-SV-877), 설치 전 내용은 보내지 않음(`start_at: end`) |
+| 디스크 스풀 1 GiB(2.2) | **구현, 동작 다름** | 업스트림 영속 큐(바이트 1 GiB, 재시도 무기한). 가득 차면 오래된 것을 버리지 않고 읽기를 멈춘다. 서버는 버린 줄을 셀 수 없다(유실은 읽지 않은 회전 파일이 지워질 때뿐). 큐 차오름은 에이전트 자기 상태 `host_agent_queue_percent{signal=logs}`로 보이고 템플릿 `host_agent_log_queue_filling`(50% 초과 10분, warning)이 알린다(C-343 (4), 27 §3.3.12.5) |
+| nginx 접근·에러 파싱(1장, 4장 기본 파이프라인) | **구현** | combined + 확장 키, 업스트림 시간·주소·상태, 요청 길이, XFF 사슬, 업스트림 실패 원인 12종 |
+| 시스템 로그 | **구현** | `--journald[=<unit>,...]`, info 이상, 네 필드만 |
+| 수신 보호(2.4) | **구현(호스트)** | 항목 64 KiB(nginx 16 KiB)는 수집기에서, 서버는 메시지 8 KiB·스택 16 KiB 자르기, 시각 보호(C-280), 요청·토큰·호스트·큐 상한과 이유별 카운터 |
+| 데이터 모델(3장) | **일부** | `logs`에 `entity_id`·`source`·`file`·`attributes`(V011). 태그 맵·숫자 속성 맵·승격·보존 등급·할당량 인덱스는 아직 |
+| 접근 로그 기반 메트릭(6장) | **구현(nginx)** | `nginx_http_requests{status_class}`·`nginx_request_time{stat}`·`nginx_http_5xx_percent`, 템플릿 `nginx_5xx_rate`(warning) |
+| 화면(5장) | **일부(LOGS-UI 2026-12-14)** | 전체 로그 `/logs`(15 §9.18): 전역 `/logs/search`·`/export`·`/histogram`·`/facets`, 원천·호스트·파일 접두 필터(URL, 호스트 필터는 그 호스트에서 도는 Java 인스턴스의 줄도 고른다, ADR-0011 C-345 (6)), 행의 출처(원천·호스트/앱), 상세의 호스트 링크·파일·속성 키·값 목록. 호스트 화면 "로그 보기", 앱 로그의 "전체 로그" 링크. 패싯 패널·패턴·Live Tail·저장된 보기·맥락(앞뒤 줄)은 아직 |
+| 원천 상태(호스트별 로그 원천, ADR-0011 C-343 (5)) | **일부(API, HA-SETTINGS 2026-12-14)** | `GET /api/v1/hosts/{entityId}/log-sources`: 호스트가 적용한 원격 설정 버전의 로그 원천마다 맞는 파일·마지막 줄·1시간/24시간 줄 수·상태(receiving·silent·not_seen), 어느 원천에도 맞지 않는 파일(`docs/27` 3.3.11.8). 수집기 쪽 지연·큐 사용량은 에이전트 자기 상태(`docs/27` 3.3.12) |
+| 원격으로 로그 원천 켜기(ADR-0011 C-342, HA-AGENT 2026-12-14) | **구현(호스트)** | 수집 프로필의 `--log`·nginx 로그·`--journald`를 호스트 동기화가 적용한다(`docs/27` 3.3.13). 호스트 root의 로컬 정책이 범위를 막는다: 로그 디렉터리(기본 `/var/log /opt /srv /data /app /apps /home`), 이름 패턴(기본 `*.log *.out *.err *.txt *_log *access_log* catalina.*`, `/var/log` 바로 아래 확장자 없는 파일), 고정 거부 목록(비밀·키·로그인 기록·커널·에이전트 파일), 원격 경로의 `[...]` 금지, `--deny-remote logs`·`journald`. 수집기 `exclude`가 같은 거부 목록을 되풀이해 `**`가 `.ssh` 등에 닿아도 읽지 않는다(실제 수집기 T-SV-871). 남는 위험: 허용 디렉터리 안 심볼릭 링크 |
+| Tomcat 접근 로그·ALB·운영자 파이프라인 | 아직 | `--log ...=tomcat`으로 파일은 받되 파싱 없음 |
+
+시험: T-SV-750~769·T-UI-660~676(18 부록 A, A.50은 화면), 셸 `deploy/compose/test/host-agent-install.test.sh`(T-SV-752), 통합 `HostLogsIT`(실제 PostgreSQL·ClickHouse). 서버 중단 10분 유실 0(7장)은 실제 수집기 컨테이너가 필요해 이번에 돌리지 않았다(메모리).

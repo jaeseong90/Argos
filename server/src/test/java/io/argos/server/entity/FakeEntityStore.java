@@ -56,8 +56,16 @@ final class FakeEntityStore implements EntityStore {
   }
 
   @Override
-  public boolean replaceTeamEntities(UUID teamId, Set<Long> entityIds, @Nullable UUID actor) {
-    calls.add("team " + teamId + " " + entityIds);
+  public boolean replaceTeamEntities(
+      UUID teamId,
+      io.argos.server.entity.api.EntityKind kind,
+      Set<Long> entityIds,
+      @Nullable UUID actor) {
+    calls.add(
+        (kind == io.argos.server.entity.api.EntityKind.DATABASE ? "team " : "team " + kind + " ")
+            + teamId
+            + " "
+            + entityIds);
     return teamExists;
   }
 

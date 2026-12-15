@@ -105,4 +105,103 @@ class SeriesRegistryTest {
     assertThat(r.toPersist(3_600_000)).containsExactly(1L);
     assertThat(r.toPersist(3_600_000)).isEmpty();
   }
+
+  @Test
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-881 the persisted last_seen of a live series lags its arrival by less than the query"
+          + " slack: checked every minute, written once it moved an hour, a failed write retried")
+  void persistedLastSeenStaysInsideTheQuerySlack() {
+    assertThat(MetricStoreLimits.LAST_SEEN_PERSIST.plus(MetricStoreLimits.LAST_SEEN_PERSIST_CHECK))
+        .as("worst lag of the persisted last_seen")
+        .isLessThan(MetricQueryEngine.LAST_SEEN_SLACK);
+    long interval = MetricStoreLimits.LAST_SEEN_PERSIST.toMillis();
+    long check = MetricStoreLimits.LAST_SEEN_PERSIST_CHECK.toMillis();
+    SeriesRegistry r = new SeriesRegistry(10, 10, 10, 10);
+    // Loaded at start with a last_seen one minute short of an hour old.
+    r.loadActive(
+        List.of(new ActiveRow(1, 100, "host", "g", Instant.ofEpochMilli(NOW - interval + check))));
+    long persisted = NOW - interval + check;
+    long worstLag = 0;
+    for (long t = NOW; t <= NOW + 3 * interval; t += check) {
+      r.known(1, t); // a point arrives every minute
+      if (!r.toPersist(interval).isEmpty()) {
+        persisted = t;
+      }
+      worstLag = Math.max(worstLag, t - persisted);
+    }
+    assertThat(worstLag).isLessThan(MetricQueryEngine.LAST_SEEN_SLACK.toMillis());
+    // A failed write is retried at the next check.
+    r.known(1, NOW + 5 * interval);
+    List<Long> ids = r.toPersist(interval);
+    assertThat(ids).containsExactly(1L);
+    r.persistFailed(ids);
+    assertThat(r.toPersist(interval)).containsExactly(1L);
+    assertThat(r.toPersist(interval)).isEmpty();
+  }
+
+  private static DropReason admitHost(SeriesRegistry r, long series, long entity, String name) {
+    return r.admit(
+        series,
+        entity,
+        EntityKind.HOST,
+        name,
+        Map.of("k", "v" + series),
+        MetricKind.GAUGE,
+        "1",
+        NOW);
+  }
+
+  @Test
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-712 (ADR-0011 C-339 (3)): host_ and nginx_ series of the host agent take at most half"
+          + " of the total (cap_origin) and their cap per host (cap_origin_entity); other origins"
+          + " keep the other half; expiry frees the share")
+  void hostAgentShare() {
+    // total 10: the host agent may take 5, and 3 per host
+    SeriesRegistry r = new SeriesRegistry(100, 100, 10, 100, 5, 3);
+    assertThat(admitHost(r, 1, 1, "host_cpu_utilization")).isNull();
+    assertThat(admitHost(r, 2, 1, "host_memory_utilization")).isNull();
+    assertThat(admitHost(r, 3, 1, "nginx_up")).isNull();
+    assertThat(admitHost(r, 4, 1, "host_load_1m")).isEqualTo(DropReason.CAP_ORIGIN_ENTITY);
+    assertThat(admitHost(r, 5, 2, "host_cpu_utilization")).isNull();
+    assertThat(admitHost(r, 6, 3, "host_cpu_utilization")).isNull();
+    assertThat(admitHost(r, 7, 4, "host_cpu_utilization")).isEqualTo(DropReason.CAP_ORIGIN);
+    assertThat(r.activeOfOrigin(MetricOrigins.HOST_AGENT)).isEqualTo(5);
+    // a host's own series that is not host_/nginx_ (a Java agent's host metric) is not counted
+    assertThat(admitHost(r, 8, 4, "jvm_heap_used")).isNull();
+    for (long s = 9; s <= 12; s++) {
+      assertThat(admit(r, s, 50, "db_sessions", MetricKind.GAUGE)).isNull();
+    }
+    assertThat(r.activeCount()).isEqualTo(10);
+    assertThat(admit(r, 13, 50, "db_sessions", MetricKind.GAUGE)).isEqualTo(DropReason.CAP_TOTAL);
+    assertThat(r.activeByOrigin()).containsEntry(MetricOrigins.HOST_AGENT, 5);
+    assertThat(MetricOrigins.of("nginx_requests")).isEqualTo(MetricOrigins.HOST_AGENT);
+    assertThat(MetricOrigins.of("kafka_consumer_lag")).isEqualTo("kafka");
+    assertThat(MetricOrigins.of("snmp_if_in_octets")).isEqualTo("snmp");
+    assertThat(DropReason.CAP_ORIGIN.label()).isEqualTo("cap_origin");
+  }
+
+  @Test
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-716 the default limits: the host agent's share is half of 600,000 and 500 per host;"
+          + " the test total of argos.testing.metric-series-total halves the same way")
+  void defaultShare() {
+    SeriesRegistry r = SeriesRegistry.withLimits(4_000, 500);
+    for (long s = 1; s <= 500; s++) {
+      assertThat(admitHost(r, s, 1, "host_fs_" + (s % 7))).isNull();
+    }
+    assertThat(admitHost(r, 501, 1, "host_fs_x")).isEqualTo(DropReason.CAP_ORIGIN_ENTITY);
+    for (long e = 2; e <= 4; e++) {
+      for (long s = 0; s < 500; s++) {
+        assertThat(admitHost(r, e * 1000 + s, e, "host_fs_" + (s % 7))).isNull();
+      }
+    }
+    assertThat(admitHost(r, 9_999, 5, "host_fs_x")).isEqualTo(DropReason.CAP_ORIGIN);
+    assertThat(r.activeOfOrigin(MetricOrigins.HOST_AGENT)).isEqualTo(2_000);
+    assertThat(MetricStoreLimits.HOST_AGENT_SHARE).isEqualTo(0.5);
+    assertThat(MetricStoreLimits.MAX_HOST_AGENT_SERIES_PER_ENTITY).isEqualTo(500);
+  }
 }

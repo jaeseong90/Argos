@@ -171,30 +171,289 @@ class ChannelSettingsTest {
         .containsExactly("snmp_sha1", "snmp_auth_no_priv");
   }
 
+  /** An input of the given fields; every other field is absent (a change keeps it). */
+  private static ChannelInput change(java.util.Map<String, Object> f) {
+    return new ChannelInput(
+        (String) f.get("target"),
+        (String) f.get("secret"),
+        (Boolean) f.get("allow_http"),
+        (String) f.get("chat_id"),
+        (String) f.get("api_base"),
+        (Boolean) f.get("silent_warn"),
+        (String) f.get("host"),
+        (Integer) f.get("port"),
+        (String) f.get("version"),
+        (String) f.get("pdu"),
+        (String) f.get("community"),
+        (String) f.get("user"),
+        (String) f.get("security_level"),
+        (String) f.get("auth_protocol"),
+        (String) f.get("auth_passphrase"),
+        (String) f.get("priv_protocol"),
+        (String) f.get("priv_passphrase"),
+        (String) f.get("context_name"),
+        (String) f.get("base_oid"),
+        (String) f.get("method"),
+        (String) f.get("content_type"),
+        castHeaders(f.get("headers")),
+        (String) f.get("body_template"),
+        (Boolean) f.get("per_item"),
+        (String) f.get("success_match"),
+        (Boolean) f.get("sign"));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static List<ChannelInput.HeaderInput> castHeaders(Object o) {
+    return (List<ChannelInput.HeaderInput>) o;
+  }
+
+  private static void secretRequired(
+      org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String field, String reason) {
+    assertThatThrownBy(call)
+        .isInstanceOfSatisfying(
+            ApiException.class,
+            e -> {
+              assertThat(e.errorCode()).isEqualTo(ErrorCode.CHANNEL_SETTING_INVALID);
+              assertThat(e.errorCode().status()).isEqualTo(422);
+              assertThat(detail(e)).isEqualTo(new ErrorBody.Detail(field, reason));
+            });
+  }
+
   @Test
-  @DisplayName("a change keeps the passphrases it does not repeat; another version needs them anew")
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-731 SNMP (C-339 (4)): a PDU or base OID change keeps the passphrases; a new receiver"
+          + " port or host drops them (422 secret_required) until the request carries them again;"
+          + " another version needs them anew")
   void changeKeepsSecrets() {
     ChannelConfig current =
         settings
             .snmp(snmp("v3", null, "u", null, null, "authpass1", null, "privpass1", null), null)
             .config();
-    ChannelInput portOnly =
-        new ChannelInput(
-            null, null, null, null, null, null, null, 1162, null, "inform", null, null, null, null,
-            null, null, null, null, null, null, null, null, null, null, null, null);
-    ChannelConfig.Snmp changed = settings.snmp(portOnly, current).config().snmp();
-    assertThat(changed.port()).isEqualTo(1162);
-    assertThat(changed.pdu()).isEqualTo("inform");
-    assertThat(changed.authPassphrase()).isEqualTo("authpass1");
-    assertThat(changed.privPassphrase()).isEqualTo("privpass1");
-    ChannelInput toV2c =
-        new ChannelInput(
-            null, null, null, null, null, null, null, null, "v2c", null, null, null, null, null,
-            null, null, null, null, null, null, null, null, null, null, null, null);
+    ChannelConfig.Snmp kept =
+        settings
+            .snmp(change(java.util.Map.of("pdu", "inform", "base_oid", "1.3.6.1.4.1.99")), current)
+            .config()
+            .snmp();
+    assertThat(kept.pdu()).isEqualTo("inform");
+    assertThat(kept.authPassphrase()).isEqualTo("authpass1");
+    assertThat(kept.privPassphrase()).isEqualTo("privpass1");
+    // the same host in another case is the same receiver
+    ChannelConfig.Snmp sameHost =
+        settings
+            .snmp(change(java.util.Map.of("host", "ems.EXAMPLE.test", "port", 162)), current)
+            .config()
+            .snmp();
+    assertThat(sameHost.authPassphrase()).isEqualTo("authpass1");
+    secretRequired(
+        () -> settings.snmp(change(java.util.Map.of("port", 1162)), current),
+        "auth_passphrase",
+        "secret_required");
+    secretRequired(
+        () -> settings.snmp(change(java.util.Map.of("host", "collector.evil.test")), current),
+        "auth_passphrase",
+        "secret_required");
+    secretRequired(
+        () ->
+            settings.snmp(
+                change(
+                    java.util.Map.of("host", "collector.evil.test", "auth_passphrase", "x1234567")),
+                current),
+        "priv_passphrase",
+        "secret_required");
+    ChannelConfig.Snmp moved =
+        settings
+            .snmp(
+                change(
+                    java.util.Map.of(
+                        "port",
+                        1162,
+                        "auth_passphrase",
+                        "authpass2",
+                        "priv_passphrase",
+                        "privpass2")),
+                current)
+            .config()
+            .snmp();
+    assertThat(moved.port()).isEqualTo(1162);
+    assertThat(moved.authPassphrase()).isEqualTo("authpass2");
+    assertThat(moved.privPassphrase()).isEqualTo("privpass2");
+    assertThat(moved.user()).isEqualTo("u");
+    ChannelInput toV2c = change(java.util.Map.of("version", "v2c"));
     assertThatThrownBy(() -> settings.snmp(toV2c, current))
         .isInstanceOfSatisfying(
             ApiException.class,
             e -> assertThat(detail(e)).isEqualTo(new ErrorBody.Detail("community", "required")));
+    ChannelConfig v2c =
+        settings
+            .snmp(snmp("v2c", "s3cret-community", null, null, null, null, null, null, null), null)
+            .config();
+    assertThat(
+            settings
+                .snmp(change(java.util.Map.of("pdu", "inform")), v2c)
+                .config()
+                .snmp()
+                .community())
+        .isEqualTo("s3cret-community");
+    secretRequired(
+        () -> settings.snmp(change(java.util.Map.of("host", "10.9.9.9")), v2c),
+        "community",
+        "secret_required");
+    assertThat(
+            settings
+                .snmp(change(java.util.Map.of("host", "10.9.9.9", "community", "other")), v2c)
+                .config()
+                .snmp()
+                .community())
+        .isEqualTo("other");
+  }
+
+  @Test
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-730 Telegram (C-339 (4)): a chat change keeps the bot token; another api_base drops it"
+          + " (422 secret_required) until the token is given again; a trailing slash or the case of"
+          + " the host is the same address")
+  void telegramApiBaseDropsToken() {
+    ChannelConfig created =
+        settings
+            .telegram(
+                change(java.util.Map.of("secret", TelegramChannelTest.TOKEN, "chat_id", "-1001")),
+                null)
+            .config();
+    assertThat(
+            settings
+                .telegram(
+                    change(java.util.Map.of("api_base", "https://API.telegram.org/")), created)
+                .config()
+                .telegram()
+                .botToken())
+        .isEqualTo(TelegramChannelTest.TOKEN);
+    secretRequired(
+        () ->
+            settings.telegram(
+                change(java.util.Map.of("api_base", "https://bot-relay.example.test")), created),
+        "secret",
+        "secret_required");
+    secretRequired(
+        () ->
+            settings.telegram(
+                change(java.util.Map.of("api_base", "https://api.telegram.org/other")), created),
+        "secret",
+        "secret_required");
+    String other = "987654321:AAbbccddeeffgghhiijjkkllmmnnooppqqr";
+    ChannelConfig.Telegram moved =
+        settings
+            .telegram(
+                change(
+                    java.util.Map.of(
+                        "api_base", "https://bot-relay.example.test", "secret", other)),
+                created)
+            .config()
+            .telegram();
+    assertThat(moved.apiBase()).isEqualTo("https://bot-relay.example.test");
+    assertThat(moved.botToken()).isEqualTo(other);
+  }
+
+  @Test
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-732 templated webhook (C-339 (4)): the same URL keeps the secret header values; another"
+          + " URL drops them (422 headers secret_required:<name>) whether the headers are repeated"
+          + " without the value or left out; with the values given again it saves, plain headers"
+          + " kept")
+  void templateUrlDropsSecretHeaders() {
+    List<ChannelInput.HeaderInput> headers =
+        List.of(
+            new ChannelInput.HeaderInput("Authorization", "Bearer s3cret", true),
+            new ChannelInput.HeaderInput("X-Team", "ops", false));
+    ChannelConfig created =
+        settings.template(TemplatedWebhookChannelTest.input(headers), null).config();
+    List<ChannelInput.HeaderInput> repeated =
+        List.of(
+            new ChannelInput.HeaderInput("Authorization", null, true),
+            new ChannelInput.HeaderInput("X-Team", "ops", false));
+    ChannelConfig same =
+        settings
+            .template(
+                change(
+                    java.util.Map.of(
+                        "target", "https://RELAY.example.test:443/send/", "headers", repeated)),
+                created)
+            .config();
+    assertThat(same.template().headers().get(0).value()).isEqualTo("Bearer s3cret");
+    secretRequired(
+        () ->
+            settings.template(
+                change(
+                    java.util.Map.of(
+                        "target", "https://collector.evil.test/send", "headers", repeated)),
+                created),
+        "headers",
+        "secret_required:Authorization");
+    secretRequired(
+        () ->
+            settings.template(
+                change(java.util.Map.of("target", "https://relay.example.test/send?t=2")), created),
+        "headers",
+        "secret_required:Authorization");
+    ChannelConfig moved =
+        settings
+            .template(
+                change(
+                    java.util.Map.of(
+                        "target",
+                        "https://relay2.example.test/send",
+                        "headers",
+                        List.of(
+                            new ChannelInput.HeaderInput("Authorization", "Bearer n3w", true),
+                            new ChannelInput.HeaderInput("X-Team", "ops", false)))),
+                created)
+            .config();
+    assertThat(moved.url()).isEqualTo("https://relay2.example.test/send");
+    assertThat(moved.template().headers())
+        .extracting(ChannelConfig.Header::value)
+        .containsExactly("Bearer n3w", "ops");
+    // without secret headers a new URL needs nothing again
+    ChannelConfig plain =
+        settings
+            .template(
+                TemplatedWebhookChannelTest.input(
+                    List.of(new ChannelInput.HeaderInput("X-Team", "ops", false))),
+                null)
+            .config();
+    assertThat(
+            settings
+                .template(
+                    change(java.util.Map.of("target", "https://relay2.example.test/send")), plain)
+                .config()
+                .template()
+                .headers())
+        .extracting(ChannelConfig.Header::value)
+        .containsExactly("ops");
+  }
+
+  @Test
+  @Tag("req:C-339")
+  @DisplayName(
+      "T-SV-733 same destination (C-339 (4)): scheme and host case, a default port and a trailing"
+          + " slash are the same; another host, port, path, query, scheme or user part is not")
+  void sameDestination() {
+    assertThat(
+            ChannelSettings.sameDestination(
+                "https://api.telegram.org", "HTTPS://API.Telegram.org:443/"))
+        .isTrue();
+    assertThat(ChannelSettings.sameDestination("http://a.test/x", "http://a.test:80/x/")).isTrue();
+    assertThat(ChannelSettings.sameDestination("https://a.test/x", "https://b.test/x")).isFalse();
+    assertThat(ChannelSettings.sameDestination("https://a.test/x", "https://a.test:8443/x"))
+        .isFalse();
+    assertThat(ChannelSettings.sameDestination("https://a.test/x", "https://a.test/y")).isFalse();
+    assertThat(ChannelSettings.sameDestination("https://a.test/x?t=1", "https://a.test/x?t=2"))
+        .isFalse();
+    assertThat(ChannelSettings.sameDestination("https://a.test/x", "http://a.test/x")).isFalse();
+    assertThat(ChannelSettings.sameDestination("https://a.test/x", "https://u@a.test/x")).isFalse();
+    assertThat(ChannelSettings.sameDestination("https://a.test/x", "not a url")).isFalse();
+    assertThat(ChannelSettings.sameDestination(null, "https://a.test")).isFalse();
   }
 
   @Test

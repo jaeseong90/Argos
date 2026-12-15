@@ -22,12 +22,20 @@ the application. Upgrades and rollbacks use the same script. The manual steps be
   evaluation installation), copy that CA certificate (PEM) to the application host; `install.sh`
   takes it with `--ca-file`.
 
-## 2. Download
+## 2. Download and check
 
 ```sh
 wget https://argos.example.com/downloads/argos-agent.tar.gz
+echo '<tarball SHA-256>  argos-agent.tar.gz' | sha256sum -c -
 tar xzf argos-agent.tar.gz
 ```
+
+Download over HTTPS only. Before you unpack the file, compare it with the SHA-256 the server states
+to signed-in users: **Admin > Applications > Install the agent** shows the three lines above with
+the value filled in (the API `GET /api/v1/about` has it as `agent_download.tarball_sha256`, and the
+jar's as `agent_download.jar_sha256`). `sha256sum -c` prints `argos-agent.tar.gz: OK`; anything else
+means the file is not the one the server serves: delete it and download it again. The value does not
+come with the file, so a file changed on the way does not pass.
 
 | Path on the Argos server | Content |
 |---|---|
@@ -37,8 +45,9 @@ tar xzf argos-agent.tar.gz
 Both are public, like the web UI's own files: the agent carries no configuration and no secret, and
 the agent token stays the credential of every agent. They are always the agent of the server's
 version. With a self-signed evaluation certificate, give `wget` the copied certificate:
-`wget --ca-certificate=argos-ca.crt https://<host>/downloads/argos-agent.tar.gz`. Without the HTTPS
-proxy use `http://<host>:8080/downloads/argos-agent.tar.gz` from a host that can reach port 8080.
+`wget --ca-certificate=argos-ca.crt https://<host>/downloads/argos-agent.tar.gz`. Do not download
+the agent over plain HTTP (for example from port `8080` without the HTTPS proxy): anyone on the way
+could hand you another jar, and the SHA-256 check helps only when you read the value over HTTPS.
 
 ## 3. Install
 
@@ -57,6 +66,7 @@ sudo ./argos-agent/install.sh --app order-api --env prod --user app --server arg
 | `--token-file FILE` | copy the token from a file instead of typing it |
 | `--java PATH` | the `java` for the pre-flight check (default: `java` on the `PATH`) |
 | `--skip-check` | do not run the pre-flight check |
+| `--jar-sha256 HEX` | install the jar only when its SHA-256 is `HEX` (`agent_download.jar_sha256`; the install guide fills it in). A jar that differs stops with exit code `1` before anything is changed |
 
 The script asks for the agent token (the input is hidden; a token can also come on standard input,
 `sudo ./argos-agent/install.sh ... < token.txt`). It never takes the token as an argument: that
@@ -113,9 +123,12 @@ again without options:
 
 ```sh
 wget https://argos.example.com/downloads/argos-agent.tar.gz
+echo '<tarball SHA-256>  argos-agent.tar.gz' | sha256sum -c -
 tar xzf argos-agent.tar.gz
-sudo ./argos-agent/install.sh
+sudo ./argos-agent/install.sh --jar-sha256 <jar SHA-256>
 ```
+
+The install guide shows these lines with the values of the upgraded server (section 2).
 
 It keeps `argos-agent.yml` and the token, installs the new jar as `versions/<new version>/` and
 replaces the link `argos-agent.jar` atomically (rename). A jar that a running JVM has open is never

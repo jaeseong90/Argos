@@ -109,6 +109,17 @@ public class KafkaQueries {
     return new KafkaDtos.ClusterList(rows, truncated);
   }
 
+  /**
+   * Whether the last poll of a registered cluster failed (ADR-0011 C-341 (4)): its last run is
+   * later than its last success (or it never succeeded). Before the first poll (pending) it is not.
+   */
+  static boolean unreachable(@Nullable ItemHealth h) {
+    if (h == null || h.lastRunAt() == null) {
+      return false;
+    }
+    return h.lastOkAt() == null || h.lastOkAt().isBefore(h.lastRunAt());
+  }
+
   /** Whether {@code v} is the entity of a deleted self-run registration. */
   private boolean orphanRegistration(EntityView v) {
     return v.identityKey().startsWith(KafkaEntities.REGISTRATION_PREFIX)
@@ -124,6 +135,9 @@ public class KafkaQueries {
     Members members = countMembers(entityId, visible);
     KafkaDtos.ClusterRow row = row(v, registered, msk, members);
     KafkaSnapshot snap = registered == null ? null : registered.snapshot();
+    // ADR-0011 C-341 (4): the last poll failed, so the brokers of the last snapshot are unknown
+    // (their last_seen says when they were last in the metadata), not up.
+    boolean unknown = registered != null && unreachable(registered.health());
     List<KafkaDtos.BrokerRow> brokers = new ArrayList<>();
     List<KafkaDtos.TopicRow> topics = new ArrayList<>();
     List<KafkaDtos.GroupRow> groups = new ArrayList<>();
@@ -138,7 +152,7 @@ public class KafkaQueries {
                 b.host(),
                 b.port() > 0 ? b.port() : null,
                 b.rack(),
-                b.up(),
+                unknown ? null : b.up(),
                 millis(b.lastSeen()),
                 hostOf(b.entityId(), visible),
                 msk.brokerValue("aws_msk_cpu_user_percent", Integer.toString(b.id())),
@@ -359,7 +373,11 @@ public class KafkaQueries {
       Integer inactive = null;
       Double maxLag = null;
       if (snap != null) {
-        brokersUp = (int) snap.brokers().stream().filter(KafkaSnapshot.Broker::up).count();
+        // ADR-0011 C-341 (4): while the cluster does not answer, its brokers are unknown.
+        brokersUp =
+            unreachable(h)
+                ? null
+                : (int) snap.brokers().stream().filter(KafkaSnapshot.Broker::up).count();
         offline = snap.topics().stream().mapToInt(KafkaSnapshot.Topic::offline).sum();
         urp = snap.topics().stream().mapToInt(KafkaSnapshot.Topic::underReplicated).sum();
         boolean minIsrKnown = snap.topics().stream().anyMatch(t -> t.underMinIsr() >= 0);

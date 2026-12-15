@@ -73,21 +73,52 @@ public class CatalogRepository {
           + " u.username FROM argos.events e LEFT JOIN argos.users u ON u.id = e.created_by"
           + " WHERE e.app_id = ? AND e.ts >= ? AND e.ts < ?";
 
-  /** State transitions in the range, the last one of each instance before it, server stops. */
+  /**
+   * The outage input of one application and range (D-18): its instances' state transitions and
+   * agent starts in the range, the last transition of each instance before the range and its first
+   * transition or agent start after it (whether a DOWN in the range was a dead process or one that
+   * came back, ADR-0011 C-345 (4)), a marker per archived instance (at {@code archived_at}) and per
+   * deleted instance with transitions in the range (at its last transition), and the server's start
+   * and stop events in the range with the last one before it. The instances ({@code ids}) are the
+   * application's and the deleted ones (no {@code instances} row, events kept) with transitions in
+   * the range.
+   */
   private static final String STATE_EVENTS =
-      "SELECT e.instance_id, e.ts, e.type, e.detail->>'to', e.detail->>'reason',"
+      "WITH ids AS (SELECT i.id FROM argos.instances i WHERE i.app_id = ?"
+          + " UNION SELECT e.instance_id FROM argos.events e WHERE e.app_id = ? AND e.type = 'state'"
+          + " AND e.instance_id IS NOT NULL AND e.ts >= ? AND e.ts < ?)"
+          + " SELECT e.instance_id, e.ts, e.type, e.detail->>'to', e.detail->>'reason',"
           + " e.detail->>'cause', e.detail->>'max_pause_ms'"
-          + " FROM argos.events e WHERE e.app_id = ? AND e.type = 'state'"
+          + " FROM argos.events e WHERE e.app_id = ? AND e.type IN ('state', 'start')"
           + " AND e.instance_id IS NOT NULL AND e.ts >= ? AND e.ts < ?"
           + " UNION ALL"
           + " SELECT p.instance_id, p.ts, p.type, p.to_state, p.reason, p.cause, p.max_pause_ms"
-          + " FROM argos.instances i CROSS JOIN LATERAL ("
+          + " FROM ids CROSS JOIN LATERAL ("
           + "SELECT e.instance_id, e.ts, e.type, e.detail->>'to' AS to_state,"
           + " e.detail->>'reason' AS reason, e.detail->>'cause' AS cause,"
           + " e.detail->>'max_pause_ms' AS max_pause_ms FROM argos.events e"
-          + " WHERE e.app_id = i.app_id"
-          + " AND e.instance_id = i.id AND e.type = 'state' AND e.ts < ?"
-          + " ORDER BY e.ts DESC LIMIT 1) p WHERE i.app_id = ?"
+          + " WHERE e.app_id = ?"
+          + " AND e.instance_id = ids.id AND e.type = 'state' AND e.ts < ?"
+          + " ORDER BY e.ts DESC LIMIT 1) p"
+          + " UNION ALL"
+          + " SELECT n.instance_id, n.ts, n.type, n.to_state, n.reason, n.cause, n.max_pause_ms"
+          + " FROM ids CROSS JOIN LATERAL ("
+          + "SELECT e.instance_id, e.ts, e.type, e.detail->>'to' AS to_state,"
+          + " e.detail->>'reason' AS reason, e.detail->>'cause' AS cause,"
+          + " e.detail->>'max_pause_ms' AS max_pause_ms FROM argos.events e"
+          + " WHERE e.app_id = ?"
+          + " AND e.instance_id = ids.id AND e.type IN ('state', 'start') AND e.ts >= ?"
+          + " ORDER BY e.ts, e.type = 'state' LIMIT 1) n"
+          + " UNION ALL"
+          + " SELECT i.id, i.archived_at, 'archived', NULL, NULL, NULL, NULL"
+          + " FROM argos.instances i WHERE i.app_id = ? AND i.archived_at IS NOT NULL"
+          + " UNION ALL"
+          + " SELECT d.instance_id, max(d.ts), 'deleted', NULL, NULL, NULL, NULL"
+          + " FROM argos.events d WHERE d.app_id = ? AND d.type = 'state' AND d.instance_id IN ("
+          + "SELECT e.instance_id FROM argos.events e WHERE e.app_id = ? AND e.type = 'state'"
+          + " AND e.instance_id IS NOT NULL AND e.ts >= ? AND e.ts < ?"
+          + " AND NOT EXISTS (SELECT 1 FROM argos.instances x WHERE x.id = e.instance_id))"
+          + " GROUP BY d.instance_id"
           + " UNION ALL"
           + " SELECT NULL, e.ts, e.type, NULL, NULL, NULL, NULL FROM argos.events e"
           + " WHERE e.app_id IS NULL AND e.instance_id IS NULL AND e.type IN ('start', 'stop')"
@@ -261,12 +292,14 @@ public class CatalogRepository {
       String actor) {}
 
   /**
-   * A state transition of an instance ({@code type = state}) or a server start or stop ({@code
+   * A state transition of an instance ({@code type = state}), an agent start of an instance ({@code
+   * start}: a new agent process), a marker of an archived or deleted instance ({@code archived},
+   * {@code deleted}; no {@code events} row, ADR-0011 C-345 (4)) or a server start or stop ({@code
    * instanceId} null), the input of the collection outages (D-18).
    *
    * @param instanceId instance, null for a server event
    * @param ts time
-   * @param type {@code state}, {@code start} or {@code stop}
+   * @param type {@code state}, {@code start}, {@code archived}, {@code deleted} or {@code stop}
    * @param toState the {@code detail.to} of a state event ({@code UP}, {@code STALE}, {@code DOWN},
    *     {@code WARN}), or null
    * @param reason the {@code detail.reason} of a state event, or null
@@ -508,9 +541,11 @@ public class CatalogRepository {
   }
 
   /**
-   * The state transitions of the instances of {@code appId} in {@code [from, to)} with the last
-   * transition of each instance before {@code from}, and the server's start and stop events in the
-   * range with the last one before it; at most {@code limit} rows, unordered.
+   * The state transitions and agent starts of the instances of {@code appId} in {@code [from, to)}
+   * with the last transition of each instance before {@code from} and its first transition or agent
+   * start from {@code to} on, the archived and deleted instance markers (ADR-0011 C-345 (4)), and
+   * the server's start and stop events in the range with the last one before it; at most {@code
+   * limit} rows, unordered.
    */
   public List<StateEventRecord> stateEvents(int appId, Instant from, Instant to, int limit) {
     return query(
@@ -519,15 +554,34 @@ public class CatalogRepository {
         ps -> {
           Timestamp f = Timestamp.from(from);
           Timestamp t = Timestamp.from(to);
-          ps.setInt(1, appId);
-          ps.setTimestamp(2, f);
-          ps.setTimestamp(3, t);
-          ps.setTimestamp(4, f);
-          ps.setInt(5, appId);
-          ps.setTimestamp(6, f);
-          ps.setTimestamp(7, t);
-          ps.setTimestamp(8, f);
-          ps.setInt(9, limit);
+          int i = 1;
+          // the instances: the application's and the deleted ones with transitions in the range
+          ps.setInt(i++, appId);
+          ps.setInt(i++, appId);
+          ps.setTimestamp(i++, f);
+          ps.setTimestamp(i++, t);
+          // transitions and agent starts in the range
+          ps.setInt(i++, appId);
+          ps.setTimestamp(i++, f);
+          ps.setTimestamp(i++, t);
+          // the last transition before the range
+          ps.setInt(i++, appId);
+          ps.setTimestamp(i++, f);
+          // the first transition or agent start after it
+          ps.setInt(i++, appId);
+          ps.setTimestamp(i++, t);
+          // archived markers
+          ps.setInt(i++, appId);
+          // deleted markers
+          ps.setInt(i++, appId);
+          ps.setInt(i++, appId);
+          ps.setTimestamp(i++, f);
+          ps.setTimestamp(i++, t);
+          // server events in the range and the last one before it
+          ps.setTimestamp(i++, f);
+          ps.setTimestamp(i++, t);
+          ps.setTimestamp(i++, f);
+          ps.setInt(i, limit);
         },
         (rs, n) ->
             new StateEventRecord(

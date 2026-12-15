@@ -952,6 +952,11 @@ export function logRows(count: number, appId = 1): Schemas['LogRow'][] {
       trace_id: i % 3 === 0 ? TRACE_ID : null,
       mdc,
       truncated: false,
+      source: u('java'),
+      host_entity_id: null,
+      host: null,
+      file: null,
+      attributes: {},
     };
   });
 }

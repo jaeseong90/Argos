@@ -27,6 +27,9 @@ export function hostRow(entityId: string, name: string, patch: Body = {}): Body 
     load_5m_per_cpu: 0.4,
     last_report: '2026-12-13T09:59:30.000Z',
     last_seen: '2026-12-13T09:59:30.000Z',
+    agent_version: null,
+    agent_outdated: null,
+    settings: null,
     ...patch,
   };
 }
@@ -46,6 +49,9 @@ export function hostDetail(row: Body, patch: Body = {}): Body {
       last_report: '2026-12-13T09:59:30.000Z',
       state: 'active',
       up: true,
+      agent_outdated: false,
+      expected_version: '0.166.0',
+      settings: null,
     },
     cpu_count: 8,
     memory_total_bytes: 16 * 1024 ** 3,
@@ -476,6 +482,9 @@ export function hostToken(patch: Body = {}): Body {
     expires_at: null,
     last_used_at: '2026-12-13T09:59:30.000Z',
     revoked_at: null,
+    teams: [],
+    hosts: 2,
+    default_profile_id: null,
     ...patch,
   };
 }
@@ -492,7 +501,10 @@ export function hostAgentRow(entityId: string, host: string, patch: Body = {}): 
     last_report: '2026-12-13T09:59:30.000Z',
     retired_at: null,
     token_id: TOKEN_ID,
+    bound_at: '2026-12-01T00:00:00.000Z',
     nginx: [],
+    agent_outdated: false,
+    settings: null,
     ...patch,
   };
 }
@@ -504,6 +516,207 @@ export function hostAgentConfig(patch: Body = {}): Body {
     config: 'receivers:\n  hostmetrics: {}\n',
     install_command:
       "sudo sh install.sh --server argos.internal:9100 --token-file /root/argos-host-token --ec2 auto --process 'java=java' --package <otelcol-contrib rpm>",
+    mode: 'local',
+    ...patch,
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Host agent remote settings and data (ADR-0011 C-342~C-344)
+// ---------------------------------------------------------------------------------------------
+
+export const PROFILE_DEFAULT = '11111111-2222-4333-8444-555555555555';
+export const PROFILE_WEB = '66666666-7777-4888-8999-aaaaaaaaaaaa';
+
+/** The `settings` of a host agent host (HostSettingsFacts). */
+export function hostSettings(patch: Body = {}): Body {
+  return {
+    profile_id: PROFILE_WEB,
+    profile_name: 'web',
+    profile_source: 'host',
+    desired_version: 3,
+    applied_version: 3,
+    sync_state: 'applied',
+    reason: null,
+    last_sync: '2026-12-13T09:59:00.000Z',
+    last_status: '2026-12-13T09:58:00.000Z',
+    sync_version: '1',
+    mode: 'remote',
+    policy: { remote_settings: 'on', logs: 'on', log_roots: '/var/log,/opt', caps: 'logs' },
+    reported_version: 3,
+    reported_mode: 'remote',
+    ...patch,
+  };
+}
+
+/** A collection profile (ProfileResponse). */
+export function hostAgentProfile(patch: Body = {}): Body {
+  return {
+    id: PROFILE_WEB,
+    name: 'web',
+    description: 'nginx front ends',
+    built_in: false,
+    version: 3,
+    options:
+      '--env prod\n--process java=^java$\n--log /var/log/app/*.log=file\n--journald=sshd.service\n',
+    lines: [
+      '--env prod',
+      '--process java=^java$',
+      '--log /var/log/app/*.log=file',
+      '--journald=sshd.service',
+    ],
+    hosts: 2,
+    tokens: 1,
+    updated_at: '2026-12-13T09:00:00.000Z',
+    updated_by: 'admin',
+    warnings: [],
+    ...patch,
+  };
+}
+
+/** The built-in Default profile. */
+export function defaultProfile(patch: Body = {}): Body {
+  return hostAgentProfile({
+    id: PROFILE_DEFAULT,
+    name: 'Default',
+    description: '',
+    built_in: true,
+    version: 1,
+    options: '',
+    lines: [],
+    hosts: 5,
+    tokens: 0,
+    updated_by: null,
+    ...patch,
+  });
+}
+
+/** A profile preview (PreviewResponse). */
+export function profilePreview(patch: Body = {}): Body {
+  return {
+    valid: true,
+    version: 0,
+    collector_version: '0.166.0',
+    lines: [],
+    problems: [],
+    warnings: [],
+    settings_body: '',
+    config: 'receivers:\n  hostmetrics: {}\n',
+    ...patch,
+  };
+}
+
+export function hostTopProcesses(entityId: string, patch: Body = {}): Body {
+  return {
+    entity_id: entityId,
+    at: '2026-12-13T10:00:00.000Z',
+    snapshot_at: '2026-12-13T09:59:40.000Z',
+    sort: 'cpu',
+    processes: [
+      { name: 'java', processes: 2, cpu_percent: 85.5, rss_bytes: 2 * 1024 ** 3 },
+      { name: 'nginx', processes: 5, cpu_percent: 4, rss_bytes: 64 * 1024 ** 2 },
+    ],
+    ...patch,
+  };
+}
+
+export function hostChecks(entityId: string, patch: Body = {}): Body {
+  return {
+    entity_id: entityId,
+    checks: [
+      {
+        name: 'health',
+        up: true,
+        status: 200,
+        duration_ms: 12.5,
+        last_at: '2026-12-13T09:59:00.000Z',
+        since: '2026-12-13T08:00:00.000Z',
+        since_window_start: false,
+        stale: false,
+      },
+      {
+        name: 'payment',
+        up: false,
+        status: 0,
+        duration_ms: 10000,
+        last_at: '2026-12-13T09:59:00.000Z',
+        since: '2026-12-13T09:40:00.000Z',
+        since_window_start: false,
+        stale: false,
+      },
+    ],
+    ...patch,
+  };
+}
+
+export function hostAgentHealth(entityId: string, patch: Body = {}): Body {
+  return {
+    entity_id: entityId,
+    reporting: true,
+    // As the agent reports them: the metrics queue counts requests, the persistent log queue bytes.
+    queues: [
+      { exporter: 'otlp_grpc/argos', signal: 'metrics', size: 1, capacity: 100, percent: 1 },
+      {
+        exporter: 'otlp_grpc/argos_logs',
+        signal: 'logs',
+        size: 966_367_642,
+        capacity: 1_073_741_824,
+        percent: 90,
+      },
+    ],
+    send_failed_1h: { logs: 12, metrics: 0 },
+    refused_1h: { metrics: 0 },
+    memory_bytes: 120 * 1024 ** 2,
+    uptime_seconds: 3600 * 5,
+    ...patch,
+  };
+}
+
+export function hostLogSources(entityId: string, patch: Body = {}): Body {
+  return {
+    entity_id: entityId,
+    mode: 'remote',
+    settings_version: 3,
+    truncated: false,
+    sources: [
+      {
+        source: 'app',
+        pattern: '/var/log/app/*.log',
+        option: 'log',
+        state: 'receiving',
+        last_line: '2026-12-13T09:59:50.000Z',
+        lines_1h: 1200,
+        lines_24h: 30000,
+        files: [
+          {
+            file: '/var/log/app/a.log',
+            last_line: '2026-12-13T09:59:50.000Z',
+            lines_1h: 1200,
+            lines_24h: 30000,
+          },
+        ],
+      },
+      {
+        source: 'nginx',
+        pattern: '/var/log/nginx/access.log',
+        option: 'nginx_access_log',
+        state: 'silent',
+        last_line: '2026-12-13T06:00:00.000Z',
+        lines_1h: 0,
+        lines_24h: 500,
+        files: [],
+      },
+      {
+        source: 'journald',
+        pattern: null,
+        option: 'journald',
+        state: 'not_seen',
+        last_line: null,
+        lines_1h: 0,
+        lines_24h: 0,
+        files: [],
+      },
+    ],
     ...patch,
   };
 }

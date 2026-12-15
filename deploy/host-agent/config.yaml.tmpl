@@ -6,9 +6,44 @@
 # The host token is not in this file: systemd reads /etc/argos-host-agent/token (0600) into
 # ARGOS_HOST_TOKEN. Process command lines, arguments, owners and pids are not collected.
 #@ The lines that start with #@ are template directives; they are not in a generated file.
+#@ Values (docs/27 section 3.3.11): SERVER, ENV, AGENT_VERSION, CA_FILE, SERVER_NAME, PLAINTEXT, EC2,
+#@ DETECTORS, PROCESS(_WATCH), NGINX(_WATCH), LOGS, FILE_LOGS, NGINX_ACCESS_LOG, NGINX_ERROR_LOG,
+#@ JOURNALD(_UNITS), SETTINGS_VERSION, SETTINGS_MODE, REMOTE, TOP, TOP_PROCESSES, HTTP_CHECK, CUSTOM,
+#@ CUSTOM_OTLP, CUSTOM_STATSD, STATSD_PORT, TELEMETRY_PORT (install.sh --telemetry-port; empty = 8888, the
+#@ server never sets it). Lists: PROCESS (P_NAME, P_REGEX, P_OTTL), NGINX (N_ID,
+#@ N_URL, N_LABEL), LOG (L_ID, L_GLOB, L_SOURCE), NGINX_ACCESS_LOG (A_PATH), NGINX_ERROR_LOG
+#@ (E_PATH), JOURNALD_UNIT (U_NAME), HTTP_CHECK (H_ID, H_NAME, H_URL). In a list the global values
+#@ are put in first, then the item's, so an item value is never read as a placeholder.
+#@IF REMOTE
+#
+# Remote settings (ADR-0011 C-342): argos-host-agent-sync renders this file from the collection
+# profile the Argos server assigns to this host, within the local policy
+# /etc/argos-host-agent/policy. Changes made here are replaced at the next profile version.
+#@END
+#@IF LOGS
+#
+# Log collection (ADR-0011 C-340, docs/23 section 2.2): the read offsets and the sending queue
+# (at most 1 GiB) are kept on disk in /var/lib/argos-host-agent, so lines written while the Argos
+# server is unreachable are sent when it is back; when the queue is full, reading pauses until
+# it drains. Journal entries keep only their message, priority, identifier and unit (never the
+# command line, user or process id). The token and state directories are never read.
+# In an application log file (--log), a line belongs to the entry before it when it starts with
+# white space, "Caused by:" or "Wrapped by:", or is an exception header such as
+# "java.lang.IllegalStateException: ...", so a Java stack trace is one entry. An entry waits at
+# most 5 s for its next line; nginx logs and the journal are read line by line.
+
+extensions:
+  file_storage/argos:
+    directory: /var/lib/argos-host-agent/file_storage
+    create_directory: true
+    timeout: 1s
+    compaction:
+      on_start: true
+      directory: /var/lib/argos-host-agent/file_storage
+#@END
 
 receivers:
-  hostmetrics:
+  host_metrics:
     collection_interval: 15s
     scrapers:
       cpu:
@@ -25,7 +60,7 @@ receivers:
       paging: {}
       filesystem:
         exclude_fs_types:
-          fs_types: [autofs, binfmt_misc, bpf, cgroup, cgroup2, configfs, debugfs, devpts, devtmpfs, fusectl, hugetlbfs, mqueue, nsfs, overlay, proc, pstore, ramfs, rpc_pipefs, securityfs, squashfs, sysfs, tmpfs, tracefs]
+          fs_types: [autofs, binfmt_misc, bpf, cgroup, cgroup2, configfs, cramfs, debugfs, devpts, devtmpfs, efivarfs, erofs, fusectl, hugetlbfs, iso9660, mqueue, nsfs, overlay, proc, pstore, ramfs, rpc_pipefs, securityfs, squashfs, sysfs, tmpfs, tracefs, udf]
           match_type: strict
         exclude_mount_points:
           mount_points: ['^/(dev|proc|sys|run|snap)(/|$)', '^/var/lib/(docker|containers|kubelet)/']
@@ -41,7 +76,7 @@ receivers:
       processes: {}
       system: {}
 #@IF PROCESS
-  hostmetrics/process:
+  host_metrics/process:
     collection_interval: 15s
     scrapers:
       process:
@@ -82,13 +117,162 @@ receivers:
     endpoint: '@N_URL@'
     collection_interval: 15s
 #@END
+#@EACH LOG
+  file_log/@L_ID@:
+    include: ['@L_GLOB@']
+    exclude: ['**/*.gz', '**/*.bz2', '**/*.xz', '**/*.zst', '**/*.zip', '/etc/argos-host-agent/**', '/var/lib/argos-host-agent/**', '/opt/argos-host-agent/**', '/etc/shadow*', '/etc/gshadow*', '/root/**', '**/.ssh/**', '**/*.pem', '**/*.key', '**/*.p12', '**/*.jks', '**/*.keystore']
+    start_at: end
+    include_file_path: true
+    include_file_name: false
+    max_log_size: 64KiB
+    preserve_leading_whitespaces: true
+    storage: file_storage/argos
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0s
+    operators:
+      - type: recombine
+        combine_field: body
+        is_first_entry: 'body matches "^\\S" and not (body matches "^(Caused by|Wrapped by):" or body matches "^([A-Za-z_$][\\w$]*\\.)+([A-Z][\\w$]*)?(Exception|Error|Throwable)(:|$)")'
+        source_identifier: 'attributes["log.file.path"]'
+        overwrite_with: oldest
+        force_flush_period: 5s
+        max_log_size: 64KiB
+    attributes:
+      argos.source: '@L_SOURCE@'
+#@END
+#@IF NGINX_ACCESS_LOG
+  file_log/nginx_access:
+    include:
+#@EACH NGINX_ACCESS_LOG
+      - '@A_PATH@'
+#@END
+    exclude: ['**/*.gz', '**/*.bz2', '**/*.xz', '**/*.zst', '**/*.zip', '/etc/argos-host-agent/**', '/var/lib/argos-host-agent/**', '/opt/argos-host-agent/**', '/etc/shadow*', '/etc/gshadow*', '/root/**', '**/.ssh/**', '**/*.pem', '**/*.key', '**/*.p12', '**/*.jks', '**/*.keystore']
+    start_at: end
+    include_file_path: true
+    include_file_name: false
+    max_log_size: 16KiB
+    storage: file_storage/argos
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0s
+    attributes:
+      argos.source: nginx
+#@END
+#@IF NGINX_ERROR_LOG
+  file_log/nginx_error:
+    include:
+#@EACH NGINX_ERROR_LOG
+      - '@E_PATH@'
+#@END
+    exclude: ['**/*.gz', '**/*.bz2', '**/*.xz', '**/*.zst', '**/*.zip', '/etc/argos-host-agent/**', '/var/lib/argos-host-agent/**', '/opt/argos-host-agent/**', '/etc/shadow*', '/etc/gshadow*', '/root/**', '**/.ssh/**', '**/*.pem', '**/*.key', '**/*.p12', '**/*.jks', '**/*.keystore']
+    start_at: end
+    include_file_path: true
+    include_file_name: false
+    max_log_size: 16KiB
+    storage: file_storage/argos
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0s
+    attributes:
+      argos.source: nginx_error
+#@END
+#@IF JOURNALD
+  journald/argos:
+    start_at: end
+    priority: info
+    convert_message_bytes: true
+    storage: file_storage/argos
+    retry_on_failure:
+      enabled: true
+      initial_interval: 1s
+      max_interval: 30s
+      max_elapsed_time: 0s
+#@IF JOURNALD_UNITS
+    units:
+#@EACH JOURNALD_UNIT
+      - '@U_NAME@'
+#@END
+#@END
+#@END
+#@IF TOP
+  host_metrics/top:
+    collection_interval: 30s
+    scrapers:
+      process:
+        mute_process_all_errors: true
+        resource_attributes:
+          process.command:
+            enabled: true
+          process.command_line:
+            enabled: false
+          process.executable.path:
+            enabled: false
+          process.owner:
+            enabled: false
+          process.parent_pid:
+            enabled: false
+          process.pid:
+            enabled: false
+        metrics:
+          process.cpu.time:
+            enabled: false
+          process.cpu.utilization:
+            enabled: true
+          process.memory.usage:
+            enabled: true
+          process.memory.virtual:
+            enabled: false
+          process.disk.io:
+            enabled: false
+#@END
+#@EACH HTTP_CHECK
+  http_check/@H_ID@:
+    collection_interval: 30s
+    targets:
+      - endpoint: '@H_URL@'
+        method: GET
+        timeout: 10s
+#@END
+#@IF CUSTOM_OTLP
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 127.0.0.1:4317
+      http:
+        endpoint: 127.0.0.1:4318
+#@END
+#@IF CUSTOM_STATSD
+  statsd/argos_custom:
+    endpoint: '127.0.0.1:@STATSD_PORT@'
+    transport: udp
+    aggregation_interval: 15s
+#@END
+  prometheus/argos_self:
+    config:
+      scrape_configs:
+        - job_name: argos-host-agent
+          scrape_interval: 30s
+          static_configs:
+#@IF TELEMETRY_PORT
+            - targets: ['127.0.0.1:@TELEMETRY_PORT@']
+#@END
+#@IFNOT TELEMETRY_PORT
+            - targets: ['127.0.0.1:8888']
+#@END
 
 processors:
   memory_limiter:
     check_interval: 1s
     limit_mib: 200
     spike_limit_mib: 50
-  resourcedetection:
+  resource_detection:
     detectors: [@DETECTORS@]
     timeout: 5s
     override: false
@@ -107,6 +291,12 @@ processors:
     attributes:
       - key: argos.agent.version
         value: '@AGENT_VERSION@'
+        action: upsert
+      - key: argos.settings.version
+        value: '@SETTINGS_VERSION@'
+        action: upsert
+      - key: argos.settings.mode
+        value: '@SETTINGS_MODE@'
         action: upsert
 #@IF ENV
       - key: argos.env
@@ -141,6 +331,78 @@ processors:
         value: '@N_LABEL@'
         action: upsert
 #@END
+#@IF JOURNALD
+  transform/argos_journald:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - 'keep_keys(body, ["MESSAGE", "PRIORITY", "SYSLOG_IDENTIFIER", "_SYSTEMD_UNIT"])'
+          - 'set(attributes["argos.source"], "journald")'
+#@END
+#@IF TOP
+  resource/argos_top:
+    attributes:
+      - key: argos.pipeline
+        value: top
+        action: upsert
+      - key: argos.top.limit
+        value: '@TOP_PROCESSES@'
+        action: upsert
+  transform/argos_top:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - 'set(attributes["process.executable.name"], attributes["process.command"]) where (attributes["process.executable.name"] == nil or attributes["process.executable.name"] == "") and attributes["process.command"] != nil'
+          - 'replace_pattern(attributes["process.executable.name"], "^.*/", "")'
+          - 'delete_key(attributes, "process.command")'
+          - 'delete_key(attributes, "process.command_line")'
+          - 'delete_key(attributes, "process.executable.path")'
+          - 'delete_key(attributes, "process.owner")'
+          - 'delete_key(attributes, "process.pid")'
+          - 'delete_key(attributes, "process.parent_pid")'
+#@END
+#@IF HTTP_CHECK
+  resource/argos_check:
+    attributes:
+      - key: argos.pipeline
+        value: check
+        action: upsert
+#@END
+#@EACH HTTP_CHECK
+  transform/argos_check_@H_ID@:
+    error_mode: ignore
+    metric_statements:
+      - context: datapoint
+        statements:
+          - 'set(attributes["argos.check"], "@H_NAME@")'
+          - 'delete_key(attributes, "http.url")'
+          - 'delete_key(attributes, "error.message")'
+#@END
+#@IF CUSTOM
+  transform/argos_custom:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - 'delete_matching_keys(attributes, "^(host|os|cloud|argos)\\.")'
+  resource/argos_custom:
+    attributes:
+      - key: argos.pipeline
+        value: custom
+        action: upsert
+#@END
+  filter/argos_self:
+    error_mode: ignore
+    metrics:
+      metric:
+        - 'not IsMatch(name, "^otelcol_")'
+  resource/argos_self:
+    attributes:
+      - key: argos.pipeline
+        value: self
+        action: upsert
 
 exporters:
   otlp_grpc/argos:
@@ -171,27 +433,127 @@ exporters:
       enabled: true
       num_consumers: 2
       queue_size: 100
+#@IF LOGS
+  otlp_grpc/argos_logs:
+    endpoint: '@SERVER@'
+    compression: gzip
+    timeout: 30s
+    headers:
+      authorization: 'Bearer ${env:ARGOS_HOST_TOKEN}'
+    tls:
+#@IF PLAINTEXT
+      insecure: true
+#@END
+#@IFNOT PLAINTEXT
+      insecure: false
+#@END
+#@IF CA_FILE
+      ca_file: '@CA_FILE@'
+#@END
+#@IF SERVER_NAME
+      server_name_override: '@SERVER_NAME@'
+#@END
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 60s
+      max_elapsed_time: 0s
+    sending_queue:
+      enabled: true
+      storage: file_storage/argos
+      num_consumers: 2
+      sizer: bytes
+      queue_size: 1073741824
+      batch:
+        flush_timeout: 1s
+        sizer: items
+        min_size: 500
+        max_size: 1000
+#@END
 
 service:
+#@IF LOGS
+  extensions: [file_storage/argos]
+#@END
   telemetry:
     logs:
       level: warn
     metrics:
-      level: none
+      level: basic
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 127.0.0.1
+#@IF TELEMETRY_PORT
+                port: @TELEMETRY_PORT@
+#@END
+#@IFNOT TELEMETRY_PORT
+                port: 8888
+#@END
   pipelines:
     metrics/host:
-      receivers: [hostmetrics]
-      processors: [memory_limiter, resourcedetection, resource/argos]
+      receivers: [host_metrics]
+      processors: [memory_limiter, resource_detection, resource/argos]
       exporters: [otlp_grpc/argos]
 #@IF PROCESS
     metrics/process:
-      receivers: [hostmetrics/process]
-      processors: [memory_limiter, resourcedetection, resource/argos, transform/argos_process]
+      receivers: [host_metrics/process]
+      processors: [memory_limiter, resource_detection, resource/argos, transform/argos_process]
       exporters: [otlp_grpc/argos]
 #@END
 #@EACH NGINX
     metrics/nginx_@N_ID@:
       receivers: [nginx/@N_ID@]
-      processors: [memory_limiter, resourcedetection, resource/argos, resource/nginx_@N_ID@]
+      processors: [memory_limiter, resource_detection, resource/argos, resource/nginx_@N_ID@]
       exporters: [otlp_grpc/argos]
 #@END
+#@IF FILE_LOGS
+    logs/files:
+      receivers:
+#@EACH LOG
+        - file_log/@L_ID@
+#@END
+#@IF NGINX_ACCESS_LOG
+        - file_log/nginx_access
+#@END
+#@IF NGINX_ERROR_LOG
+        - file_log/nginx_error
+#@END
+      processors: [memory_limiter, resource_detection, resource/argos]
+      exporters: [otlp_grpc/argos_logs]
+#@END
+#@IF JOURNALD
+    logs/journald:
+      receivers: [journald/argos]
+      processors: [memory_limiter, resource_detection, resource/argos, transform/argos_journald]
+      exporters: [otlp_grpc/argos_logs]
+#@END
+#@IF TOP
+    metrics/top:
+      receivers: [host_metrics/top]
+      processors: [memory_limiter, resource_detection, resource/argos, resource/argos_top, transform/argos_top]
+      exporters: [otlp_grpc/argos]
+#@END
+#@EACH HTTP_CHECK
+    metrics/check_@H_ID@:
+      receivers: [http_check/@H_ID@]
+      processors: [memory_limiter, resource_detection, resource/argos, resource/argos_check, transform/argos_check_@H_ID@]
+      exporters: [otlp_grpc/argos]
+#@END
+#@IF CUSTOM
+    metrics/custom:
+      receivers:
+#@IF CUSTOM_OTLP
+        - otlp
+#@END
+#@IF CUSTOM_STATSD
+        - statsd/argos_custom
+#@END
+      processors: [memory_limiter, transform/argos_custom, resource_detection, resource/argos, resource/argos_custom]
+      exporters: [otlp_grpc/argos]
+#@END
+    metrics/self:
+      receivers: [prometheus/argos_self]
+      processors: [memory_limiter, filter/argos_self, resource_detection, resource/argos, resource/argos_self]
+      exporters: [otlp_grpc/argos]

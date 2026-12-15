@@ -198,4 +198,33 @@ class CsrfFilterTest {
         .as("another endpoint")
         .isFalse();
   }
+
+  @Test
+  @DisplayName(
+      "T-SV-790 POST /api/v1/host-agent/settings/status with a host token (Bearer) skips CSRF;"
+          + " no other host-agent path, method or scheme does")
+  void hostTokenStatus() throws Exception {
+    String path = "/api/v1/host-agent/settings/status";
+    String bearer = "Bearer argos_h_" + "a".repeat(43);
+    assertThat(passes(withHeaders("POST", path, "Authorization", bearer))).isTrue();
+    assertThat(passes(withHeaders("POST", path))).as("no header").isFalse();
+    assertThat(passes(withHeaders("POST", path, "Authorization", "Basic eDp5")))
+        .as("another scheme")
+        .isFalse();
+    assertThat(passes(withHeaders("PUT", path, "Authorization", bearer)))
+        .as("another method")
+        .isFalse();
+    assertThat(passes(withHeaders("POST", "/api/v1/host-agent/settings", "Authorization", bearer)))
+        .as("the settings path itself")
+        .isFalse();
+    assertThat(passes(withHeaders("POST", path + "/", "Authorization", bearer)))
+        .as("another spelling")
+        .isFalse();
+    assertThat(
+            passes(
+                withHeaders(
+                    "PUT", "/api/v1/admin/host-agents/profiles/x", "Authorization", bearer)))
+        .as("the admin profile API")
+        .isFalse();
+  }
 }

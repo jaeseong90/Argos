@@ -940,4 +940,80 @@ class MetricStoreIT {
     assertThat(meters.counter("argos.metricstore.dropped", "reason", "cap_entity").count())
         .isEqualTo(3);
   }
+
+  @Test
+  @Order(8)
+  @Tag("req:C-345")
+  @DisplayName(
+      "T-SV-850 the automatic step follows the collection interval (ADR-0011 C-345 (2)): host"
+          + " points every 15 s and check points every 30 s over the last 5 minutes come back with"
+          + " 30 s buckets and no empty bucket (a 10 s step left every third bucket empty: a dashed"
+          + " line); an explicit 10 s step is kept and shows the empty buckets")
+  void stepFollowsCollectionInterval() throws Exception {
+    MetricSink sink = server.bean(MetricSink.class);
+    long host =
+        server
+            .bean(EntityRegistry.class)
+            .upsert(
+                new EntityUpsert(
+                    EntityKind.HOST, "c345-host", "c345-host", "prod", Map.of(), "integration"));
+    Instant to = Instant.ofEpochSecond(Math.floorDiv(Instant.now().getEpochSecond(), 30) * 30);
+    Instant from = to.minus(Duration.ofMinutes(5));
+    List<MetricPoint> batch = new ArrayList<>();
+    for (int k = 1; k <= 40; k++) {
+      batch.add(
+          new MetricPoint(
+              host,
+              "host_memory_utilization",
+              Map.of(),
+              io.argos.server.metricstore.api.MetricKind.GAUGE,
+              "percent",
+              to.minusSeconds(15L * k),
+              30 + (k % 3)));
+    }
+    for (int k = 1; k <= 20; k++) {
+      batch.add(
+          new MetricPoint(
+              host,
+              "host_http_check_up",
+              Map.of("check", "web"),
+              io.argos.server.metricstore.api.MetricKind.GAUGE,
+              "1",
+              to.minusSeconds(30L * k),
+              1));
+    }
+    MetricSink.WriteResult w = sink.write(batch);
+    assertThat(w.accepted()).as(w.toString()).isEqualTo(batch.size());
+    List<Map<String, Object>> queries =
+        List.of(
+            query("mem", "host_memory_utilization", Map.of(), "avg", "avg", List.of()),
+            query("check", "host_http_check_up", Map.of(), "last", "min", List.of()));
+    await(
+        "the points of c345-host",
+        () -> {
+          JsonNode r = run(admin, from, to, null, null, queries);
+          return result(r, "mem").path("series").size() == 1
+              && result(r, "check").path("series").size() == 1
+              && !values(result(r, "mem").path("series").get(0)).contains(null)
+              && !values(result(r, "check").path("series").get(0)).contains(null);
+        });
+    JsonNode auto = run(admin, from, to, null, null, queries);
+    for (String id : List.of("mem", "check")) {
+      JsonNode r = result(auto, id);
+      assertThat(r.path("step_seconds").asLong()).as(id).isEqualTo(30);
+      assertThat(r.path("timestamps")).as(id).hasSize(10);
+      assertThat(values(r.path("series").get(0))).as(id + ": no empty bucket").doesNotContainNull();
+    }
+    assertThat(values(result(auto, "mem").path("series").get(0)))
+        .as("two points per bucket, averaged")
+        .allMatch(v -> v >= 30 && v <= 32);
+
+    JsonNode fine = run(admin, from, to, "10s", null, queries);
+    JsonNode mem = result(fine, "mem");
+    assertThat(mem.path("step_seconds").asLong()).isEqualTo(10);
+    assertThat(values(mem.path("series").get(0)))
+        .as("10 s buckets over 15 s points: every third is empty")
+        .hasSize(30)
+        .containsNull();
+  }
 }

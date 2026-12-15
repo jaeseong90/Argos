@@ -379,6 +379,13 @@ public class TopologyService {
     Map<UUID, Boolean> stale = new HashMap<>();
     List<TopologyGraph.Neighbor> rowsN = new ArrayList<>();
     for (NdmDevice d : inScope.values()) {
+      if (!d.enabled()) {
+        // ADR-0011 C-345 (5): a disabled device is not polled; the neighbour rows it reported
+        // before stay in the inventory but draw no links or unmanaged nodes. Its node stays, and
+        // what enabled devices see of it is drawn.
+        stale.put(d.id(), false);
+        continue;
+      }
       Instant latest = null;
       for (NeighborRecord n : neighbors.getOrDefault(d.id(), List.of())) {
         if (n.lastSeen() != null && (latest == null || n.lastSeen().isAfter(latest))) {

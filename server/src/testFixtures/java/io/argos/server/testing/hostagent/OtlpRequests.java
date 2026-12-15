@@ -112,12 +112,21 @@ public final class OtlpRequests {
         .build();
   }
 
-  /** The resource attributes of a host as the Argos configuration's detectors set them. */
+  /**
+   * The resource attributes of a host as the Argos configuration's detectors set them: {@code
+   * os.description} as the collector's system detector writes it on Linux, the os-release
+   * PRETTY_NAME and the whole uname.
+   */
   public static Map<String, String> host(String hostName, String... extra) {
     Map<String, String> a = new LinkedHashMap<>();
     a.put("host.name", hostName);
     a.put("os.type", "linux");
-    a.put("os.description", "Rocky Linux 9.4 (Blue Onyx)");
+    a.put(
+        "os.description",
+        "Rocky Linux 9.4 (Blue Onyx) (Linux "
+            + hostName
+            + " 5.14.0-427.13.1.el9_4.x86_64 #1 SMP PREEMPT_DYNAMIC Wed May 1 19:11:28 UTC 2024"
+            + " x86_64)");
     a.put("argos.agent.version", "0.166.0");
     for (int i = 0; i + 1 < extra.length; i += 2) {
       a.put(extra[i], extra[i + 1]);

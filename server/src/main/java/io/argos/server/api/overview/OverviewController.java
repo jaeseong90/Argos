@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 package io.argos.server.api.overview;
 
+import io.argos.server.api.alerts.AlertAccess;
 import io.argos.server.api.alerts.AlertViews;
 import io.argos.server.api.error.ApiException;
 import io.argos.server.api.error.ErrorCode;
@@ -30,10 +31,13 @@ public class OverviewController {
 
   private final OverviewService overview;
   private final TeamDirectory teams;
+  private final AlertAccess alertAccess;
 
-  public OverviewController(OverviewService overview, TeamDirectory teams) {
+  public OverviewController(
+      OverviewService overview, TeamDirectory teams, AlertAccess alertAccess) {
     this.overview = overview;
     this.teams = teams;
+    this.alertAccess = alertAccess;
   }
 
   /** The overview (14 §4.2). */
@@ -77,7 +81,8 @@ public class OverviewController {
           String kind,
       @Parameter(
               description =
-                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's"
+                      + " teams); keeps the team's applications that the caller may see")
           @RequestParam(value = "team", required = false)
           String team) {
     QueryLimits.TxKind k = QueryLimits.kind(kind);
@@ -101,9 +106,12 @@ public class OverviewController {
               + " subset of the alert engine's current state (ADR-0010 C-212 (2)). event_id is the"
               + " FIRING event of the current firing (the acknowledgement target and the deep"
               + " link's alert); duration_s counts from the firing to now. env keeps that"
-              + " environment's application alerts and the server self alerts.")
+              + " environment's application alerts and the server self alerts. A user who does"
+              + " not see every application also gets the alerts of no application that are"
+              + " linked to an incident of no application of one of their teams (ADR-0011 C-339"
+              + " (8)).")
   @ArgosLimits(rowsMax = OverviewService.MAX_ALERTS)
-  @ArgosSource({"memory:alerts"})
+  @ArgosSource({"memory:alerts", "postgres:incident_alerts"})
   public ResponseEnvelope<List<AlertViews.AlertEventItem>> alerts(
       @RequestParam(value = "env", required = false) String env,
       @Parameter(description = "critical or warn")
@@ -113,7 +121,8 @@ public class OverviewController {
           String state,
       @Parameter(
               description =
-                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's teams); keeps the team's applications that the caller may see")
+                  "Team filter (ADR-0010 C-284 (3)): a team id of GET /teams or mine (the caller's"
+                      + " teams); keeps the team's applications that the caller may see")
           @RequestParam(value = "team", required = false)
           String team) {
     String e = blankToNull(QueryLimits.text("env", env));
@@ -131,7 +140,9 @@ public class OverviewController {
         throw new ApiException(ErrorCode.FILTER_INVALID).detail("state", "unsupported_value");
       }
     }
-    OverviewService.Alerts a = overview.alerts(e, sev, st, teams.visibility(team));
+    OverviewService.Alerts a =
+        overview.alerts(
+            e, sev, st, teams.visibility(team), ids -> alertAccess.incidentTeamEvents(ids, team));
     return ResponseEnvelope.builder(a.rows()).truncated(a.truncated()).build();
   }
 

@@ -26,6 +26,9 @@
 #   --skip-check        do not run the pre-flight check (java -jar argos-agent.jar --check)
 #   --jar FILE          install this agent jar (argos-agent-<version>.jar) instead of the one of
 #                       this tarball
+#   --jar-sha256 HEX    install the jar only when its SHA-256 is HEX (64 hexadecimal digits): the
+#                       value 'Install the agent' of the Argos UI shows (GET /api/v1/about,
+#                       agent_download.jar_sha256). A jar that differs stops before any change
 #   --status            show the installed and the active version and the JVMs that run the agent
 #   --rollback          switch to the version that was installed before the active one
 #   -h, --help          show this text
@@ -38,8 +41,8 @@
 # belongs to the application's user.
 #
 # Exit codes: 0 done; 1 a step failed, or the pre-flight check reported FAIL (the files are in
-# place: fix the cause and run the same command again); 2 usage error or missing prerequisite
-# (nothing was changed).
+# place: fix the cause and run the same command again), or the jar does not match --jar-sha256
+# (nothing was changed); 2 usage error or missing prerequisite (nothing was changed).
 set -eu
 umask 077
 
@@ -81,6 +84,7 @@ token_file=
 java=
 skip_check=false
 jar=
+jar_sha256=
 
 need_value() { [ "$2" -ge 2 ] || die 2 "$1 needs a value (see --help)"; }
 while [ $# -gt 0 ]; do
@@ -107,6 +111,8 @@ while [ $# -gt 0 ]; do
     --skip-check) skip_check=true; shift ;;
     --jar) need_value "$1" $#; jar=$(abs_path "$2"); shift 2 ;;
     --jar=*) jar=$(abs_path "${1#*=}"); shift ;;
+    --jar-sha256) need_value "$1" $#; jar_sha256=$2; shift 2 ;;
+    --jar-sha256=*) jar_sha256=${1#*=}; shift ;;
     --status) mode=status; shift ;;
     --rollback) mode=rollback; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -115,6 +121,14 @@ while [ $# -gt 0 ]; do
 done
 
 [ -n "$dir" ] || dir=$DEFAULT_DIR
+if [ -n "$jar_sha256" ]; then
+  case $jar_sha256 in
+    *[!0-9A-Fa-f]*) die 2 "--jar-sha256 must be 64 hexadecimal digits (the SHA-256 the Argos UI shows)" ;;
+  esac
+  [ "${#jar_sha256}" -eq 64 ] || die 2 "--jar-sha256 must be 64 hexadecimal digits (the SHA-256 the Argos UI shows)"
+  jar_sha256=$(printf '%s' "$jar_sha256" | tr 'A-F' 'a-f')
+  [ "$mode" = install ] || die 2 "--jar-sha256 belongs to an installation or an upgrade, not to --$mode"
+fi
 case $dir in
   /*) ;;
   *) die 2 "--dir must be an absolute path (now '$dir')" ;;
@@ -355,6 +369,14 @@ if [ -z "$jar" ]; then
   fi
 fi
 [ -f "$jar" ] && [ -r "$jar" ] || die 2 "the agent jar $jar is missing"
+if [ -n "$jar_sha256" ]; then
+  # ADR-0011 C-339 (7): the jar must be the one the server states, before anything is changed.
+  command -v sha256sum >/dev/null 2>&1 || die 2 "sha256sum is missing (it checks --jar-sha256): install coreutils"
+  actual_sha256=$(sha256sum "$jar" | cut -d ' ' -f 1)
+  [ "$actual_sha256" = "$jar_sha256" ] \
+    || die 1 "the SHA-256 of $jar is $actual_sha256, not $jar_sha256 (--jar-sha256): download it again over HTTPS from your Argos server (nothing was changed)"
+  note "the jar matches --jar-sha256"
+fi
 jar_name=${jar##*/}
 case $jar_name in
   argos-agent-*.jar) version=${jar_name#argos-agent-}; version=${version%.jar} ;;

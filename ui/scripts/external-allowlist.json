@@ -56,6 +56,14 @@
     {
       "url": "http://127.0.0.1:8080/nginx_status",
       "reason": "Argos: placeholder example of the nginx status URL field of the host agent install form (Administration > Integrations > Host agents). It names a loopback page the host agent reads on the monitored host; text only, the UI never requests it."
+    },
+    {
+      "url": "http://127.0.0.1:8080/health",
+      "reason": "Argos: placeholder example of the HTTP checks field of the host agent collection profile editor (Administration > Integrations > Host agents). It names a loopback URL the host agent requests on the monitored host; text only, the UI never requests it."
+    },
+    {
+      "url": "https://argos.example.internal",
+      "reason": "Argos: placeholder example of the Argos address field (install.sh --api-url) of the host agent install guide in remote mode; an example host name under the reserved .internal name, text only, the UI never requests it."
     }
   ]
 }

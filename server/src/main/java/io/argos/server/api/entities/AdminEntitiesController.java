@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -129,47 +130,70 @@ public class AdminEntitiesController {
         .build();
   }
 
-  /** The databases assigned to a team. */
+  /** The databases (or hosts) assigned to a team. */
   @GetMapping("/api/v1/admin/teams/{teamId}/entities")
   @Operation(
       operationId = "admin_teams_entities_list",
-      summary = "Databases of a team",
+      summary = "Databases or hosts of a team",
       description =
-          "The database entities assigned to the team (C-289: its members see them), by name, at"
-              + " most 200. Network devices assigned to the team (on the device, C-307 PD-5) are"
-              + " not listed here.")
+          "The entities of one kind assigned to the team (C-289, C-341 (1): its members see them),"
+              + " by name, at most 200: databases (kind=database, the default) or hosts"
+              + " (kind=host). Network devices assigned to the team (on the device, C-307 PD-5)"
+              + " are not listed here.")
   @ArgosLimits(rowsMax = 200)
   @ArgosSource({"memory:entity_catalog"})
   public ResponseEnvelope<List<EntityDtos.Entity>> teamEntities(
-      @PathVariable("teamId") String teamId) {
+      @PathVariable("teamId") String teamId,
+      @Parameter(description = "database (default) or host")
+          @RequestParam(value = "kind", required = false)
+          @Nullable String kind) {
     UUID id = ObjectAccessPolicy.requireUuidV4(teamId, "teamId");
-    return ResponseEnvelope.builder(rows(catalog.teamEntities(id, EntityKind.DATABASE))).build();
+    return ResponseEnvelope.builder(rows(catalog.teamEntities(id, teamKind(kind)))).build();
   }
 
-  /** Replaces the databases assigned to a team. */
+  /** Replaces the databases (or hosts) assigned to a team. */
   @PutMapping("/api/v1/admin/teams/{teamId}/entities")
   @ArgosAudit(AuditEvent.TEAM_ENTITIES_CHANGED)
   @Operation(
       operationId = "admin_teams_entities_replace",
-      summary = "Replace the databases of a team",
+      summary = "Replace the databases or hosts of a team",
       description =
-          "entity_ids is the complete new set of database entity ids (at most 200). Members of the"
-              + " team see these databases and the team tag of each names the team. Only the"
-              + " team's databases are replaced: its network devices (assigned on the device,"
-              + " C-307 PD-5) stay. 404 for an"
-              + " unknown team, 400 invalid_request (entity_ids: invalid, not_found, not_database),"
-              + " 400 limit_exceeded (entity_ids: too_many). Recorded as TEAM_ENTITIES_CHANGED.")
+          "entity_ids is the complete new set of entity ids of one kind (at most 200): databases"
+              + " (kind=database, the default) or hosts (kind=host, ADR-0011 C-341 (1): members"
+              + " of the team see these hosts and a host-down incident gets the team). Members of"
+              + " the team see these entities and the team tag of each names the team. Only the"
+              + " team's entities of that kind are replaced: its other entities, and its network"
+              + " devices (assigned on the device, C-307 PD-5), stay. 404 for an unknown team, 400"
+              + " invalid_request (entity_ids: invalid, not_found, not_database, not_host; kind:"
+              + " invalid), 400 limit_exceeded (entity_ids: too_many). Recorded as"
+              + " TEAM_ENTITIES_CHANGED.")
   public ResponseEnvelope<List<EntityDtos.Entity>> replaceTeamEntities(
       @PathVariable("teamId") String teamId,
+      @Parameter(description = "database (default) or host")
+          @RequestParam(value = "kind", required = false)
+          @Nullable String kind,
       @RequestBody(required = false) EntityDtos.TeamEntitiesRequest body,
       HttpServletRequest request) {
     UUID id = ObjectAccessPolicy.requireUuidV4(teamId, "teamId");
+    EntityKind k = teamKind(kind);
     if (body == null || body.entityIds() == null) {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("entity_ids", "required");
     }
     return ResponseEnvelope.builder(
-            rows(administration.replaceTeamEntities(id, body.entityIds(), principal(), request)))
+            rows(administration.replaceTeamEntities(id, k, body.entityIds(), principal(), request)))
         .build();
+  }
+
+  /** The kind of a team entity list: database (default) or host. */
+  private static EntityKind teamKind(@Nullable String kind) {
+    if (kind == null || kind.isBlank() || "database".equals(kind)) {
+      return EntityKind.DATABASE;
+    }
+    if ("host".equals(kind)) {
+      return EntityKind.HOST;
+    }
+    throw new ApiException(ErrorCode.INVALID_REQUEST, "kind must be database or host")
+        .detail("kind", "invalid");
   }
 
   private EntityDtos.Detail detail(EntityCatalog.Details d) {

@@ -2,6 +2,8 @@
 package io.argos.server.admin.token;
 
 import io.argos.server.alert.metric.SelfProvider;
+import io.argos.server.storage.postgres.hostagent.HostTokenRepository;
+import io.argos.server.storage.postgres.hostagent.HostTokenRepository.StoredHostToken;
 import io.argos.server.storage.postgres.token.AgentTokenStore;
 import io.argos.server.storage.postgres.token.AgentTokenStore.StoredToken;
 import io.micrometer.core.instrument.Gauge;
@@ -18,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -31,6 +34,9 @@ import org.springframework.stereotype.Component;
  *   <li>{@value #SECONDS_GAUGE}{@code {token_prefix}} ({@code argos_agent_token_expiry_seconds}, 16
  *       §2.3, 12 §7.1): seconds until each authenticating token stops authenticating (its expiry,
  *       or the end of its rotation grace when earlier). Tokens without an expiry have no series.
+ *       Host agent tokens ({@code argos_h_...}, ADR-0011 C-339 (5)) that authenticate and expire
+ *       are included under their own prefixes (they expire; nothing is swept: the OTLP intake
+ *       refuses an expired host token by itself).
  *   <li>{@value SelfProvider#TOKEN_GAUGE} ({@code argos_agent_token_expiry_days}): the smallest of
  *       those values in days, read by the alert template {@code cert_token_expiry} (01 appendix A:
  *       warning at 30 days, critical at 7); no value (NaN) when no token expires.
@@ -51,14 +57,20 @@ public class TokenExpiryJob {
 
   private final TokenService tokens;
   private final AgentTokenStore store;
+  private final ObjectProvider<HostTokenRepository> hostTokens;
   private final Clock clock;
   private final MultiGauge perToken;
   private final AtomicReference<Double> minDays = new AtomicReference<>(Double.NaN);
 
   public TokenExpiryJob(
-      TokenService tokens, AgentTokenStore store, Clock clock, MeterRegistry meters) {
+      TokenService tokens,
+      AgentTokenStore store,
+      ObjectProvider<HostTokenRepository> hostTokens,
+      Clock clock,
+      MeterRegistry meters) {
     this.tokens = tokens;
     this.store = store;
+    this.hostTokens = hostTokens;
     this.clock = clock;
     this.perToken =
         MultiGauge.builder(SECONDS_GAUGE)
@@ -102,6 +114,18 @@ public class TokenExpiryJob {
       // Two tokens may share a prefix (16 §2.1 allows it): the series keeps the earlier end.
       byPrefix.merge(t.prefix(), seconds, Math::min);
       min = Double.isNaN(min) ? seconds : Math.min(min, seconds);
+    }
+    HostTokenRepository hosts = hostTokens.getIfAvailable();
+    if (hosts != null) {
+      for (StoredHostToken t : hosts.expiring(now)) {
+        Instant end = t.expiresAt();
+        if (end == null) {
+          continue;
+        }
+        double seconds = Math.max(0, Duration.between(now, end).toMillis() / 1000.0);
+        byPrefix.merge(t.prefix(), seconds, Math::min);
+        min = Double.isNaN(min) ? seconds : Math.min(min, seconds);
+      }
     }
     List<MultiGauge.Row<?>> rows = new ArrayList<>();
     byPrefix.forEach(

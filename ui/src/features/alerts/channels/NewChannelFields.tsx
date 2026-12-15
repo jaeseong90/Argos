@@ -308,12 +308,68 @@ export function updateFields(
   return out;
 }
 
-/** Whether the required fields of a new channel are filled. */
+/**
+ * Whether a change moves a stored channel to another destination (ADR-0011 C-339 (4)): a typed
+ * Telegram API address, another SNMP receiver host or port (same version), a typed templated
+ * webhook URL (`target`). The server then drops the stored secrets and refuses the change with
+ * 422 `secret_required` unless they are typed again.
+ */
+export function destinationMoved(
+  type: NewChannelType,
+  draft: ChannelDraft,
+  channel: AlertChannel | null,
+  target: string,
+): boolean {
+  if (channel === null) {
+    return false;
+  }
+  const before = draftFrom(channel);
+  switch (type) {
+    case 'teams':
+      return false;
+    case 'telegram':
+      return draft.apiBase.trim() !== '';
+    case 'snmp_trap':
+      return (
+        draft.version === before.version &&
+        (draft.host.trim().toLowerCase() !== before.host.trim().toLowerCase() ||
+          Number(draft.port) !== Number(before.port))
+      );
+    case 'webhook_template':
+      return target.trim() !== '';
+  }
+}
+
+/** Whether the secrets a moved channel needs again are typed (C-339 (4)). */
+function movedSecretsTyped(type: NewChannelType, draft: ChannelDraft): boolean {
+  switch (type) {
+    case 'teams':
+      return true;
+    case 'telegram':
+      return draft.botToken.trim() !== '';
+    case 'snmp_trap':
+      return draft.version === 'v2c'
+        ? draft.community !== ''
+        : draft.authPassphrase !== '' &&
+            (draft.securityLevel === 'authNoPriv' || draft.privPassphrase !== '');
+    case 'webhook_template':
+      return draft.headers.every((h) => h.name.trim() === '' || !h.secret || h.value !== '');
+  }
+}
+
+/**
+ * Whether the required fields of a new channel are filled; when a change moves the channel to
+ * another destination (`moved`), also the secrets the server needs again.
+ */
 export function draftComplete(
   type: NewChannelType,
   draft: ChannelDraft,
   editing: boolean,
+  moved = false,
 ): boolean {
+  if (editing && moved && !movedSecretsTyped(type, draft)) {
+    return false;
+  }
   switch (type) {
     case 'teams':
       return true;
@@ -336,6 +392,16 @@ export function draftComplete(
   }
 }
 
+/** The note that a destination change needs the secrets typed again (C-339 (4)). */
+function SecretReenterNote({ moved }: { readonly moved: boolean }) {
+  const { t } = useTranslation(['alerts']);
+  return moved ? (
+    <p className="alerts-field__warning" role="note" data-testid="alert-channel-secret-reenter">
+      {t('alerts:channels.form.secretReenter')}
+    </p>
+  ) : null;
+}
+
 export interface NewChannelFieldsProps {
   readonly type: NewChannelType;
   readonly draft: ChannelDraft;
@@ -344,6 +410,8 @@ export interface NewChannelFieldsProps {
   readonly channel: AlertChannel | null;
   /** A field error text by API field name, or null. */
   readonly fieldError: (field: string) => string | null;
+  /** Whether the change moves the channel to another destination ({@link destinationMoved}). */
+  readonly moved?: boolean;
 }
 
 /** The fields of one type of C-315 (Teams has none beyond the URL). */
@@ -353,6 +421,7 @@ export function NewChannelFields({
   onChange,
   channel,
   fieldError,
+  moved = false,
 }: NewChannelFieldsProps) {
   switch (type) {
     case 'teams':
@@ -364,11 +433,18 @@ export function NewChannelFields({
           onChange={onChange}
           channel={channel}
           fieldError={fieldError}
+          moved={moved}
         />
       );
     case 'snmp_trap':
       return (
-        <SnmpFields draft={draft} onChange={onChange} channel={channel} fieldError={fieldError} />
+        <SnmpFields
+          draft={draft}
+          onChange={onChange}
+          channel={channel}
+          fieldError={fieldError}
+          moved={moved}
+        />
       );
     case 'webhook_template':
       return (
@@ -377,6 +453,7 @@ export function NewChannelFields({
           onChange={onChange}
           channel={channel}
           fieldError={fieldError}
+          moved={moved}
         />
       );
   }
@@ -425,11 +502,12 @@ function TextField(props: {
   );
 }
 
-function TelegramFields({ draft, onChange, channel, fieldError }: FieldsProps) {
+function TelegramFields({ draft, onChange, channel, fieldError, moved = false }: FieldsProps) {
   const { t } = useTranslation(['alerts']);
   const editing = channel !== null;
   return (
     <div className="alerts-fieldset" data-testid="alert-channel-telegram">
+      <SecretReenterNote moved={moved} />
       <TextField
         label={t('alerts:channels.form.botToken')}
         value={draft.botToken}
@@ -439,7 +517,7 @@ function TelegramFields({ draft, onChange, channel, fieldError }: FieldsProps) {
         }}
         testId="alert-channel-field-bot-token"
         help={
-          editing
+          editing && !moved
             ? t('alerts:channels.form.secretKeepHelp')
             : t('alerts:channels.form.botTokenHelp')
         }
@@ -486,13 +564,14 @@ function downloadMib(): void {
   saveFile(new Blob([alertMib], { type: 'text/plain' }), 'ARGOS-ALERT-MIB.txt');
 }
 
-function SnmpFields({ draft, onChange, channel, fieldError }: FieldsProps) {
+function SnmpFields({ draft, onChange, channel, fieldError, moved = false }: FieldsProps) {
   const { t } = useTranslation(['alerts']);
   const editing = channel !== null;
   const engineId = channel?.settings?.local_engine_id ?? null;
-  const keepHelp = editing ? t('alerts:channels.form.secretKeepHelp') : undefined;
+  const keepHelp = editing && !moved ? t('alerts:channels.form.secretKeepHelp') : undefined;
   return (
     <div className="alerts-fieldset" data-testid="alert-channel-snmp">
+      <SecretReenterNote moved={moved} />
       <div className="alerts-field-row">
         <TextField
           label={t('alerts:channels.form.host')}
@@ -736,7 +815,7 @@ function privName(p: string): string {
   return variant === undefined ? name : `${name} (${variant})`;
 }
 
-function TemplateFields({ draft, onChange, fieldError }: FieldsProps) {
+function TemplateFields({ draft, onChange, fieldError, moved = false }: FieldsProps) {
   const { t } = useTranslation(['alerts']);
   const body = useRef<HTMLTextAreaElement | null>(null);
   const [preview, setPreview] = useState<TemplatePreview | null>(null);
@@ -821,6 +900,9 @@ function TemplateFields({ draft, onChange, fieldError }: FieldsProps) {
       </div>
       <fieldset className="alerts-fieldset" data-testid="alert-channel-headers">
         <legend className="alerts-field__label">{t('alerts:channels.form.headers')}</legend>
+        {draft.headers.some((h) => h.secret && h.stored) ? (
+          <SecretReenterNote moved={moved} />
+        ) : null}
         {draft.headers.map((h) => (
           <div className="alerts-field-row" key={h.key} data-testid="alert-channel-header-row">
             <input
@@ -838,7 +920,9 @@ function TemplateFields({ draft, onChange, fieldError }: FieldsProps) {
               aria-label={t('alerts:channels.form.headerValue')}
               type={h.secret ? 'password' : 'text'}
               autoComplete={h.secret ? 'new-password' : 'off'}
-              placeholder={h.secret && h.stored ? t('alerts:channels.form.secretKept') : ''}
+              placeholder={
+                h.secret && h.stored && !moved ? t('alerts:channels.form.secretKept') : ''
+              }
               value={h.value}
               spellCheck={false}
               onChange={(event) => {

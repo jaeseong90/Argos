@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Polling and port helpers of the E2E stack.
-import { createServer } from 'node:net';
+import { createServer, type Server } from 'node:net';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export { sleep };
@@ -25,6 +25,45 @@ export function freePort(): Promise<number> {
       });
     });
   });
+}
+
+/**
+ * `n` distinct free TCP ports on 127.0.0.1: all are bound at once (so no two are the same), then
+ * released for the caller to bind right away.
+ */
+export async function freePorts(n: number): Promise<number[]> {
+  const servers: Server[] = [];
+  try {
+    for (let i = 0; i < n; i += 1) {
+      const server = createServer();
+      server.unref();
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => {
+          resolve();
+        });
+      });
+      servers.push(server);
+    }
+    return servers.map((server) => {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('no port');
+      }
+      return address.port;
+    });
+  } finally {
+    await Promise.all(
+      servers.map(
+        (server) =>
+          new Promise<void>((resolve) => {
+            server.close(() => {
+              resolve();
+            });
+          }),
+      ),
+    );
+  }
 }
 
 export interface WaitOptions {

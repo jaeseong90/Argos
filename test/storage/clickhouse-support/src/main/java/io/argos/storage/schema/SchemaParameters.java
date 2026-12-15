@@ -19,7 +19,8 @@ public final class SchemaParameters {
   /**
    * The raw tables (13 §3, {@code logs} of V004, ADR-0010 C-280, {@code gc_events} of V005, C-282
    * (1), {@code metric_point} of V006, ADR-0011 C-290, the six {@code dbm_*} tables of V007, C-306,
-   * {@code ndm_trap} of V009 and {@code ndm_event} of V010, C-307): the only tables the writer may
+   * {@code ndm_trap} of V009 and {@code ndm_event} of V010, C-307, {@code host_processes} of V012,
+   * C-343 (1)): the only tables the writer may
    * insert into (ADR-0007 C-60).
    */
   public static final List<String> RAW_TABLES =
@@ -39,7 +40,8 @@ public final class SchemaParameters {
           "dbm_plan_sample",
           "dbm_deadlock",
           "ndm_trap",
-          "ndm_event");
+          "ndm_event",
+          "host_processes");
 
   /** Retention keys of 13 §8 ({@code argos.storage.retention.<key>}) and V004's logs-days. */
   public static final List<String> RETENTION_KEYS =

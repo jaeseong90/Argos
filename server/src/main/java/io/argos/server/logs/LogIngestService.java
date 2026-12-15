@@ -160,7 +160,10 @@ public class LogIngestService implements LogIntake, SmartLifecycle {
       return new Result(0, 0);
     }
     received.increment(count);
-    int kept = quotas.take(origin.appId(), origin.instanceId(), count);
+    // A host agent origin (ADR-0011 C-340) has no application or instance bucket: its intake
+    // takes the token's and the host's budgets before and refuses a request that does not fit
+    // as a whole (retryable, the agent keeps the lines on disk).
+    int kept = origin.host() ? count : quotas.take(origin.appId(), origin.instanceId(), count);
     if (kept < count) {
       droppedQuota.increment(count - kept);
     }
@@ -181,6 +184,11 @@ public class LogIngestService implements LogIntake, SmartLifecycle {
       accepted++;
     }
     return new Result(accepted, count - accepted);
+  }
+
+  @Override
+  public boolean hasRoom(int lines, long bytes) {
+    return queue.remainingCapacity() >= lines && queuedBytes.get() + bytes <= maxBytes;
   }
 
   // --- writer --------------------------------------------------------------------------------

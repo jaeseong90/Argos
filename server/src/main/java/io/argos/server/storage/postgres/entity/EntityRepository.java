@@ -332,7 +332,8 @@ public class EntityRepository implements EntityStore {
   }
 
   @Override
-  public boolean replaceTeamEntities(UUID teamId, Set<Long> entityIds, @Nullable UUID actor) {
+  public boolean replaceTeamEntities(
+      UUID teamId, EntityKind kind, Set<Long> entityIds, @Nullable UUID actor) {
     Boolean done =
         transactions.execute(
             status -> {
@@ -344,14 +345,16 @@ public class EntityRepository implements EntityStore {
               if (team.isEmpty()) {
                 return false;
               }
-              // Database rows only: network devices are assigned on the device (C-307 PD-5).
+              // Rows of this kind only: network devices are assigned on the device (C-307 PD-5),
+              // databases and hosts each by their own list.
               jdbc.update(
                   "DELETE FROM argos.team_entities te WHERE te.team_id = ?"
                       + " AND NOT (te.entity_id = ANY(?)) AND EXISTS (SELECT 1 FROM"
-                      + " argos.entities e WHERE e.entity_id = te.entity_id AND e.kind = 'database')",
+                      + " argos.entities e WHERE e.entity_id = te.entity_id AND e.kind = ?)",
                   ps -> {
                     ps.setObject(1, teamId);
                     ps.setArray(2, ps.getConnection().createArrayOf("bigint", entityIds.toArray()));
+                    ps.setString(3, kind.key());
                   });
               for (long id : entityIds) {
                 jdbc.update(

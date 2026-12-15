@@ -10,10 +10,11 @@ import io.argos.server.storage.clickhouse.RowBinaryBuffer;
 import java.util.Map;
 
 /**
- * The {@code logs} row of a log line (V004, {@link Table#LOGS} column order; ADR-0010 C-280): the
- * D-15 timestamp guard with the origin's correction, the second masking ({@link LogMasking} with
- * the origin's IP mode) of message, stack and MDC values, the trace id as 16 bytes (zero outside a
- * transaction). Stateless.
+ * The {@code logs} row of a log line (V004 and V011, {@link Table#LOGS} column order; ADR-0010
+ * C-280, ADR-0011 C-340): the D-15 timestamp guard with the origin's correction, the second masking
+ * ({@link LogMasking} with the origin's IP mode) of message, stack, MDC and attribute values, the
+ * trace id as 16 bytes (zero outside a transaction), the host entity, source and file of a host
+ * agent line. Stateless.
  */
 final class LogRows {
 
@@ -59,6 +60,14 @@ final class LogRows {
       out.string(LogMasking.mask(e.getValue(), origin.ipMode()));
     }
     out.u8(t.late() ? 1 : 0);
+    out.i64(origin.entityId());
+    out.string(line.source());
+    out.string(line.file());
+    out.varint(line.attributes().size());
+    for (Map.Entry<String, String> e : line.attributes().entrySet()) {
+      out.string(e.getKey());
+      out.string(LogMasking.mask(e.getValue(), origin.ipMode()));
+    }
     return Outcome.WRITTEN;
   }
 

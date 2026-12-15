@@ -9,6 +9,7 @@ import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
 import io.argos.server.config.ServerBuild;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
+import io.argos.server.web.AgentDownloads;
 import io.swagger.v3.oas.annotations.Operation;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -37,12 +38,14 @@ public class AboutController {
 
   private final ServerBuild build;
   private final CatalogRepository catalog;
+  private final AgentDownloads downloads;
   private final LicenseCatalog licenses;
   private final long startedNanos = System.nanoTime();
 
-  public AboutController(ServerBuild build, CatalogRepository catalog) {
+  public AboutController(ServerBuild build, CatalogRepository catalog, AgentDownloads downloads) {
     this.build = build;
     this.catalog = catalog;
+    this.downloads = downloads;
     this.licenses = new LicenseCatalog(AboutController.class.getClassLoader());
   }
 
@@ -55,10 +58,18 @@ public class AboutController {
           "version and commit of the server build (the UI has the server's version), the agent"
               + " protocol version, the agent versions of the instances that are not archived"
               + " with their counts (most common first, at most 1,000; a null version is an agent"
-              + " that reported none), whole seconds since the server started and the repository"
-              + " document of the support policy.")
+              + " that reported none), whole seconds since the server started, the repository"
+              + " document of the support policy and agent_download: the version and SHA-256 of"
+              + " /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a"
+              + " downloaded file before installing it (ADR-0011 C-339 (7); null for a build"
+              + " without them).")
   @ArgosLimits(rowsMax = MAX_AGENT_VERSIONS, timeoutS = CatalogRepository.STATEMENT_TIMEOUT_S)
-  @ArgosSource({"postgres:instances", "postgres:apps", "memory:build_info"})
+  @ArgosSource({
+    "postgres:instances",
+    "postgres:apps",
+    "memory:build_info",
+    "memory:build_resources"
+  })
   public Envelope<AboutViews.About> about() {
     List<AboutViews.AgentVersion> versions =
         catalog.agentVersionCounts(MAX_AGENT_VERSIONS).stream()
@@ -71,7 +82,13 @@ public class AboutController {
             ProtocolVersion.CURRENT,
             versions,
             TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - startedNanos),
-            SUPPORT_POLICY));
+            SUPPORT_POLICY,
+            downloads
+                .published()
+                .map(
+                    d ->
+                        new AboutViews.AgentDownload(d.version(), d.tarballSha256(), d.jarSha256()))
+                .orElse(null)));
   }
 
   /** The open-source components of the server, the UI and the agent (14 §4.14). */

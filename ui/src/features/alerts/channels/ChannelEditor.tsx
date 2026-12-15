@@ -33,6 +33,7 @@ import {
   NewChannelFields,
   TEMPLATE_SYNTAX,
   createFields,
+  destinationMoved,
   draftComplete,
   draftFrom,
   isNewChannelType,
@@ -98,10 +99,12 @@ export function ChannelEditor({ channel, onClose, onCreated, onUpdated }: Channe
   const invalid = invalidField(error);
   const secretUnavailable = isApiError(error) && error.code === 'secret_unavailable';
   const targetRequired = urlTarget && !editing;
+  // ADR-0011 C-339 (4): another destination needs the stored secrets typed again.
+  const moved = isNewChannelType(type) && destinationMoved(type, draft, channel, target);
   const canSave =
     name.trim() !== '' &&
     (!targetRequired || target.trim() !== '') &&
-    (!isNew || draftComplete(type, draft, editing)) &&
+    (!isNew || draftComplete(type, draft, editing, moved)) &&
     !pending;
 
   const save = async (): Promise<void> => {
@@ -169,6 +172,12 @@ export function ChannelEditor({ channel, onClose, onCreated, onUpdated }: Channe
   };
 
   const settingErrorText = (field: string, reason: string): string => {
+    const [reasonCode, reasonArg] = reason.split(':', 2);
+    if (reasonCode === 'secret_required') {
+      return reasonArg === undefined
+        ? t('alerts:channels.invalid.secretRequired')
+        : t('alerts:channels.invalid.secretHeaderRequired', { name: reasonArg });
+    }
     if (reason === 'required') {
       return t('alerts:channels.invalid.required');
     }
@@ -402,6 +411,7 @@ export function ChannelEditor({ channel, onClose, onCreated, onUpdated }: Channe
           }}
           channel={channel}
           fieldError={fieldError}
+          moved={moved}
         />
       ) : null}
       {httpOption(type) ? (

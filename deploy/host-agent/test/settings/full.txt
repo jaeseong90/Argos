@@ -1,0 +1,19 @@
+# argos-host-settings 1
+# SPDX-License-Identifier: Apache-2.0
+# profile web servers
+# version 12
+# a header line this agent does not know is ignored
+--env prod
+--top-processes 20
+--process java
+--process pg=^postgres$|^postmaster$
+--nginx-status-url http://127.0.0.1:8080/nginx_status
+--log /var/log/app/*.log
+--log /opt/shop/logs/**/catalina*.log=tomcat
+--nginx-access-log /var/log/nginx/access.log
+--nginx-error-log /var/log/nginx/error.log
+--journald=nginx.service,sshd.service
+--http-check api=https://api.example.com/health
+--http-check admin=http://127.0.0.1:8081/actuator/health
+--custom-metrics-otlp
+--custom-metrics-statsd 18125

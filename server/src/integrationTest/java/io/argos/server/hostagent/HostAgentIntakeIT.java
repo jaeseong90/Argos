@@ -44,6 +44,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import org.awaitility.Awaitility;
@@ -93,6 +94,8 @@ class HostAgentIntakeIT {
     Map<String, Object> p = new LinkedHashMap<>();
     p.put("argos.ratelimit.api-per-user-per-second", "100000");
     p.put("argos.ratelimit.api-burst-per-user", "100000");
+    // the test clock jumps over more than the 15-minute access token lifetime
+    p.put("argos.auth.access-ttl", "6h");
     log = DbmCollectorHarness.captureLog();
     server = ArgosTestServer.start(env, p, CLOCK.installer());
     TestUsers users = new TestUsers(env);
@@ -266,7 +269,8 @@ class HostAgentIntakeIT {
     assertThat(row.path("status").asString()).isEqualTo("up");
     assertThat(row.path("env").asString()).isEqualTo("prod");
     assertThat(row.path("sources").toString()).contains("host_agent");
-    assertThat(row.path("tags").path("os").asString()).isEqualTo("Rocky Linux 9.4 (Blue Onyx)");
+    // ADR-0011 C-341 (5): the distribution's name and version, not the uname (host, kernel)
+    assertThat(row.path("tags").path("os").asString()).isEqualTo("Rocky Linux 9.4");
   }
 
   @Test
@@ -561,8 +565,9 @@ class HostAgentIntakeIT {
   @Test
   @Order(10)
   @DisplayName(
-      "T-SV-688b: retiring a host stops host_agent_up, audits HOST_AGENT_RETIRED, and a report"
-          + " makes it active again")
+      "T-SV-688b: retiring a host stops host_agent_up, audits HOST_AGENT_RETIRED; a report through"
+          + " another host token is refused and the host stays retired; a report through its bound"
+          + " token makes it active again")
   void retire() throws Exception {
     long entity = entityOf("edge-it-1");
     String id = Long.toUnsignedString(entity);
@@ -581,6 +586,29 @@ class HostAgentIntakeIT {
     tracker.tick();
     Thread.sleep(3000);
     assertThat(pointCount(entity, "host_agent_up")).isEqualTo(before);
+    assertThat(hostRow("edge-it-1").path("status").asString()).isEqualTo("retired");
+    // ADR-0011 C-339 (2): a retired host comes back only through the token it is bound to
+    String other =
+        admin
+            .post("/api/v1/admin/host-agents/tokens", Map.of("name", "it-retire-other"))
+            .json()
+            .path("data")
+            .path("token")
+            .asString();
+    Result refused =
+        otlp.export(
+            other,
+            request(
+                resource(
+                    host("edge-it-1"),
+                    hostScrape(
+                        Instant.now().minusSeconds(3600),
+                        CLOCK.instant().minusSeconds(1),
+                        cpu(2, 2),
+                        2))));
+    assertThat(refused.code()).isEqualTo(Status.Code.OK);
+    assertThat(refused.rejectedDataPoints()).isPositive();
+    assertThat(refused.errorMessage()).contains("bound to another host token");
     assertThat(hostRow("edge-it-1").path("status").asString()).isEqualTo("retired");
     report("edge-it-1", Instant.now().minusSeconds(3600), CLOCK.instant().minusSeconds(1), 2, 2);
     assertThat(hostRow("edge-it-1").path("status").asString()).isEqualTo("up");
@@ -640,28 +668,218 @@ class HostAgentIntakeIT {
     assertThat(log.text()).doesNotContain(token);
   }
 
+  /** One request with an uptime point of each named host. */
+  private static Result uptime(String t, List<String> hosts) {
+    Instant now = Instant.now();
+    List<ResourceMetrics> resources = new ArrayList<>();
+    for (int i = 0; i < hosts.size(); i++) {
+      resources.add(
+          resource(host(hosts.get(i)), List.of(gauge("system.uptime", point(now, now, i)))));
+    }
+    return otlp.export(
+        t, ExportMetricsServiceRequest.newBuilder().addAllResourceMetrics(resources).build());
+  }
+
   @Test
   @Order(12)
   @DisplayName(
-      "T-SV-687b: one host token serves at most 1,000 hosts; the next host's points are rejected"
-          + " as partial success")
+      "T-SV-687b: one host token adds at most 60 new hosts a minute and serves at most 1,000"
+          + " hosts; the next host's points are rejected as partial success (ADR-0011 C-339 (3))")
   void hostsPerToken() {
     ApiResponse issued = admin.post("/api/v1/admin/host-agents/tokens", Map.of("name", "it-many"));
     String t = issued.json().path("data").path("token").asString();
-    Instant now = Instant.now();
-    List<ResourceMetrics> resources = new ArrayList<>();
-    for (int i = 0; i <= HostIntake.MAX_HOSTS_PER_TOKEN; i++) {
-      resources.add(
-          resource(
-              host(String.format("many-%04d", i)),
-              List.of(gauge("system.uptime", point(now, now, i)))));
+    List<String> names = new ArrayList<>();
+    for (int i = 0; i <= 1000; i++) {
+      names.add(String.format("many-%04d", i));
     }
-    Result r =
-        otlp.export(
-            t, ExportMetricsServiceRequest.newBuilder().addAllResourceMetrics(resources).build());
-    assertThat(r.code()).as(r.toString()).isEqualTo(Status.Code.OK);
-    assertThat(r.rejectedDataPoints()).isEqualTo(1);
-    assertThat(r.errorMessage()).contains("1000 hosts");
+    Result first = uptime(t, names.subList(0, 61));
+    assertThat(first.code()).as(first.toString()).isEqualTo(Status.Code.OK);
+    assertThat(first.rejectedDataPoints()).isEqualTo(1);
+    assertThat(first.errorMessage()).contains("more than 60 new hosts per minute");
+    int next = 60;
+    long rejected = 0;
+    String message = null;
+    while (next < names.size()) {
+      CLOCK.jumpTo(CLOCK.instant().plusSeconds(61));
+      List<String> chunk = names.subList(next, Math.min(names.size(), next + 60));
+      Result r = uptime(t, chunk);
+      assertThat(r.code()).as(r.toString()).isEqualTo(Status.Code.OK);
+      rejected += r.rejectedDataPoints();
+      message = r.errorMessage() == null || r.errorMessage().isEmpty() ? message : r.errorMessage();
+      next += chunk.size();
+    }
+    assertThat(rejected).isEqualTo(1);
+    assertThat(message).contains("more than 1000 hosts for one host token");
+    // the host place of a retired host is free again
+    long many0 = entityOf("many-0000");
+    assertThat(
+            admin
+                .put(
+                    "/api/v1/admin/host-agents/" + Long.toUnsignedString(many0),
+                    Map.of("state", "retired"))
+                .status())
+        .isEqualTo(200);
+    CLOCK.jumpTo(CLOCK.instant().plusSeconds(61));
+    assertThat(uptime(t, List.of("many-1000")).accepted()).isTrue();
+    Result reactivate = uptime(t, List.of("many-0000"));
+    assertThat(reactivate.rejectedDataPoints()).isEqualTo(1);
+    assertThat(reactivate.errorMessage()).contains("more than 1000 hosts for one host token");
+  }
+
+  @Test
+  @Order(13)
+  @Tag("req:SEC-142")
+  @DisplayName(
+      "T-SV-704: a host bound to one host token: reports through another token are rejected as"
+          + " partial success (host_bound_to_other_token) with one HOST_AGENT_BINDING_REFUSED"
+          + " record an hour; T-SV-705: the rebind API unbinds (the next token binds) or binds to"
+          + " a given token, HOST_AGENT_REBOUND, 400/403/404")
+  void binding() throws Exception {
+    Instant start = Instant.now().minusSeconds(3600);
+    report("bind-it-1", start, CLOCK.instant().minusSeconds(1), 1, 1);
+    long entity = entityOf("bind-it-1");
+    String id = Long.toUnsignedString(entity);
+    JsonNode b =
+        admin
+            .post("/api/v1/admin/host-agents/tokens", Map.of("name", "it-bind-b"))
+            .json()
+            .path("data");
+    String tokenB = b.path("token").asString();
+    String idB = b.path("token_id").asString();
+    String prefixB = b.path("prefix").asString();
+    ExportMetricsServiceRequest req =
+        request(
+            resource(
+                host("bind-it-1"),
+                List.of(gauge("system.uptime", point(Instant.now(), Instant.now(), 7)))));
+    for (int i = 0; i < 3; i++) {
+      Result r = otlp.export(tokenB, req);
+      assertThat(r.code()).isEqualTo(Status.Code.OK);
+      assertThat(r.rejectedDataPoints()).isEqualTo(1);
+      assertThat(r.errorMessage()).contains("bound to another host token");
+    }
+    Awaitility.await()
+        .atMost(Duration.ofSeconds(30))
+        .until(
+            () ->
+                AuditLog.rows(env, "HOST_AGENT_BINDING_REFUSED").stream()
+                    .anyMatch(a -> "bind-it-1".equals(a.targetId())));
+    Thread.sleep(2000);
+    List<AuditLog.Row> refusals =
+        AuditLog.rows(env, "HOST_AGENT_BINDING_REFUSED").stream()
+            .filter(a -> "bind-it-1".equals(a.targetId()))
+            .toList();
+    assertThat(refusals).hasSize(1);
+    assertThat(refusals.get(0).actorName()).isEqualTo(prefixB);
+    assertThat(refusals.get(0).reason()).isEqualTo("host_bound_to_other_token");
+    assertThat(refusals.get(0).after()).contains(tokenId).doesNotContain(tokenB);
+    JsonNode row = agentRow("bind-it-1");
+    assertThat(row.path("token_id").asString()).isEqualTo(tokenId);
+    assertThat(row.path("bound_at").isNull()).isFalse();
+
+    String rebind = "/api/v1/admin/host-agents/" + id + "/rebind";
+    assertThat(operator.post(rebind, Map.of()).status()).isEqualTo(403);
+    assertThat(admin.post("/api/v1/admin/host-agents/123/rebind", Map.of()).status())
+        .isEqualTo(404);
+    assertThat(admin.post(rebind, Map.of("token_id", "not-a-uuid")).status()).isEqualTo(400);
+    ApiResponse unknown = admin.post(rebind, Map.of("token_id", UUID.randomUUID().toString()));
+    assertThat(unknown.status()).isEqualTo(400);
+    assertThat(unknown.body()).contains("not_found");
+    JsonNode c =
+        admin
+            .post("/api/v1/admin/host-agents/tokens", Map.of("name", "it-bind-c"))
+            .json()
+            .path("data");
+    assertThat(
+            admin
+                .delete("/api/v1/admin/host-agents/tokens/" + c.path("token_id").asString())
+                .status())
+        .isEqualTo(204);
+    ApiResponse revoked = admin.post(rebind, Map.of("token_id", c.path("token_id").asString()));
+    assertThat(revoked.status()).isEqualTo(400);
+    assertThat(revoked.body()).contains("not_active");
+
+    // unbind: the next accepted report binds the host to its token
+    ApiResponse unbound = admin.post(rebind, Map.of());
+    assertThat(unbound.status()).as(unbound.toString()).isEqualTo(200);
+    assertThat(unbound.json().path("data").path("token_id").isNull()).isTrue();
+    assertThat(otlp.export(tokenB, req).accepted()).isTrue();
+    assertThat(agentRow("bind-it-1").path("token_id").asString()).isEqualTo(idB);
+    Result a = otlp.export(token, req);
+    assertThat(a.rejectedDataPoints()).isEqualTo(1);
+    // bind to a given token now
+    ApiResponse bound = admin.post(rebind, Map.of("token_id", tokenId));
+    assertThat(bound.status()).as(bound.toString()).isEqualTo(200);
+    assertThat(bound.json().path("data").path("token_id").asString()).isEqualTo(tokenId);
+    assertThat(otlp.export(token, req).accepted()).isTrue();
+    assertThat(otlp.export(tokenB, req).rejectedDataPoints()).isEqualTo(1);
+    List<AuditLog.Row> rebound =
+        AuditLog.rows(env, "HOST_AGENT_REBOUND").stream()
+            .filter(r -> id.equals(r.targetId()))
+            .toList();
+    assertThat(rebound).hasSize(2);
+    assertThat(rebound.get(0).after()).contains("unbound");
+    assertThat(rebound.get(1).after()).contains("argos_h_");
+    assertThat(AuditLog.all(env).toString()).doesNotContain(tokenB).doesNotContain(token);
+  }
+
+  private static JsonNode agentRow(String host) {
+    for (JsonNode r : admin.get("/api/v1/admin/host-agents").json().path("data")) {
+      if (r.path("host").asString().equals(host)) {
+        return r;
+      }
+    }
+    throw new AssertionError("no host agent row " + host);
+  }
+
+  @Test
+  @Order(14)
+  @Tag("req:SEC-142")
+  @DisplayName(
+      "T-SV-717: a host token expires after 365 days unless 1 to 3650 days or no_expiry is chosen"
+          + " (both: 400); the token expiry gauge includes host tokens (ADR-0011 C-339 (5))")
+  void tokenExpiry() {
+    Instant now = CLOCK.instant();
+    JsonNode d =
+        admin
+            .post("/api/v1/admin/host-agents/tokens", Map.of("name", "it-default-expiry"))
+            .json()
+            .path("data");
+    Instant expires = Instant.parse(d.path("expires_at").asString());
+    assertThat(Duration.between(now.plus(Duration.ofDays(365)), expires).abs())
+        .isLessThan(Duration.ofMinutes(5));
+    ApiResponse never =
+        admin.post(
+            "/api/v1/admin/host-agents/tokens", Map.of("name", "it-never", "no_expiry", true));
+    assertThat(never.status()).isEqualTo(201);
+    assertThat(never.json().path("data").path("expires_at").isNull()).isTrue();
+    ApiResponse both =
+        admin.post(
+            "/api/v1/admin/host-agents/tokens",
+            Map.of("name", "it-both", "no_expiry", true, "expires_in_days", 10));
+    assertThat(both.status()).isEqualTo(400);
+    assertThat(both.body()).contains("conflict");
+    for (int days : new int[] {0, 3651}) {
+      assertThat(
+              admin
+                  .post(
+                      "/api/v1/admin/host-agents/tokens",
+                      Map.of("name", "it-range", "expires_in_days", days))
+                  .status())
+          .isEqualTo(400);
+    }
+    io.argos.server.admin.token.TokenExpiryJob job =
+        server.bean(io.argos.server.admin.token.TokenExpiryJob.class);
+    job.refreshGauges();
+    io.micrometer.core.instrument.MeterRegistry meters =
+        server.bean(io.micrometer.core.instrument.MeterRegistry.class);
+    io.micrometer.core.instrument.Gauge g =
+        meters
+            .find(io.argos.server.admin.token.TokenExpiryJob.SECONDS_GAUGE)
+            .tag("token_prefix", d.path("prefix").asString())
+            .gauge();
+    assertThat(g).isNotNull();
+    assertThat(g.value()).isGreaterThan(364 * 86_400.0).isLessThan(366 * 86_400.0);
   }
 
   /**

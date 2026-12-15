@@ -29,11 +29,12 @@ import tools.jackson.databind.JsonNode;
  * writes ({@code api.events.Outages} input contract), on the real server with real PostgreSQL and
  * ClickHouse and a server clock moved by hand: a session lost without {@code AgentBye} shows in
  * {@code outages[]} of {@code /apps/{appId}/collection-health} and {@code /apps/{appId}/dashboard}
- * as {@code session_lost} from its STALE transition (at the stream end, ADR-0011 C-320), open while
- * it lasts and closed by the reconnect; a suspicion shorter than 10 s is none, a BUSY-only period
- * is a pause ({@code pauses[]}, C-321); a graceful server stop and start is a {@code server_down}
- * outage; an {@code AgentBye} followed by the 5 minute grace (DOWN, reason {@code agent_bye}) is a
- * planned stop and no outage (ADR-0010 C-214).
+ * as {@code session_lost} from its STALE transition (at the stream end, ADR-0011 C-320) to its DOWN
+ * (a dead instance has no data, not missing data, ADR-0011 C-345 (4); {@code DeadInstanceOutageIT}
+ * covers the XLog band, a partition and an archive); a suspicion shorter than 10 s is none, a
+ * BUSY-only period is a pause ({@code pauses[]}, C-321); a graceful server stop and start is a
+ * {@code server_down} outage; an {@code AgentBye} followed by the 5 minute grace (DOWN, reason
+ * {@code agent_bye}) is a planned stop and no outage (ADR-0010 C-214).
  */
 @Tag("integration")
 @Tag("req:D-18")
@@ -79,9 +80,10 @@ class OutageIT {
   @Order(1)
   @Tag("req:C-321")
   @DisplayName(
-      "T-ACC-18, T-SV-393b a session lost without Bye for 5 minutes: outages[] session_lost from"
-          + " the STALE transition (the stream end, C-320; was 60 s later) in collection-health and"
-          + " dashboard, closed by the reconnect")
+      "T-ACC-18, T-SV-393b, T-SV-843 a session lost without Bye for 5 minutes: outages[]"
+          + " session_lost from the STALE transition (the stream end, C-320; was 60 s later) to"
+          + " the DOWN (the instance is dead, C-345 (4)) in collection-health and dashboard; a new"
+          + " agent process later keeps it ended there")
   void sessionLost() throws Exception {
     AgentTokens.IssuedToken token = stack.token("outage-app");
     int appId = token.appId();
@@ -104,30 +106,39 @@ class OutageIT {
     stack.flush();
     // C-320: STALE at the stream end (the clock did not move since t0), not 60 s later.
     Instant staleAt = t0;
+    Instant downAt =
+        stack.events(id).stream()
+            .filter(e -> e.type().equals("state") && "DOWN".equals(e.to()))
+            .findFirst()
+            .orElseThrow()
+            .ts();
     Instant now = CLOCK.instant();
     String r = range(t0.minusSeconds(60), now);
 
+    // C-345 (4): the instance is dead, not missing data: the outage ends at its DOWN
+    // (it had no end before, T-SV-843)
     List<Outage> health = outages(stack.get("/api/v1/apps/" + appId + "/collection-health?" + r));
     assertThat(health)
-        .as("ongoing: no end while the range reaches the present")
-        .containsExactly(new Outage(staleAt, null, "session_lost", id));
+        .as("ended at the DOWN although the range reaches the present")
+        .containsExactly(new Outage(staleAt, downAt, "session_lost", id));
     List<Outage> dashboard = outages(stack.get("/api/v1/apps/" + appId + "/dashboard?" + r));
-    assertThat(dashboard).containsExactly(new Outage(staleAt, null, "session_lost", id));
+    assertThat(dashboard).containsExactly(new Outage(staleAt, downAt, "session_lost", id));
 
     try (FakeAgent back = stack.agent(token, "outage-app", "host-o:8080", Duration.ZERO)) {
+      // a new agent process (its own agent epoch): the outage stays ended at the DOWN; the same
+      // process coming back extends it to the reconnect (T-SV-844)
       assertThat(back.connect().accepted()).isTrue();
       assertThat(back.instanceId()).isEqualTo(id);
-      Instant reconnect = CLOCK.instant();
       stack.flush();
       CLOCK.advance(Duration.ofSeconds(30));
       assertThat(back.heartbeatRound(Duration.ofSeconds(5))).isPresent();
       String after = range(t0.minusSeconds(60), CLOCK.instant());
       assertThat(outages(stack.get("/api/v1/apps/" + appId + "/collection-health?" + after)))
-          .containsExactly(new Outage(staleAt, reconnect, "session_lost", id));
+          .containsExactly(new Outage(staleAt, downAt, "session_lost", id));
       assertThat(outages(stack.get("/api/v1/apps/" + appId + "/dashboard?" + after)))
-          .containsExactly(new Outage(staleAt, reconnect, "session_lost", id));
-      // a range that ends before the reconnect: the outage ends with the range
-      Instant cut = staleAt.plusSeconds(120);
+          .containsExactly(new Outage(staleAt, downAt, "session_lost", id));
+      // a range that ends before the DOWN: the outage ends with the range
+      Instant cut = downAt.minusSeconds(3);
       assertThat(
               outages(
                   stack.get(
@@ -215,16 +226,23 @@ class OutageIT {
         .extracting(e -> e.to() + ":" + e.reason())
         .as("the Bye instance is DOWN for agent_bye (instance state kept)")
         .endsWith("DOWN:agent_bye");
-    // C-320: the lost session is STALE at its stream end (t0), no longer 60 s later.
+    // C-320: the lost session is STALE at its stream end (t0), no longer 60 s later; C-345 (4):
+    // it ends at the DOWN (the instance is dead).
     Instant staleAt = t0;
+    Instant downAt =
+        stack.events(lostId).stream()
+            .filter(e -> e.type().equals("state") && "DOWN".equals(e.to()))
+            .findFirst()
+            .orElseThrow()
+            .ts();
     String r = range(t0.minusSeconds(5), CLOCK.instant());
     List<Outage> health = outages(stack.get("/api/v1/apps/" + appId + "/collection-health?" + r));
     assertThat(health)
         .as("only the lost session; the planned stop after Bye is no outage")
-        .containsExactly(new Outage(staleAt, null, "session_lost", lostId));
+        .containsExactly(new Outage(staleAt, downAt, "session_lost", lostId));
     assertThat(health).noneMatch(o -> Integer.valueOf(byeId).equals(o.instanceId()));
     List<Outage> dashboard = outages(stack.get("/api/v1/apps/" + appId + "/dashboard?" + r));
-    assertThat(dashboard).containsExactly(new Outage(staleAt, null, "session_lost", lostId));
+    assertThat(dashboard).containsExactly(new Outage(staleAt, downAt, "session_lost", lostId));
   }
 
   private record Pause(

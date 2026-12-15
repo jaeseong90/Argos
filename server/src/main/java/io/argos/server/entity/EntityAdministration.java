@@ -159,13 +159,37 @@ public final class EntityAdministration {
    */
   public List<EntityView> replaceTeamEntities(
       UUID teamId, List<String> entityIds, ArgosPrincipal admin, HttpServletRequest request) {
+    return replaceTeamEntities(teamId, EntityKind.DATABASE, entityIds, admin, request);
+  }
+
+  /**
+   * Replaces the entities of one kind assigned to a team: databases (ADR-0011 C-289) or hosts
+   * (C-341 (1): members of the team see the host, and a host-down incident gets the team without a
+   * routing policy). The team's entities of other kinds stay.
+   *
+   * @param kind {@link EntityKind#DATABASE} or {@link EntityKind#HOST}
+   * @throws ApiException 404 for an unknown team, 400 {@code invalid_request} ({@code entity_ids}:
+   *     {@code invalid}, {@code not_found}, {@code not_database}, {@code not_host}), {@code
+   *     limit_exceeded} ({@code entity_ids: too_many})
+   */
+  public List<EntityView> replaceTeamEntities(
+      UUID teamId,
+      EntityKind kind,
+      List<String> entityIds,
+      ArgosPrincipal admin,
+      HttpServletRequest request) {
+    if (kind != EntityKind.DATABASE && kind != EntityKind.HOST) {
+      throw new ApiException(ErrorCode.INVALID_REQUEST, "kind must be database or host")
+          .detail("kind", "invalid");
+    }
+    String noun = kind == EntityKind.DATABASE ? "databases" : "hosts";
     if (entityIds == null) {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail("entity_ids", "required");
     }
     if (entityIds.size() > EntityCatalog.MAX_TEAM_ENTITIES) {
       throw new ApiException(
               ErrorCode.LIMIT_EXCEEDED,
-              "At most " + EntityCatalog.MAX_TEAM_ENTITIES + " databases per team")
+              "At most " + EntityCatalog.MAX_TEAM_ENTITIES + " " + noun + " per team")
           .detail("entity_ids", "too_many");
     }
     Set<Long> ids = new TreeSet<>();
@@ -177,30 +201,32 @@ public final class EntityAdministration {
         throw new ApiException(ErrorCode.INVALID_REQUEST, "An entity id is not valid")
             .detail("entity_ids", "invalid");
       }
-      Optional<EntityKind> kind = catalog.kindOf(id);
-      if (kind.isEmpty()) {
+      Optional<EntityKind> found = catalog.kindOf(id);
+      if (found.isEmpty()) {
         throw new ApiException(ErrorCode.INVALID_REQUEST, "An entity does not exist")
             .detail("entity_ids", "not_found");
       }
-      if (kind.get() != EntityKind.DATABASE) {
-        throw new ApiException(ErrorCode.INVALID_REQUEST, "Only databases are assigned to a team")
-            .detail("entity_ids", "not_database");
+      if (found.get() != kind) {
+        throw new ApiException(
+                ErrorCode.INVALID_REQUEST, "An entity is not one of the " + noun + " of this list")
+            .detail("entity_ids", kind == EntityKind.DATABASE ? "not_database" : "not_host");
       }
       ids.add(id);
     }
-    // Databases only: the team's network devices are assigned on the device (C-307 PD-5) and stay.
+    // This kind only: the team's network devices are assigned on the device (C-307 PD-5), its
+    // databases and hosts each by their own list; the others stay.
     Set<Long> before = new TreeSet<>();
-    for (EntityView v : catalog.teamEntities(teamId, EntityKind.DATABASE)) {
+    for (EntityView v : catalog.teamEntities(teamId, kind)) {
       before.add(v.id());
     }
     if (before.equals(ids)) {
-      return catalog.teamEntities(teamId, EntityKind.DATABASE);
+      return catalog.teamEntities(teamId, kind);
     }
     writer.flushNow();
-    if (!store.replaceTeamEntities(teamId, ids, admin.userId())) {
+    if (!store.replaceTeamEntities(teamId, kind, ids, admin.userId())) {
       throw new ApiException(ErrorCode.NOT_FOUND);
     }
-    catalog.teamEntitiesCommitted(teamId, ids);
+    catalog.teamEntitiesCommitted(teamId, kind, ids);
     // The team name and members of a team created a moment ago reach the views at once.
     contextRefresh.run();
     audit.record(
@@ -208,9 +234,9 @@ public final class EntityAdministration {
         Actor.user(admin, request),
         Target.team(teamId, catalog.contextIndex().teamNames.get(teamId)),
         AuditResult.success(),
-        Map.of("entity_ids", unsigned(before)),
-        Map.of("entity_ids", unsigned(ids)));
-    return catalog.teamEntities(teamId, EntityKind.DATABASE);
+        Map.of("kind", kind.key(), "entity_ids", unsigned(before)),
+        Map.of("kind", kind.key(), "entity_ids", unsigned(ids)));
+    return catalog.teamEntities(teamId, kind);
   }
 
   /**

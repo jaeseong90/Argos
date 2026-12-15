@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Golden configurations of remote settings (ADR-0011 C-342, docs/27 section 3.3.11): each line is a
+# case name, a tab, install.sh options separated by single spaces, a tab and a settings body in
+# settings/. golden/<name>.yaml is the expected output of
+# "install.sh --print-config <options> --settings-file settings/<body>", which renders the body as
+# argos-host-agent-sync does (the default local policy, settings mode remote). Regenerate with
+# update-golden.sh and review the diff.
+remote-empty	--server argos.example.com:9100 --api-url https://argos.example.com --ec2 off	empty.txt
+remote-full	--server argos.example.com:9100 --api-url https://argos.example.com/argos --ca-file /tmp/argos-ca.pem --ec2 on	full.txt

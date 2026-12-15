@@ -65,6 +65,32 @@ public enum AuditEvent {
    */
   HOST_AGENT_RETIRED,
   /**
+   * A host agent report was refused because the host is bound to another host token (host, the
+   * presenting and the bound token's prefixes, address); at most one record an hour per host and
+   * token (ADR-0011 C-339 (2)).
+   */
+  HOST_AGENT_BINDING_REFUSED,
+  /**
+   * An administrator rebound a host of the host agent: unbound, so that the next report binds it,
+   * or bound to a given host token (ADR-0011 C-339 (2)).
+   */
+  HOST_AGENT_REBOUND,
+  /**
+   * An administrator created, changed or deleted a collection profile of the host agent (name,
+   * description, the option lines before and after, the version; ADR-0011 C-342 (1)).
+   */
+  HOST_AGENT_PROFILE_CHANGED,
+  /**
+   * An administrator assigned a collection profile to hosts (or removed their assignment) or set
+   * the default profile of a host token (ADR-0011 C-342 (1)).
+   */
+  HOST_AGENT_PROFILE_ASSIGNED,
+  /**
+   * A host refused the remote settings it was given (host, profile, version, the reason the host
+   * reported); at most one record an hour per host and version (ADR-0011 C-342 (3)).
+   */
+  HOST_AGENT_SETTINGS_REJECTED,
+  /**
    * An agent presented a missing, unknown, revoked or expired token (ip, token prefix when one was
    * given). Rate limited per (event, client address or prefix) to {@code
    * argos.audit.agent-events-per-minute}; the suppressed count is in the next record (ADR-0010

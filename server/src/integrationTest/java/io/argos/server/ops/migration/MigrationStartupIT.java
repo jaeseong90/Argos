@@ -140,7 +140,16 @@ class MigrationStartupIT {
           // V048: Kafka clusters of the Kafka integration and their teams (ADR-0011 C-335).
           "048",
           // V049: host agents and host tokens (ADR-0011 C-336).
-          "049");
+          "049",
+          // V050: host-to-token binding and the teams of a host token (ADR-0011 C-339, C-341).
+          "050",
+          // V051: nginx_5xx_rate in the default host inhibition (ADR-0011 C-340).
+          "051",
+          // V052: collection profiles and the settings sync of host agents (ADR-0011 C-342).
+          "052",
+          // V053: http_check_down and the host agent health templates in the default host
+          // inhibition (ADR-0011 C-343 (2), (4)).
+          "053");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -163,7 +172,11 @@ class MigrationStartupIT {
           // V009: ndm_trap, the received SNMP traps (ADR-0011 C-307).
           "V009",
           // V010: ndm_event, the network device and interface state events (ADR-0011 C-307).
-          "V010");
+          "V010",
+          // V011: the host agent's entity, source, file and attributes of logs (ADR-0011 C-340).
+          "V011",
+          // V012: host_processes, the host agent's top processes (ADR-0011 C-343 (1)).
+          "V012");
 
   /**
    * The 13 §12 tables of V001 (ADR-0010 C-98) and {@code user_permissions} and {@code
@@ -230,8 +243,15 @@ class MigrationStartupIT {
           "facility_sites",
           "facility_structures",
           "heap_dumps",
+          // V052 (ADR-0011 C-342): collection profiles, their versions and hosts, the sync.
+          "host_agent_profile_hosts",
+          "host_agent_profile_versions",
+          "host_agent_profiles",
+          "host_agent_sync",
           // V049 (ADR-0011 C-336): host agents and host tokens.
           "host_agents",
+          // V050 (ADR-0011 C-341 (1)): the teams of a host token.
+          "host_token_teams",
           "host_tokens",
           "incident_alerts",
           "incident_apps",
@@ -525,6 +545,9 @@ class MigrationStartupIT {
             // V022 (C-282 (3)): heap dumps per instance and the open ones.
             "ix_heap_dumps_instance",
             "ix_heap_dumps_open",
+            // V052 (ADR-0011 C-342): the hosts of a profile, the sync rows of a token.
+            "ix_host_agent_profile_hosts_profile",
+            "ix_host_agent_sync_token",
             // V049 (ADR-0011 C-336): revoked host tokens.
             "ix_host_tokens_revoked",
             // V026 (C-285 (8)): incidents, their applications, alerts and timeline.
@@ -991,8 +1014,8 @@ class MigrationStartupIT {
             "5 raw + 12 rollup tables + 12 views of V001, instance_stat_1h and its view of V003,"
                 + " logs of V004, gc_events of V005, metric_point with 2 rollups and 2 views of V006,"
                 + " 6 DBM tables, dbm_query_stat's 2 rollups and 2 views of V007, ndm_trap of V009,"
-                + " ndm_event of V010")
-        .hasSize(50)
+                + " ndm_event of V010, host_processes of V012")
+        .hasSize(51)
         .contains(
             "instance_stat_1h",
             "instance_stat_1h_mv",
@@ -1010,7 +1033,8 @@ class MigrationStartupIT {
             "dbm_plan_sample",
             "dbm_deadlock",
             "ndm_trap",
-            "ndm_event");
+            "ndm_event",
+            "host_processes");
     ClickHouseHttp migrator = env.clickHouse(Account.MIGRATOR);
     Set<String> actual = new LinkedHashSet<>();
     for (List<String> row :
@@ -1166,8 +1190,9 @@ class MigrationStartupIT {
         .as(
             "V001: 5 raw tables, 12 rollups, 12 views; V003: instance_stat_1h and its view;"
                 + " V004: logs; V005: gc_events; V006: metric_point, 2 rollups, 2 views; V007: 6 DBM"
-                + " tables, 2 rollups, 2 views; V009: ndm_trap; V010: ndm_event")
-        .isEqualTo(50);
+                + " tables, 2 rollups, 2 views; V009: ndm_trap; V010: ndm_event; V012:"
+                + " host_processes")
+        .isEqualTo(51);
     assertThat(pg(env, PgAccount.APP, "SELECT version FROM argos.ch_schema_history ORDER BY 1"))
         .isEqualTo(before);
   }

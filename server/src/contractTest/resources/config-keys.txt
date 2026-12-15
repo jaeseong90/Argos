@@ -104,6 +104,15 @@ argos.commands.max-per-minute-per-instance	int	10
 argos.commands.result-timeout	duration	2m
 argos.commands.ttl	duration	1m
 argos.demo.enabled	boolean	false
+argos.host-agent.log-bytes-per-host-per-second	data-size	5MB
+argos.host-agent.log-bytes-per-second	data-size	20MB
+argos.host-agent.log-lines-per-host-per-second	int	5000
+argos.host-agent.log-lines-per-second	int	20000
+argos.host-agent.max-custom-series-per-host	int	1000
+argos.host-agent.max-hosts-per-token	int	1000
+argos.host-agent.max-series-per-host	int	500
+argos.host-agent.new-hosts-per-minute	int	60
+argos.host-agent.points-per-second	int	20000
 argos.instance.archive-after	duration	7d
 argos.instance.purge-after	duration	30d
 argos.integrations.cloudwatch.connect-timeout	duration	5s
@@ -201,6 +210,7 @@ argos.testing.hold-before-phase	enum(config|keys|postgres-migration|clickhouse-m
 argos.testing.hold-file	string	(none)
 argos.testing.hold-timeout	duration	5m
 argos.testing.ingest-fault-file	string	(none)
+argos.testing.metric-series-total	int	0
 argos.testing.ndm-allow-loopback	boolean	false
 argos.testing.notify-retry-delays	list<duration>	[]
 argos.ui.active-thresholds-ms	list<int>	[1000, 3000, 8000]
