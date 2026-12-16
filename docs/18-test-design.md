@@ -2949,3 +2949,161 @@ HA-UI 갈래(2026-12-14). 서버 API는 같은 회차 HA-SETTINGS·HA-DATA·HA-L
 | T-UI-707 | 호스트 에이전트가 없는 호스트에는 다섯 카드가 없고 네 API 요청도 0 | 단위 | C-342 |
 | T-UI-708 | 호스트 에이전트 호스트는 프로세스 다음에 설정·자기 상태·상위 프로세스·HTTP 검사·로그 원천 순, "로그 보기" 링크 유지 | 단위 | C-342, C-340 |
 | T-UI-709 | 설정(프로파일·이유·동기화 스크립트·정책 키와 값)·자기 상태(내보내기·신호)·프로세스 이름·검사 이름·로그 원천(이름·경로·옵션·상태·파일)·에이전트 버전이 텍스트로(주입 요소 0, 스크립트 실행 0) | 단위 | SEC-60 |
+
+### A.54 명령 한 줄 설치: 등록 코드, 서버 몫 (ADR-0011 C-346, SEC-147, `docs/27` 3.3.14)
+
+EN-SERVER 갈래(2026-12-16). PG V054(`enrollment_codes`·`enrollment_uses`), 관리 API `/api/v1/admin/enrollment-codes`, 교환 `POST /api/v1/enroll`, 서버가 주는 설치 파일(`/install/host.sh`·`/install/java.sh`·`/downloads/argos-host-agent.tar.gz`·`/downloads/host-agent/<파일>`). 통합 시험은 `server/src/integrationTest/java/io/argos/server/enrollment/EnrollmentIT.java`(실제 PostgreSQL·ClickHouse, 마스터 키 있는 서버, 시험 시계), 보안 시험은 `server/src/securityTest/java/io/argos/server/security/enrollment/EnrollmentSecurityTest.java`, 단위 시험은 `EnrollmentCodesTest`·`InstallFilesControllerTest`·`CsrfFilterTest`·`SecretFieldTest`와 build-logic `HostAgentBundleTest`. 부트스트랩 스크립트 자체(T-SV-930~949)는 EN-INSTALL 갈래의 것이다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-900 | V054: 두 테이블과 권한(argos_app DML, argos_backup SELECT), 코드는 SHA-256과 12자 접두사만(평문 열 없음), 종류 제약(호스트 코드에 앱 불가)(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-901 | 코드 형식 `argos_e_` + base32 32자(160비트, 알파벳 전부 사용, 2,000개 중복 0), 형식 검사, 표시 접두사 12자, 형식이 틀린 값은 접두사도 `argos_e_****`(`EnrollmentCodesTest`) | 단위 | C-346, SEC-147 |
+| T-SV-902 | 만들기: 관리자만(운영자 403), 기본 50회·24시간, 이름·사용 수·만료·팀(없음·21개)·프로필·종류·`api_url`(http는 평문 수집기만, 셸 문자 거부)·호스트 코드의 `app_id`·`run_as_user`는 400과 그 칸, 201에 코드 한 번과 두 설치 명령, PG에는 해시만(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-903 | 설치 명령: host.sh·java.sh에 `--url`·`--code`, Java는 `--user`, 사설 CA 변형은 `curl --cacert /path/to/argos-ca.pem`과 `--ca-file`, URL 끝 `/` 제거·검사, root·이상한 사용자 이름 거부(`EnrollmentCodesTest`) | 단위 | C-346 |
+| T-SV-904 | 활성 코드 100개 상한: 101번째는 409 `invalid_state`(detail `enrollment_codes: active_limit`)(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-905 | 목록: 최신 순, `?kind=` 거르기(그 밖의 값 400), 상태 active·exhausted·revoked·expired, 코드 원문 없음, 운영자 403(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-906 | 취소: 200과 상태 revoked, 이후 교환은 401 `revoked`, 이미 발급한 호스트 토큰은 그대로 유효, 감사 `ENROLLMENT_CODE_REVOKED`(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-907 | 호스트 코드로 두 호스트 이름 교환 → 서로 다른 호스트 토큰(이름 `<코드 이름>/<호스트>`, 코드의 팀·기본 프로필), 각 토큰의 OTLP 지표 수락과 그 토큰으로 호스트 묶기, 응답 필드(수집 주소·TLS·묶음 SHA-256·수집기 버전·패키지 파일·SHA-256·서버 보유 여부)(`EnrollmentIT`) | 통합 | C-346, C-339 |
+| T-SV-908 | 이미 다른 토큰에 묶인 호스트 이름: 새 토큰과 `bound_to_other_token: true`, 그 토큰의 보고는 거절(자동 다시 묶기 없음), 사용 기록 결과 `bound_to_other_token`(`EnrollmentIT`) | 통합 | C-346, C-339 |
+| T-SV-909 | 거부: 모르는·형식이 틀린 코드 401 `unknown`, 소진 401 `exhausted`, Java 코드를 호스트 부트스트랩이 쓰면 400 `enroll_kind_mismatch`(사용 수 그대로)(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-910 | Java 코드: 만들 때 앱 토큰 1개(앱 활성 수 +1), 활성 동안 마스터 키 봉투(`v1:`), 교환마다 같은 토큰·앱·환경·에이전트 tarball·jar SHA-256·버전, 소진되면 봉투를 곧바로 지움, 토큰은 계속 유효(`EnrollmentIT`) | 통합 | C-346, SEC-147 |
+| T-SV-911 | 앱 활성 토큰 5개면 Java 코드 409 `token_limit`, 없는 앱 400, Java 코드에 팀 400(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-912 | 만료된 Java 코드: 다음 읽기(목록)에서 봉투를 지움, 교환 401 `expired`(`EnrollmentIT`) | 통합 | C-346, SEC-147 |
+| T-SV-913 | 실패 카운터: 주소별 1분에 10번 거부되면 10분 차단(그 주소는 맞는 코드도 429와 `Retry-After`), 다른 주소·1분에 흩어진 거부는 차단 없음, 10분 뒤 풀림(`EnrollmentCodesTest`, `EnrollmentIT`) | 단위·통합 | C-346, SEC-147 |
+| T-SV-914 | 감사: `ENROLLMENT_CODE_CREATED`·`ENROLLMENT_USED`(교환마다)·`ENROLLMENT_REFUSED`(주소·사유별 1시간 1행, 차단은 `blocked`)(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-915 | 교환 응답: 한 줄 JSON, 값에 따옴표·역슬래시·공백·줄바꿈 없음, `Cache-Control: no-store`, `Set-Cookie` 없음, CSRF 토큰·세션 없이(교차 사이트 요청도) 동작(`EnrollmentIT`) | 통합 | C-346, SEC-147 |
+| T-SV-916 | 설치 스크립트: `/install/host.sh`·`/install/java.sh`가 빌드가 넣은 부트스트랩(text/plain, ETag·304, no-cache, HEAD 본문 없음), 빌드에 없으면 404, 실서버에서 로그인 없이 받음, 다른 경로는 404이고 UI 페이지가 아님(`InstallFilesControllerTest`, `EnrollmentIT`) | 단위·통합 | C-346 |
+| T-SV-917 | 호스트 에이전트 묶음: `argos-host-agent/` 아래 5개, 실행 파일 0755·나머지 0644, 소유자 0·이름 없음, 시각은 SOURCE_DATE_EPOCH(없으면 1980-02-01), 같은 입력이면 같은 바이트; 서버가 받은 묶음의 SHA-256 = 교환 응답 = `GET /api/v1/about` `host_agent_download`(`HostAgentBundleTest`, `InstallFilesControllerTest`, `EnrollmentIT`) | 단위·통합 | C-346 |
+| T-SV-918 | 고정 패키지 목록: 빌드가 `deploy/host-agent/install.sh`의 `COLLECTOR_VERSION`과 `SHA256_<ARCH>_<FORMAT>` 4개에서 뽑음(없거나 두 번이면 빌드 실패), 서버의 목록 해석은 다른 줄이 있으면 무효(`HostAgentBundleTest`, `InstallFilesControllerTest`) | 단위 | C-346 |
+| T-SV-919 | `/downloads/host-agent/<파일>`: 고정 이름이고 내용 SHA-256이 고정값일 때만 제공, 모르는 이름·다른 내용·없는 파일·디렉터리 미설정은 404, 바뀐 파일은 다시 해시(`InstallFilesControllerTest`) | 단위 | C-346, SEC-147 |
+| T-SV-920 | 끝난 지 90일 지난 코드는 사용 기록과 함께 삭제, 그 전에는 남김(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-921 | CSRF: `POST /api/v1/enroll`만 면제(쿠키·헤더 없이, 교차 사이트도), 다른 메서드·철자·하위 경로·관리 API는 검사(`CsrfFilterTest`) | 단위 | C-346, SEC-147 |
+| T-SV-922 | 마스터 키 회전·검증: `enrollment_codes.app_token_enc`(AAD `enrollment_codes:app_token_enc:<코드 id>`)가 `secrets rekey`·`verify` 대상(`SecretFieldTest`, `AdminCliSecretsIT`) | 단위·통합 | C-346, SEC-147 |
+| T-SV-925 | 사용 기록: 최신 순, 호스트 이름·결과·CPU·엔터티 id(부호 없는 문자열), 최근 200개(`EnrollmentIT`) | 통합 | C-346 |
+| T-SV-926 | 교환 본문 검사: `host_name`(호스트 코드 필수, a-z 0-9 . _ -)·`arch`(amd64·arm64)·`package`(rpm·tar.gz)·`os` 형식이 틀리면 400 `invalid_request`, 실패 카운터와 사용 수에 세지 않음(`EnrollmentIT`) | 통합 | C-346 |
+| T-SEC-147a | 실서버: 코드·호스트 토큰·앱 토큰이 `pg_dump`(데이터 전체)·감사 행 어디에도 평문으로 없음(표시 접두사만)(`EnrollmentSecurityTest`) | 보안 | SEC-147 |
+| T-SEC-147b | 실서버: 위 코드·토큰이 서버 로그에 없음(`EnrollmentSecurityTest`) | 보안 | SEC-147 |
+| T-SEC-147c | 교환은 세션을 쓰지 않음(Set-Cookie 없음, no-store, nosniff, 세션 쿠키가 있어도 코드가 아니면 401), 관리 API는 로그인 없이 401·운영자·뷰어 403·CSRF 없거나 교차 사이트면 403, 실제 관리자 로그인 세션은 CSRF 토큰과 함께 201·없이 403(`EnrollmentSecurityTest`) | 보안 | SEC-147 |
+| T-SEC-147d | 한 주소의 거부 10번 → 맞는 코드도 429 `rate_limited`·`Retry-After`, 거부 감사는 주소·사유별 1행이고 코드 원문 없음(`EnrollmentSecurityTest`) | 보안 | SEC-147 |
+| T-SEC-147e | 설치 파일 엔드포인트는 네 경로만: 경로 탈출(`..`, 인코딩된 `/`), 대소문자·접미사 변형, 디렉터리에 있지만 고정 목록에 없거나 내용이 다른 파일, 쓰기 메서드는 400·403·404·405이고 다른 파일·UI 페이지를 주지 않음(`EnrollmentSecurityTest`) | 보안 | SEC-147 |
+| T-SEC-147f | Java 코드의 앱 토큰 봉투는 그 코드에 묶임: 다른 Java 코드 행에 복사하면 열리지 않아 그 교환은 409 `secret_unavailable`, 토큰 없음, 사용 수 0, 원래 코드는 200. 호스트 코드 행에는 비밀값 없음(마스터 키 없는 서버는 기동하지 않음, T-SEC-52)(`EnrollmentSecurityTest`) | 보안 | SEC-147 |
+
+### A.55 명령 한 줄 설치: 부트스트랩 스크립트와 번들 패키지, 설치 몫 (ADR-0011 C-346, SEC-147, `docs/27` 3.3.14 5~7)
+
+EN-INSTALL 갈래(2026-12-16). 부트스트랩은 `deploy/host-agent/enroll.sh`(서버가 `/install/host.sh`로 줌)와 `deploy/agent/enroll.sh`(`/install/java.sh`). 셸 시험은 다이제스트 고정 이미지 안에서 시험 대역(systemctl·rpm·otelcol-contrib·useradd, 없는 이미지는 Python tarfile tar)과 시험 안의 가짜 Argos 서버(`deploy/compose/test/container/fake-argos-server.py`, Python 2·3: 파일·ETag·429·교환 응답을 제어 디렉터리로 정함, 요청 기록)로 돌고, Python 없는 이미지는 같은 제어 디렉터리를 읽는 curl 대역(`fake-argos-curl.sh`)을 쓴다. 실행: `REQUIRE_DOCKER=1 bash deploy/compose/test/host-agent-enroll.test.sh`(호스트 7종: Rocky 9(TLS, 전체)·Ubuntu 22.04(전체)·Rocky 8·AL2023·AL2·Ubuntu 24.04·Debian 12, Java 2종: Rocky 9(TLS)·Debian 12, 한 번에 컨테이너 1개, 591건). 번들 쪽은 `bundle.test.sh`(T-SV-945·948)·`install.test.sh`(T-SV-946)·`compose-files.test.sh`(T-SV-947), 모두 `deploy/compose/test/run-all.sh`에 포함. 서버 쪽 교환·파일 엔드포인트는 A.54.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-930 | host.sh 사용법: `--help` 종료 0, `--url` 필수, `http://`는 `--plaintext` 없이 종료 2, 쿼리·사용자 정보 있는 주소·형식이 틀린 코드(출력에 원문 없음)·`--code`와 `--code-file` 함께·코드 없음·수집 옵션(`--journald` 포함, 수집 프로필을 안내)·install.sh가 정하는 옵션(`--server`·`--token-file`·`--upgrade`)·모르는 옵션·PEM 아닌 CA는 종료 2, 사용 오류는 요청 0·설치 0; 코드는 `--code-file`·`ARGOS_ENROLL_CODE`로도 | 셸(컨테이너) | C-346 |
+| T-SV-931 | 전제 조건: curl·systemctl·tar 없음, root 아님은 종료 1과 빠진 것(sudo 명령, 코드 반복 없음), 요청 0·설치 0 | 셸(컨테이너) | C-346 |
+| T-SV-932 | 새 설치(호스트 7종): `curl …/install/host.sh \| sh -s -- --url --code`, 묶음을 먼저 받고 교환 1번(`kind host`·호스트 이름(소문자)·OS·아키텍처·패키지 형식), 패키지는 서버에서(`/downloads/host-agent/<파일>`), 모든 요청의 `User-Agent: argos-enroll/1`, 토큰은 호스트 토큰 root 0600, `install.conf` 원격 모드(수집기·Argos 주소), 동기화 타이머 시작, 임시 디렉터리 지움, 결과 줄(호스트·수집기·`/hosts`) | 셸(컨테이너) | C-346 |
+| T-SV-933 | 패키지 대체: `package_on_server false`면 서버에 묻지 않고 `install.sh --download`(고정 릴리스 주소의 고정 SHA 패키지, HTTPS 경로 포함), 서버 404면 `--download`, 업그레이드도 같음, 429는 `Retry-After`를 지켜 다시 묻고 기다림을 알림 | 셸(컨테이너) | C-346 |
+| T-SV-934 | SHA 불일치는 아무것도 바꾸기 전에 멈춤: 교환이 말한 것과 다른 묶음, 고정값과 다른 서버 패키지(종료 1, SHA-256을 말함, 설치·패키지 내려받기 0), 업그레이드에서 ETag와 다른 묶음·고정값과 다른 패키지(설치 그대로) | 셸(컨테이너) | C-346, SEC-147 |
+| T-SV-935 | 교환 거부: 코드 `unknown`·`expired`·`exhausted`·`revoked`(401) 각각 종료 1과 사유, Java 코드(400 `enroll_kind_mismatch` → java.sh 안내), 429(기다릴 시간), 409 `secret_unavailable`, 그 밖의 상태(상태 표시), 서버 무응답, 모두 설치 0·임시 디렉터리 지움 | 셸(컨테이너) | C-346 |
+| T-SV-936 | 응답은 데이터: 명령 치환·역따옴표가 든 토큰·주소, 짧은 토큰, 앱 토큰, `kind java`, `collector_tls yes`, 공백 든 서버 이름, 다른 아키텍처 패키지, 명령이 든 SHA, `package_on_server 1`, `bound maybe`, 두 번 나온 필드, 스크립트가 고정하지 않은 수집기 버전, JSON 아닌 응답은 종료 1이고 설치·실행 0(`/tmp/pwned` 없음); `argos-host-agent/` 밖 항목이 든 묶음 거부 | 셸(컨테이너) | C-346, SEC-147 |
+| T-SV-937 | 업그레이드(호스트 7종): 설치된 호스트에서 같은 명령 → 교환 없이(코드 쓰지 않음을 알림, 코드 없이도) `install.sh --upgrade`, 토큰·정책 그대로, 에이전트 다시 시작, 임시 디렉터리 지움, 정책 옵션은 종료 2(정책 유지), ETag 없는 서버는 고정 패키지 SHA만 확인 | 셸(컨테이너) | C-346, C-344 (1) |
+| T-SV-938 | 사설 CA(Rocky 9 TLS): 모든 요청이 `--proto =https --tlsv1.2`·리디렉션 따라가지 않음, `--ca-file`이 curl과 수집기(`install.conf` `ca_file`)에 쓰임, 없으면 "--ca-file" 안내·요청 0, 다른 CA는 두 신뢰 출처를 말하고 설치 0, 시스템 신뢰(update-ca-trust)면 `--ca-file` 없이 설치·CA 파일 없음 | 셸(컨테이너) | C-346, SEC-147 |
+| T-SV-939 | 수집기 TLS: `collector_tls false`면 WARN과 `install.sh --plaintext`, 서버 이름 → `--server-name`, `collector_tls false`와 `--ca-file`은 충돌(종료 1), TLS 수집기와 `http://` 주소는 거부·설치 0 | 셸(컨테이너) | C-346 |
+| T-SV-940 | `bound_to_other_token true`: 설치하고 WARN에 다시 묶는 방법(호스트 화면) | 셸(컨테이너) | C-346, C-339 |
+| T-SV-941 | 통과 옵션: `--allow-log-root`·`--allow-log-pattern`·`--deny-remote`·`--telemetry-port`·`--ec2`가 install.sh로 가서 정책 파일에 남음, 값이 틀리면(`--deny-remote` 모르는 기능, `--telemetry-port 4317`, `--allow-log-root /`, `--ec2 maybe`) 요청 전에 종료 2 | 셸(컨테이너) | C-346, C-342 (4) |
+| T-SV-942 | Java 새 설치(Rocky 9 TLS·Debian 12): `curl …/install/java.sh \| sh -s -- --url --code --user`, 묶음 먼저·교환 1번(`kind java`, 패키지 없음), `argos-agent.yml`(수집기·앱·환경·CA), 앱 토큰 0600 그 사용자 소유, 서버 버전 jar 활성, 사전 점검을 앱 사용자로(`--skip-check`면 안 함), `-javaagent` 줄과 넣을 곳(Tomcat setenv.sh·systemd `JAVA_TOOL_OPTIONS`·Jenkins·java -jar), 시작 파일 변경 0(setenv.sh·유닛 SHA 같음), 임시 경로 출력 없음, 서버 이름이 주소와 다르면 WARN | 셸(컨테이너) | C-346 |
+| T-SV-943 | Java 업그레이드: 설치된 디렉터리에서 같은 명령 → 교환 없이 새 버전 활성·이전 버전 보존, 토큰·`argos-agent.yml` 그대로, `-javaagent` 줄 다시, 시작 파일 변경 0, ETag와 다른 묶음은 종료 1·그대로 | 셸(컨테이너) | C-346 |
+| T-SV-944 | Java 거부: `--user` 없음·root·없는 사용자, `--app`·`--token`, `http://`, 형식 틀린 코드, root 아님(종료 2, 요청 0·설치 0), 호스트 코드(host.sh 안내), 만료, 틀린 응답(종류·호스트 토큰·명령 든 앱·공백 든 환경·명령 든 주소·`tls 1`·슬래시 든 버전), `collector_tls false`(수동 설치 안내), 묶음 SHA 불일치, 버전의 jar 없음은 설치 0 | 셸(컨테이너) | C-346, SEC-147 |
+| T-SV-945 | `offline-bundle.sh bundle`: `host-agent/`에 install.sh가 고정한 패키지 4개(릴리스 주소에서 `--proto =https --tlsv1.2`로 받거나 `--host-agent-packages DIR`에서 복사), SHA256SUMS·README에 포함, 고정값과 다른 패키지 종료 1·빠진 패키지 종료 2(묶음 없음), `--no-host-agent-packages`면 없음 | 셸(호스트) | C-346 |
+| T-SV-946 | `argos-install.sh`(번들): 패키지 4개를 `deploy/compose/downloads/host-agent`(root, 디렉터리 0755·파일 0644)에 두고 알림, 패키지 아닌 파일은 두지 않음, 다음 실행에서 다른 수집기 버전 파일 지움 | 셸(컨테이너) | C-346 |
+| T-SV-947 | `compose.yaml`: `./downloads/host-agent`를 `/opt/argos/downloads/host-agent`에 읽기 전용(없으면 빈 디렉터리로 만듦)·`ARGOS_DOWNLOADS_HOST_AGENT_DIR`, `.gitignore`의 `downloads/`; 프록시 예시는 `/install/`·`/downloads/`를 `location /`로, 교환을 `/api/`로 서버에 넘김 | 셸(compose config) | C-346 |
+| T-SV-948 | `offline-bundle.sh save`: `host-agent/`에 고정 패키지(SHA256SUMS 포함), 다른 패키지 종료 1; `load`(root, containerd 이미지 저장소 대역)가 `deploy/compose/downloads/host-agent`에 root 0644로 둠 | 셸(호스트·컨테이너) | C-346 |
+| T-SV-949 | 누출 0: host.sh·java.sh의 모든 출력(성공·실패·업그레이드)에 등록 코드·호스트 토큰·앱 토큰 원문 없음(`argos_e_****`·`argos_h_****`·`argos_****`로만), 코드가 curl 명령줄에 없음(교환 본문은 파일) | 셸(컨테이너) | C-346, SEC-147 |
+
+### A.56 CloudWatch 수집 깊이: 공통 창·상세 모니터링·EC2 추가 지표·CloudWatch 에이전트·추가 지표(`aws_resource`)·태그 가져오기·엔드포인트 덮어쓰기·수집 상태 지표·외부 ID, 서버 몫 (ADR-0011 C-347, SEC-141, `docs/27` 3.1.8)
+
+AWS-CW 갈래(2026-12-16). PG V055(`aws_resource` 종류, 외부 ID CHECK 제거·UUID 채움, 호스트 다운 억제에 `ec2_disk_full`·`ec2_memory_high`), 공통 창 `io.argos.server.integrations.aws.CloudWatchWindow`, 저장된 마지막 점 포트 `metricstore.api.MetricLastPoints`, API `GET /api/v1/admin/aws-accounts/presets`·`GET /api/v1/aws/resources`·`/{entityId}`. 단위 시험은 `CloudWatchWindowTest`·`AwsCloudWatchDepthTest`(시험 시계·가짜 게이트웨이·가짜 `MetricLastPoints`)·`AwsCloudWatchRulesTest`·`AwsAccountSettingsJsonTest`, 통합 시험은 `server/src/integrationTest/java/io/argos/server/integrations/embedded/aws/AwsCloudWatchDepthIT.java`(실제 PostgreSQL·ClickHouse, AWS 호출은 모두 시험 안 가짜 엔드포인트 `FakeAwsServer`(`argos.testing.aws-endpoint`))와 `SdkAwsAccountGatewayIT`(실제 AWS SDK 대 가짜), 보안 시험은 `server/src/securityTest/java/io/argos/server/security/integrations/AwsAccountDepthSecurityTest.java`. 실제 AWS 계정 시험(`RealAwsAccountIT`)은 사람 확인. UI 몫(T-UI-740~759)은 UI 갈래.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-SV-950a | 창 시작 = 현재 분 − 범위 − 정착 − 10분, 5분 경계로 내림, 실패한 폴 뒤에는 마지막 성공 끝 − 정착 − 10분까지, 언제나 3시간까지(`CloudWatchWindowTest`) | 단위 | C-347 |
+| T-SV-950b | 완성된 점(기간 끝 + 정착 ≤ 지금)만, 시리즈의 마지막으로 쓴 시각 뒤만 한 번 씀, 덜 된 기간은 다음 폴이 씀(`CloudWatchWindowTest`) | 단위 | C-347 |
+| T-SV-950c | 재기동: 저장된 최신 점(씨앗)은 다시 쓰지 않음, 첫 창은 그중 가장 오래된 것까지(3시간까지), RDS 바닥, 정착 시간은 계정 설정(`CloudWatchWindowTest`) | 단위 | C-347 |
+| T-SV-951 | 상세 모니터링: 완성된 1분 점을 마지막 점 뒤부터 한 번씩(Sum ÷ 60초), 정착 전 기간은 다음 폴에 전체 값으로(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-952 | 재기동 메우기: 첫 폴이 시리즈별 저장된 최신 점(3시간 10분 안)을 읽어 가장 오래된 것까지 거슬러 그 뒤만 씀(빈 구간 채움, 저장된 점 중복 0)(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-953 | 기간 auto: `Monitoring.State=enabled` 인스턴스 60초, 아니면 300초, 60·300 고정, 크레딧 지표는 늘 300초(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-954 | EC2 추가: 패킷 in·out /s(Sum ÷ 기간), EBS IO·byte 잔량(Minimum), t 계열 크레딧 사용(Sum)·잉여 잔량(Maximum), 인스턴스당 11개 + t 계열 3개(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-955 | CloudWatch 에이전트: 네임스페이스의 4개 이름을 15분마다 ListMetrics(최근 활성), `InstanceId`의 호스트에, 디스크는 `path`별 16개(device·fstype 버림), Average·디스크 Maximum, `InstanceId` 없는 에이전트는 `cwagent_no_instance_id`, 빈 네임스페이스는 끔(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-957a | 추가 지표: 항목마다 ListMetrics(최근 활성), 차원 이름이 항목과 정확히 같은 시리즈, `aws_resource`(이름 = 자원 차원 값, 연결의 팀), `InstanceId`는 EC2 호스트, 나머지 차원은 라벨, `aws_cw_<namespace>_<metric>`, 비용 상한에서 먼저 줄임(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-957b | 상한: 항목당 500·계정당 5,000(이름 순 앞부분), `extra_metrics_capped` 경고이고 수집은 됨(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-958a | 태그 가져오기: 인스턴스 태그가 호스트에(키 정규화, 엔터티 태그 32개), `aws:`·제외 glob은 안 들어감, 지운 태그는 빠짐, env·team·name 대응 유지, 끄면 대응 태그만(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-959a | 엔드포인트 덮어쓰기가 서비스별로 게이트웨이에 감, 리전 항목이 "모든 리전" 항목보다 우선, 없으면 없음(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-960 | `aws_collection_ok`: 매분 항목별로 계정·리전 `aws_resource`(`aws:<계정>:<리전>`, 별칭 `aws-conn:<연결>:<리전>`)에, 라벨 `item`·`connection`, 됨 1·실패·점 없음·상한으로 요청 0이면 0, 첫 시도 전에는 없음(`AwsCloudWatchDepthTest`) | 단위 | C-347 |
+| T-SV-961 | 태그 규칙: `aws:` 키·제외 glob(`*`·`?`, 대소문자 무시)·예약·실행기 자신의 키 제외, 키 순 50개, 키 128·값 256자, 엔터티 태그 정규화와 남은 자리(`AwsCloudWatchRulesTest`) | 단위 | C-347 |
+| T-SV-962 | 추가 지표 항목 검사: 50개, namespace·metric·stat 필수, 차원 10개, 자원 차원은 차원 중 하나, `per_second`는 Sum만, 기간 60·300, `name`은 `aws_cw_`만, 저장 이름 유일, 미리 설정 6종 모두 유효(`AwsCloudWatchRulesTest`) | 단위 | C-347 |
+| T-SV-963 | 발견: 계정 인스턴스의 에이전트 시리즈만, 인스턴스당 차원이 가장 적은 것, 경로 16개(경로 순), `InstanceId` 없는 에이전트 셈, 추가 지표는 차원 이름 일치(차원 없는 항목은 모두)·고정 값·라벨·500개(`AwsCloudWatchRulesTest`) | 단위 | C-347 |
+| T-SV-964 | 엔드포인트 덮어쓰기 규칙: https, 그 서비스의 AWS 이름(리전·FIPS·이중 스택·VPC 인터페이스·중국)만, 포트 443, 경로·질의·사용자 정보 없음, 쓸 때 다시 검사, 서명 리전은 연결의 리전, 시험 엔드포인트 우선(`AwsCloudWatchRulesTest`) | 단위 | C-347, SEC-141 |
+| T-SV-965 | 깊이 설정 검사: 기간 auto/60/300, 정착 1~15분, 에이전트 네임스페이스(기본 CWAgent, 빈 값은 끔), 제외 키 50개, 서비스·리전별 엔드포인트 한 번, 팀 20개 고유 UUID, 외부 ID 형식(`AwsCloudWatchRulesTest`) | 단위 | C-347 |
+| T-SV-966 | 설정 JSON 왕복, C-347 이전 설정은 기본값(auto·3분·CWAgent·태그 가져오기 켬), 감사 필드는 깊이 설정과 외부 ID 유무만(비밀 키·외부 ID 값 없음), 리전별 엔드포인트(`AwsAccountSettingsJsonTest`) | 단위 | C-347, SEC-141 |
+| T-SV-967 | API: 만들기가 모든 깊이 설정과 추가 지표의 저장 이름, 서버가 만든 외부 ID(UUID)를 답함, 미리 설정 6종(ALB·NLB·NAT·EBS·SQS·Lambda, 뷰어 403), `regenerate_external_id`는 새 UUID, 직접 입력은 보관, 외부 ID 없는 저장은 기존 값 유지, 감사 행에 외부 ID 값·비밀 없음(`AwsCloudWatchDepthIT`) | 통합 | C-347 |
+| T-SV-968 | 저장 검사: 다른 호스트·http·경로 있는 엔드포인트, 모르는 통계·`aws_cw_` 밖 이름의 추가 지표, 범위 밖 정착 시간, 모르는 기간, 없는 팀은 400과 필드·코드, 저장값 그대로(`AwsCloudWatchDepthIT`) | 통합 | C-347 |
+| T-SV-969 | 수집 종단: 상세 모니터링 인스턴스는 1분 점(다른 것은 5분), 패킷 /s는 점의 기간으로 나눔, 에이전트 메모리·경로별 디스크가 호스트에, EC2 태그 가져오기(`aws:`·제외 키 없음), 같은 시리즈·시각 중복 0, 항목 모두 ok, 에이전트·추가 시리즈 수(`AwsCloudWatchDepthIT`) | 통합 | C-347 |
+| T-SV-970 | 추가 지표의 `aws_resource`: 식별 키·이름·태그(`aws_account`·`cloud_region`·`aws_namespace`), 요청 수 /s, 대상 그룹 라벨, `/api/v1/aws/resources` 목록(계정·리전·네임스페이스·열린 알림)·상세(시리즈별 최신 점)를 연결의 팀과 관리자가 봄, 호스트 id는 404, 팀 없는 사용자는 목록에 없고 404(`AwsCloudWatchDepthIT`) | 통합 | C-347, SEC-141 |
+| T-SV-971 | `aws_collection_ok`가 ec2·cloudwatch·cwagent·extra_metrics 모두 1, 수집 엔터티 이름 `<연결 이름> / <리전>`, GetMetricData 거부 뒤 다음 분에 cloudwatch 0(ec2는 1, 사유 `aws_access_denied`)(`AwsCloudWatchDepthIT`) | 통합 | C-347 |
+| T-SV-972 | 에이전트 끔(빈 네임스페이스): 에이전트 검색·`cwagent` 항목 없음, 태그 가져오기 끔: 가져온 태그가 다음 발견에서 빠지고 env 대응은 유지(`AwsCloudWatchDepthIT`) | 통합 | C-347 |
+| T-SV-973 | 실제 SDK: DescribeInstances의 `Monitoring.State`, 이름만 준 차원 필터(아무 값)와 `RecentlyActive=PT3H`의 ListMetrics, 시험 엔드포인트가 없으면 허용 밖 덮어쓰기는 클라이언트를 열 때 `aws_configuration`(요청 0), 허용된 VPC 인터페이스 이름은 열림(`SdkAwsAccountGatewayIT`) | 통합 | C-347, SEC-141 |
+| T-SEC-141a | 엔드포인트 덮어쓰기 SSRF 변형(루프백·링크 로컬·IP 표기·다른 도메인·닮은 접미사·사용자 정보·누구나 만드는 AWS 호스트 `execute-api`·`elb`·다른 서비스 이름·http·`file:`·다른 포트·경로)은 저장과 연결 시험 모두 400, 저장 0·AWS 요청 0·감사 0(`AwsAccountDepthSecurityTest`) | 보안 | SEC-141, C-347 |
+| T-SEC-141b | 비밀 키는 깊이 설정과 함께여도 쓰기 전용: 만들기·읽기·목록·미리 설정·시험·외부 ID 다시 만들기 응답에 비밀 키·전체 키 id 없음, PG 열 어디에도(설정 열 포함) 평문 없음, 감사 행에 비밀 키·외부 ID 값 없음, 서버 로그·AWS 요청에 비밀 없음(`AwsAccountDepthSecurityTest`) | 보안 | SEC-141, C-347 |
+| T-SEC-141c | 추가 지표 `aws_resource`는 연결의 팀으로만 보임: 팀원은 목록·상세(`/api/v1/aws/resources`·`/api/v1/entities`), 팀 없는 사용자는 목록에 없고 상세 404(모르는 엔터티와 같음), 팀 없는 연결의 자원은 관리자만(`AwsAccountDepthSecurityTest`) | 보안 | SEC-141, C-347 |
+
+### A.57 명령 한 줄 설치: "호스트 추가"·"명령 한 줄로 설치" 화면 (ADR-0011 C-346, SEC-147 UI 몫, `docs/27` 3.3.14 8·12, 15 §9.10)
+
+EN-UI 갈래(2026-12-16). 관리 > 통합 > 호스트 에이전트의 "호스트 추가" 카드·서랍과 등록 코드 표(`ui/src/features/admin/integrations/HostEnrollment.tsx`), 애플리케이션 설치 안내의 "명령 한 줄로 설치"(`ui/src/features/admin/enrollment/JavaOneCommand.tsx`), 공통 부품(`EnrollmentParts.tsx`: 한 번 보이는 명령·복사·사설 CA 변형·실시간 계수·사용 기록·취소 확인·거부 문장), API 모듈 `ui/src/api/admin/enrollment.ts`. 단위 시험은 `HostEnrollment.test.tsx`(T-UI-711~721, 전체 앱을 `/admin/integrations?tab=hosts`로)·`JavaOneCommand.test.tsx`(T-UI-722~732, 관리 화면 하네스 `/admin/apps?app=1`), 둘 다 API 스텁. 스택 시험 T-E2E-infra-8은 `ui/e2e/specs/infra.spec.ts`. 733~739는 비웠다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-711 | 호스트 에이전트 탭 맨 위에 "호스트 추가" 카드와 주 버튼, 그 아래 호스트 토큰 카드(`id=infra-host-tokens-card`), 기존 설치 안내는 "수동 설치"로 유지, 코드가 없으면 빈 상태 문장(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-712 | 양식 기본값(호스트 수 50·만료 24시간·Argos 주소 = 페이지 origin), 이름·1~1000·1~168·주소 형식 오류는 칸 아래 문장과 `aria-invalid`, 숫자 칸에 글자 입력 불가, 틀리면 요청 0(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-713 | 만들기 본문 `{kind:host, name(앞뒤 공백 제거), teams, max_uses, expires_in_hours, api_url: window.location.origin}`(기본 프로필이면 `profile_id` 없음), 한 번만 보인다는 경고와 서버의 `install_command`, 사설 CA 변형은 닫힌 `<details>` 안(`HostEnrollment.test.tsx`) | 단위 | C-346, SEC-147 |
+| T-UI-714 | 명령 복사: 클립보드에 `install_command` 그대로, 명령이 나타나면 복사 버튼에 초점, 복사 뒤에도 초점 유지, 결과는 `role=status`로 한 번 읽힘, 사설 CA 복사는 `install_command_private_ca`(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-715 | 서랍을 닫으면(완료·Esc) 코드가 DOM(텍스트·속성·입력값)에서 사라짐, localStorage·sessionStorage·URL에는 열린 동안에도 없음, 다시 열면 양식부터, 닫은 뒤 초점은 "호스트 추가" 버튼, 표에는 접두사만(`HostEnrollment.test.tsx`) | 단위 | C-346, SEC-147 |
+| T-UI-716 | 실시간 계수: 처음 "0 of 50"과 대기 문장(`aria-live=polite`), 폴링으로 코드 목록·사용 기록이 바뀌면 다시 그리기 없이 "2 of 50", 사용 행마다 호스트 화면 링크(`/hosts/<entity_id>`)·주소·OS·CPU·보고 여부(호스트 에이전트 목록의 `up`), 보고 중 호스트 수(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-717 | XSS 페이로드가 든 코드 이름·만든 사람·호스트 이름·OS·주소는 글자로만(주입 요소 0, 실행 0)(`HostEnrollment.test.tsx`) | 단위 | C-346, SEC-147 |
+| T-UI-718 | 등록 코드 표: 두 종류(호스트·Java, Java는 앱·환경), 접두사, 사용/최대, 만료, 상태 4종 문장(활성·만료됨·모두 사용·취소됨), 만든 사람, 취소 동작은 활성 코드에만(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-719 | 사용 수 버튼(`aria-expanded`·`aria-controls`, 접근 가능한 이름에 사용 수)이 표 아래에 그 코드의 마지막 사용 시각과 사용 기록을 펼치고 닫음(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-720 | 취소 확인: 이미 발급한 토큰은 유효하다는 문장과 호스트 토큰 안내, 취소 단추는 요청 0, "호스트 토큰 보기"는 대화 상자를 닫고 토큰 카드로 스크롤(요청 0), 확인하면 `DELETE` 1번·목록 다시 요청(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-721 | 서버 거부를 문장으로: 409 `invalid_state`+`active_limit`(활성 100개), 409 `secret_unavailable`(마스터 키), 403, 400 `invalid_request`의 `teams`·`api_url`은 그 칸 아래, 거부되면 명령 없음(`HostEnrollment.test.tsx`) | 단위 | C-346 |
+| T-UI-722 | 앱 설치 안내 맨 위에 "명령 한 줄로 설치"(권장 표시), 그 아래 기존 수동 단계 유지("Manual install, step by step"), 환경 기본값 = 앱 환경, 50·24·페이지 origin, 실행 사용자 설명, 만들기 전에 새 앱 토큰이 활성 토큰 5개에 든다는 안내(`JavaOneCommand.test.tsx`) | 단위 | C-346 |
+| T-UI-723 | 실행 사용자 필수(빈 값·root는 칸 아래 문장·`aria-invalid`), 환경 형식(`[A-Za-z0-9._-]{1,32}`), 틀리면 요청 0(`JavaOneCommand.test.tsx`) | 단위 | C-346 |
+| T-UI-724 | 만들기 본문 `{kind:java, name:"<앱> <환경>", app_id, env, run_as_user, max_uses, expires_in_hours, api_url: origin}`, 한 번만 경고·`--user` 든 명령·`-javaagent` 안내, 새 앱 토큰이 발급됐다는 문장과 앱 토큰 화면 링크, 계수 "0 of 50", 사설 CA는 닫힌 채(`JavaOneCommand.test.tsx`) | 단위 | C-346, SEC-147 |
+| T-UI-725 | 409 `token_limit`: 앱에 활성 토큰이 이미 5개라는 문장과 `/admin/tokens?app=<id>` 링크, 명령·코드 없음(`JavaOneCommand.test.tsx`) | 단위 | C-346 |
+| T-UI-726 | 완료·Esc(안내 닫기)로 코드가 DOM에서 사라짐, 스토리지·URL에는 없음, 완료 뒤 양식으로(`JavaOneCommand.test.tsx`) | 단위 | C-346, SEC-147 |
+| T-UI-727 | Java 코드 실시간 계수(폴링으로 "1 of 50"), 사용 기록의 호스트 이름·OS(XSS 페이로드)는 글자로, Java 코드는 호스트 링크·보고 칸 없음(`JavaOneCommand.test.tsx`) | 단위 | C-346, SEC-147 |
+| T-UI-728 | 그 앱의 활성 Java 코드만 목록(다른 앱·취소된 코드 제외, "2 of 50 uses"), 취소 확인에 앱 토큰은 유효하다는 문장과 앱 토큰 링크, 확인하면 `DELETE` 1번(`JavaOneCommand.test.tsx`) | 단위 | C-346 |
+| T-UI-729 | 설치 스크립트가 받지 않는 앱 이름(공백 등)은 수동 설치를 가리키는 안내와 비활성 만들기, 요청 0(`JavaOneCommand.test.tsx`) | 단위 | C-346 |
+| T-UI-730 | 운영자: 절은 보이되 비활성(입력·만들기 비활성, 관리자만이라는 문장), 활성 코드 목록·코드 요청 0(`JavaOneCommand.test.tsx`) | 단위 | C-346 |
+| T-UI-731 | ko 카탈로그로 절 제목·실행 사용자·만들기 버튼이 한국어(`JavaOneCommand.test.tsx`) | 단위 | C-346 |
+| T-UI-732 | `enrollRefusal`: 401·403·404·409 `token_limit`(토큰 링크)·`secret_unavailable`·`invalid_state`+`active_limit`·400/422 칸(`run_as_user`, `app_id`+`name_not_installable`)·칸 없는 400 → 문장 키, 429·5xx·네트워크는 공용 오류 상태, 주소·실행 사용자·환경·앱 이름 검사가 서버 규칙과 같음(`JavaOneCommand.test.tsx`) | 단위 | C-346, SEC-147 |
+| T-E2E-infra-8 | (C-346·SEC-147, 스택) UI "호스트 추가"로 코드 만들기(주소 = 페이지 origin) → 복사한 명령에서 코드를 꺼내 쿠키·CSRF 없이 `POST /api/v1/enroll`(호스트처럼, 200·no-store·호스트 토큰) → 서랍의 계수(`data-used` 0 → 1, "1 of 2")와 사용 행(결과 issued)이 새로 고침 없이 바뀜, 목록 API에 코드 원문 없음, 닫은 뒤·새로 고침 뒤 페이지·스토리지에 코드 없음, 표 "1 / 2", 끝에 코드 취소·발급된 호스트 토큰 폐기 | E2E | C-346, SEC-147 |
+
+### A.58 CloudWatch 수집 깊이: AWS 계정 양식·계정 상태·EC2 호스트의 CloudWatch 차트·"AWS 리소스" 화면, UI 몫 (ADR-0011 C-347, SEC-141·SEC-60 UI 몫, `docs/27` 3.1.8 10, 15 §9.25)
+
+AWS-CW-UI 갈래(2026-12-16). 관리 > 통합 > AWS 계정 양식의 깊이 절(`ui/src/features/admin/integrations/AwsDepthSections.tsx`: 수집·CloudWatch 에이전트·추가 지표·태그·팀·엔드포인트·교차 계정 역할)과 계정 상태 서랍(`AwsAccountsTab.tsx`), 호스트 화면의 CloudWatch 차트(`ui/src/features/hosts/CloudWatchCharts.tsx`), 인프라 > AWS 리소스 목록·상세(`ui/src/features/aws/AwsResourcesPage.tsx`·`AwsResourcePage.tsx`), API 모듈 `ui/src/api/admin/awsAccounts.ts`(검사 규칙은 서버 `AwsRules`·`AwsExtraMetrics`와 같게)·`ui/src/api/awsResources.ts`. 단위 시험은 `AwsAccountDepth.test.tsx`(T-UI-740~749·755 일부·758·759, 전체 앱을 `/admin/integrations?tab=aws`로)·`ui/src/features/hosts/HostCloudWatch.test.tsx`(T-UI-750·751)·`ui/src/features/aws/AwsResourcesPages.test.tsx`(T-UI-752~757), 모두 API 스텁. 스택 시험은 경로 목록(`ui/e2e/specs/routes.ts`의 `/aws/resources`·`/aws/resources/:entityId`)과 XSS 순회 계획(`ui/e2e/fixtures/xssSeed.ts`)에 넣었고, 스택이 AWS 계정을 시드하지 않으므로 빈 상태·찾을 수 없음 상태만 돈다.
+
+| ID | 내용 | 계층 | 요구 |
+|---|---|---|---|
+| T-UI-740 | 새 연결의 깊이 설정이 요청 본문으로: `period`(60)·`settle_minutes`(5)·`cwagent_namespace`·추가 지표 항목(차원 맵·`resource_dimension`·`per_second`·`period` 정수·`name`)·`import_tags`·`exclude_tag_keys`(줄마다, 앞뒤 공백 제거)·`teams`·`endpoints`(서비스·리전·URL)·`external_id`, 빈 외부 ID는 보내지 않음(서버가 만듦), 기본값 auto·3·CWAgent, 새 연결에는 다시 만들기 단추 없음(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |
+| T-UI-741 | 저장된 연결의 깊이 설정이 양식에 그대로(차원 `Name=value` 줄, 저장 이름은 이름 칸의 자리 표시자) 들어오고 저장하면 바꾸지 않은 값이 그대로 PUT 본문으로, `regenerate_external_id` 없음(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |
+| T-UI-742 | 미리 설정(`GET /admin/aws-accounts/presets`)이 지표마다 항목을 더함(네임스페이스·자원 차원·통계·차원), 같은 것을 또 고르면 저장 이름이 겹치는 항목은 빠지고 몇 개 빠졌는지 문장, "n of 50" 계수, 50개면 추가·미리 설정 단추 비활성, 비용 상한에서는 추가 지표부터 줄인다는 문장(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |
+| T-UI-743 | 항목 검사가 서버 규칙과 같고 요청 전에: 네임스페이스 형식, 통계(Average·Sum·Minimum·Maximum·SampleCount·p50~p99.9), `Name=value` 줄, `aws_cw_` 이름, `per_second`는 Sum만, 자원 차원은 차원 중 하나, 저장 이름이 겹치면 뒤 항목, 정착 1~15, 에이전트 네임스페이스 형식, 칸마다 그 아래 문장, 틀리면 요청 0(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |
+| T-UI-744 | 엔드포인트 덮어쓰기: 규칙 문장, http → https 필요, 다른 호스트, 443 밖 포트, 경로, 연결에 없는 리전은 URL·리전 칸 아래 문장과 요청 0, 브라우저가 받은 URL을 서버가 400 `endpoints[0].url`·`host_not_allowed`로 거부하면 같은 칸 아래 그 문장(`AwsAccountDepth.test.tsx`) | 단위 | C-347, SEC-141 |
+| T-UI-745 | 서버 400 상세가 깊이 칸이면 코드별 문장(`extra_metrics[0].resource_dimension`·`not_in_dimensions`, `teams`·`not_found`), 다른 칸·모르는 코드는 공용 문장(`depthServerKey`)(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |
+| T-UI-746 | 외부 ID 복사(클립보드에 값 그대로), 다시 만들기는 확인 대화 상자(영향·저장 안 한 변경은 양식에 남는다는 경고), 취소는 요청 0, 확인하면 저장된 값 그대로 + `regenerate_external_id: true`(외부 ID 없음)로 PUT 1번, 응답의 새 ID가 칸에, 저장 안 한 다른 편집은 양식에 남음(`AwsAccountDepth.test.tsx`) | 단위 | C-347, SEC-141 |
+| T-UI-747 | CloudFormation 템플릿(`sts:ExternalId`)·배포 명령에 입력한 외부 ID, 비었거나 서버가 거부할 ID는 명령에 넣지 않고 `<external ID>`(저장 시 칸 아래 문장, 요청 0), 설치 안내 위치(`docs/install/compose.md` 16장) 문장(`AwsAccountDepth.test.tsx`) | 단위 | C-347, SEC-141 |
+| T-UI-748 | 기간 auto·60·300마다 설명 문장, CloudWatch 주기에 따른 폴 비용 문장, 에이전트 네임스페이스가 비면 "꺼짐" 문장, 태그 가져오기를 끄면 제외 목록 비활성(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |
+| T-UI-749 | 계정 상태 서랍: 항목마다 마지막 성공(없으면 "아직 성공 없음")·확인 시각, 사유 `cwagent_no_instance_id`·`extra_metrics_capped`·`aws_cost_limit`(계정에서는 월 비용 상한 문장)·IAM 권한 힌트, 리전별 발견 수(에이전트·추가 시리즈·폴당 지표), 추가 항목별 찾은·읽은 수와 상한 표시, 양식의 항목별 시리즈 수·발견 수·월 비용(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |
+| T-UI-750 | 호스트 에이전트 없는 EC2 호스트: CloudWatch 절이 주 차트(출처 문장에 인스턴스 기간 60/300초와 몇 분 늦음), 묶음 CPU·네트워크, EBS, t 계열 크레딧, 에이전트 메모리·스왑·경로별 디스크·inode(점 있는 것만, 없으면 설치 안내 문장), 요청마다 10개 이하·`host` 필터, 경로별 차원 `group_by: [path]`, 경로 값은 글자로(`HostCloudWatch.test.tsx`) | 단위 | C-347, SEC-60 |
+| T-UI-751 | 호스트 에이전트 호스트: 에이전트 차트가 먼저, CloudWatch 절은 아래에 닫힌 채(보조 제목·설명), 열기 전 `aws_ec2_*` 요청 0, 열면 요청과 `aria-expanded`, t 계열이면 크레딧 묶음, 기간·t 계열 판정(`HostCloudWatch.test.tsx`) | 단위 | C-347 |
+| T-UI-752 | AWS 리소스 목록: 이름(상세 링크)·네임스페이스·자원 차원(식별 키에서)·계정·리전·태그·상태(열린 알림·1시간 안 보임·정상)·마지막 확인, 열린 알림 먼저, 연결의 수집 엔터티는 표시, 검색은 서버 `q`(URL에도), 네임스페이스·계정 필터는 URL에서 목록을 좁힘, 서버가 자른 목록은 안내, 뷰어에게 계정 설정 링크 없음(`AwsResourcesPages.test.tsx`) | 단위 | C-347 |
+| T-UI-753 | AWS 리소스 상세: 사실(네임스페이스·자원 차원·계정·리전·식별 키·마지막 확인)·태그·열린 알림(알림 딥 링크)·출처 문장, 지표 이름마다 차트 하나(`aws_resource` 필터, 시리즈마다 다른 라벨로 `group_by`), 최신 값 표, 관리자만 계정 설정 링크(`AwsResourcesPages.test.tsx`) | 단위 | C-347, SEC-141 |
+| T-UI-754 | 모르는·숨은 리소스는 찾을 수 없음(404), 빈 목록은 추가 지표를 넣는 방법(관리자는 AWS 계정 탭으로 가는 단추, 뷰어는 관리자가 한다는 문장)(`AwsResourcesPages.test.tsx`) | 단위 | C-347 |
+| T-UI-755 | XSS 페이로드가 든 리소스 이름·태그 키와 값·차원·라벨·알림 규칙 이름과 그룹, 계정 양식의 네임스페이스·차원 이름과 값·제외 glob·외부 ID·저장 이름·팀 이름·상태 상세는 글자로만(주입 요소 0, 실행 0)(`AwsResourcesPages.test.tsx`·`AwsAccountDepth.test.tsx`) | 단위 | C-347, SEC-60, SEC-141 |
+| T-UI-756 | 사이드 메뉴 인프라 영역의 "AWS 리소스"는 보이는 리소스가 하나라도 있을 때만(`screens.ts` `menuWhen`, 목록 API로 확인), 없으면 메뉴에 없고 경로는 열림(빈 상태)(`AwsResourcesPages.test.tsx`) | 단위 | C-347 |
+| T-UI-757 | 경로 등록(`aws/resources` 메뉴·인프라·베타·보기 권한, 상세는 메뉴 밖), `awsResourcePath`·`affectedEntityPath('aws_resource')`, 식별 키의 자원 차원, 상태 판정, 차트 묶음(이름 순, 다른 라벨 4개까지, 40개 상한)(`AwsResourcesPages.test.tsx`) | 단위 | C-347 |
+| T-UI-758 | 브라우저 규칙이 서버와 같음: 엔드포인트 호스트(VPC 인터페이스·FIPS·중국·전역 STS 허용, http·다른 서비스·사용자 정보·포트·질의·조각·공백 거부), 통계 패턴, 저장 이름 파생(`AWS/` 제거, 128자), 미리 설정 합치기(중복·50개 넘침 제외), `depthProblems`가 서버 필드 이름으로(`AwsAccountDepth.test.tsx`) | 단위 | C-347, SEC-141 |
+| T-UI-759 | 알림 템플릿 `aws_collection_failing`은 "AWS 계정" 묶음(`aws_` 접두사, 템플릿 서랍)(`AwsAccountDepth.test.tsx`) | 단위 | C-347 |

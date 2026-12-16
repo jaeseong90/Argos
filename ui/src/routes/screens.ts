@@ -10,6 +10,8 @@ import type { ComponentType } from 'react';
 
 import {
   AdminIntegrationsQ,
+  AwsResourceQ,
+  AwsResourcesQ,
   HostQ,
   HostsQ,
   KafkaClusterQ,
@@ -169,7 +171,9 @@ export type ScreenLabel =
   | 'host'
   | 'kafka'
   | 'kafkaCluster'
-  | 'kafkaGroup';
+  | 'kafkaGroup'
+  | 'awsResources'
+  | 'awsResource';
 
 /**
  * The scope controls of the top bar (docs/15 §3.2): application (the APM area's entity selector),
@@ -235,6 +239,12 @@ export interface ScreenDef {
    * and host.
    */
   readonly globalAlternative?: string;
+  /**
+   * A menu screen listed only while a condition holds (ADR-0011 C-347): `awsResources` while the
+   * user sees at least one AWS resource (the side menu asks once in a while). The route opens
+   * regardless.
+   */
+  readonly menuWhen?: 'awsResources';
 }
 
 export const SCREENS: readonly ScreenDef[] = [
@@ -1145,6 +1155,39 @@ export const SCREENS: readonly ScreenDef[] = [
     owner: 'C-335',
     unusedControls: ['env', 'kind'],
     load: () => import('../features/kafka/KafkaGroupPage').then((m) => m.KafkaGroupPage),
+  },
+  // AWS resources (docs/27 §3.1.8 item 10, ADR-0011 C-347): the resources the extra CloudWatch
+  // metrics of an AWS account connection named (load balancers, NAT gateways, queues, functions)
+  // and each connection's collection, listed in the menu for a user who sees at least one.
+  {
+    id: 'aws-resources',
+    path: 'aws/resources',
+    scope: 'global',
+    label: 'awsResources',
+    schema: AwsResourcesQ,
+    area: 'infrastructure',
+    beta: true,
+    menu: true,
+    menuWhen: 'awsResources',
+    permission: 'view',
+    owner: 'C-347',
+    // The list is the resources as last seen (one-minute refresh); env is not an AWS resource tag.
+    unusedControls: ['env', 'time', 'kind'],
+    load: () => import('../features/aws/AwsResourcesPage').then((m) => m.AwsResourcesPage),
+  },
+  {
+    id: 'aws-resource',
+    path: 'aws/resources/:entityId',
+    scope: 'global',
+    label: 'awsResource',
+    schema: AwsResourceQ,
+    area: 'infrastructure',
+    beta: true,
+    menu: false,
+    permission: 'view',
+    owner: 'C-347',
+    unusedControls: ['env', 'kind'],
+    load: () => import('../features/aws/AwsResourcePage').then((m) => m.AwsResourcePage),
   },
   // Application screens (AppLayout, /apps/:appId/...).
   {

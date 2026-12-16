@@ -523,7 +523,8 @@ class AwsAccountsApiIT {
     assertThat(region.path("aws_account").asString()).isEqualTo(FakeAwsServer.ACCOUNT);
     assertThat(region.path("items"))
         .extracting(i -> i.path("item").asString() + "=" + i.path("status").asString())
-        .containsExactlyInAnyOrder("ec2=ok", "msk=ok", "cloudwatch=ok");
+        // cwagent: the CloudWatch agent namespace is on by default (ADR-0011 C-347).
+        .containsExactlyInAnyOrder("ec2=ok", "msk=ok", "cloudwatch=ok", "cwagent=ok");
 
     Counter requested =
         server.bean(MeterRegistry.class).find("argos.aws.cloudwatch.metrics.requested").counter();
@@ -652,7 +653,8 @@ class AwsAccountsApiIT {
           + " the account; status checks go on; a save that keeps the cost is accepted, a higher"
           + " cap ends the trim")
   void growthTrimmed() throws Exception {
-    // 46 metrics a poll (USD 3.97 a month) fit a cap of USD 5, which pays for 57.
+    // 56 metrics a poll (USD 4.84 a month: 11 an instance, 3 more for the t3, 31 of MSK, C-347)
+    // fit a cap of USD 5, which pays for 57.
     Map<String, Object> five = body("prod", null);
     five.put("monthly_cost_limit_usd", 5.0);
     assertThat(
@@ -668,13 +670,13 @@ class AwsAccountsApiIT {
               JsonNode c = cost();
               return "ok".equals(c.path("status").asString())
                   && c.path("limit_usd").asDouble() == 5.0
-                  && c.path("metrics_per_poll").asLong() == 46;
+                  && c.path("metrics_per_poll").asLong() == 56;
             });
     AwsAccountRunner runner = server.bean(AwsAccountRunner.class);
     UUID id = UUID.fromString(accountId);
     long logFrom = IntegrationLogs.offset();
 
-    // Three more instances: 67 metrics, USD 5.79 > USD 5.
+    // Three more instances: 89 metrics, USD 7.69 > USD 5.
     for (int n = 1; n <= 3; n++) {
       fake.ec2(extra(n));
     }
@@ -682,17 +684,19 @@ class AwsAccountsApiIT {
     Awaitility.await()
         .atMost(Duration.ofSeconds(60))
         .pollInterval(Duration.ofSeconds(1))
-        .until(() -> cost().path("metrics_per_poll").asLong() == 67);
+        .until(() -> cost().path("metrics_per_poll").asLong() == 89);
     JsonNode c = cost();
     assertThat(c.path("status").asString()).isEqualTo("cost_limited");
-    assertThat(c.path("estimate_usd").asDouble()).isEqualTo(5.79);
+    assertThat(c.path("estimate_usd").asDouble()).isEqualTo(7.69);
     assertThat(c.path("requested_usd").asDouble()).isEqualTo(4.92);
     assertThat(c.path("limit_usd").asDouble()).isEqualTo(5.0);
     assertThat(c.path("requested_per_poll").asLong()).isEqualTo(57);
-    assertThat(c.path("dropped_per_poll").asLong()).isEqualTo(10);
-    // The last ten detail series in key order: broker 1's connection count, broker 2's seven,
-    // the lag pair's two offset series.
-    assertThat(c.path("dropped_targets").asInt()).isEqualTo(3);
+    assertThat(c.path("dropped_per_poll").asLong()).isEqualTo(32);
+    // 19 outage and alert series first, then 38 of the 70 detail series in key order: the
+    // instances ec2/i-0aa...1 (10), ec2/i-0aa...2 (12), ec2/i-0bb...1 (10) and 6 of
+    // ec2/i-0bb...2; dropped: 4 of i-0bb...2, i-0bb...3, the cluster's two, the brokers' seven
+    // each and the lag pair's two offset series.
+    assertThat(c.path("dropped_targets").asInt()).isEqualTo(6);
     MeterRegistry meters = server.bean(MeterRegistry.class);
     Awaitility.await()
         .atMost(Duration.ofSeconds(10))
@@ -729,7 +733,7 @@ class AwsAccountsApiIT {
         .contains(accountId)
         .doesNotContain(secret);
 
-    // Ten more: 137 metrics, every request still 57.
+    // Ten more: 199 metrics, every request still 57.
     Counter requested = meters.find(AwsAccountConfiguration.REQUESTED).counter();
     assertThat(requested).isNotNull();
     int mark = fake.requests("GetMetricData").size();
@@ -741,7 +745,7 @@ class AwsAccountsApiIT {
     Awaitility.await()
         .atMost(Duration.ofSeconds(60))
         .pollInterval(Duration.ofSeconds(1))
-        .until(() -> cost().path("metrics_per_poll").asLong() == 137);
+        .until(() -> cost().path("metrics_per_poll").asLong() == 199);
     int grown = fake.requests("GetMetricData").size();
     runner.refresh(id);
     Awaitility.await()
@@ -758,7 +762,7 @@ class AwsAccountsApiIT {
         .isNotEmpty()
         .allSatisfy(r -> assertThat(r.metrics()).isEqualTo(57));
     assertThat(cost().path("requested_per_poll").asLong()).isEqualTo(57);
-    assertThat(cost().path("estimate_usd").asDouble()).isEqualTo(11.84);
+    assertThat(cost().path("estimate_usd").asDouble()).isEqualTo(17.19);
 
     // A save that keeps the estimate and the cap is accepted while trimmed; a higher cap ends it.
     ApiResponse same = admin.put(BASE + "/" + accountId, five);

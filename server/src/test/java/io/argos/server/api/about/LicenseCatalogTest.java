@@ -136,7 +136,8 @@ class LicenseCatalogTest {
                 new AboutViews.AgentVersion("1.0.0", 3), new AboutViews.AgentVersion(null, 1)),
             42,
             AboutController.SUPPORT_POLICY,
-            new AboutViews.AgentDownload("1.0.0", "a".repeat(64), "b".repeat(64)));
+            new AboutViews.AgentDownload("1.0.0", "a".repeat(64), "b".repeat(64)),
+            new AboutViews.HostAgentDownload("c".repeat(64), "0.166.0"));
     JsonNode json = JSON.valueToTree(about);
     assertThat(json.path("version").asString()).isEqualTo("1.0.0");
     assertThat(json.path("commit").asString()).isEqualTo("abc1234");

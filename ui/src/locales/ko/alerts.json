@@ -654,6 +654,7 @@
         "ec2": "Amazon EC2",
         "kafka": "Kafka",
         "msk": "Amazon MSK",
+        "aws": "AWS 계정",
         "network": "네트워크 장비"
       }
     },

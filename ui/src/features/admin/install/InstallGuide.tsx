@@ -12,6 +12,9 @@
 // where the compatibility table is and the canary checklist. The checklist state is this
 // component's only; nothing is stored. No token is ever shown here. Application names are entered
 // strings: text only (SafeText, CodeBlock).
+// ADR-0011 C-346: "Install with one command" (JavaOneCommand) comes first for administrators: an
+// enrollment code of the application and its one-line command; the four steps follow as the
+// manual install. Operators see it disabled; the "new token" dialog does not show it.
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';
@@ -21,6 +24,7 @@ import type { App } from '../../../api/apps';
 import { CodeBlock } from '../../../components/CodeBlock';
 import { Notice } from '../../../components/Notice';
 import { SafeText } from '../../../components/SafeText';
+import { JavaOneCommand } from '../enrollment/JavaOneCommand';
 
 import {
   agentYaml,
@@ -49,6 +53,11 @@ export interface InstallGuideProps {
   readonly publicAddress?: string | null;
   /** Shows the link to the token screen (administrators). */
   readonly canIssueTokens?: boolean;
+  /**
+   * "Install with one command" (C-346): `allowed` for administrators, `not-allowed` shows it
+   * disabled, absent hides it (the guide after a token was just issued).
+   */
+  readonly enrollment?: 'allowed' | 'not-allowed';
   readonly onClose: () => void;
 }
 
@@ -56,6 +65,7 @@ export function InstallGuide({
   app,
   publicAddress = null,
   canIssueTokens = false,
+  enrollment,
   onClose,
 }: InstallGuideProps) {
   const { t } = useTranslation(['common', 'admin']);
@@ -204,6 +214,14 @@ export function InstallGuide({
             {t('admin:install.close')}
           </button>
         </div>
+        {enrollment === undefined ? null : (
+          <>
+            <JavaOneCommand app={app} allowed={enrollment === 'allowed'} />
+            <h3 className="admin-panel__title" data-testid="admin-install-manual-steps">
+              {t('admin:enroll.java.manualTitle')}
+            </h3>
+          </>
+        )}
         <p className="admin-note">{t('admin:install.intro')}</p>
         {step(
           1,

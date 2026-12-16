@@ -8,6 +8,7 @@ import io.argos.server.integrations.aws.AwsReasons;
 import io.argos.server.integrations.aws.AwsRules;
 import io.argos.server.integrations.aws.account.AwsAccountGateway;
 import io.argos.server.integrations.aws.account.AwsAccountGatewayFactory;
+import java.util.Map;
 import java.util.Objects;
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider;
 import software.amazon.awssdk.core.client.config.ClientOverrideConfiguration;
@@ -41,11 +42,20 @@ public final class SdkAwsAccountGatewayFactory implements AwsAccountGatewayFacto
 
   @Override
   public AwsAccountGateway open(Access access) {
+    return open(access, Map.of());
+  }
+
+  @Override
+  public AwsAccountGateway open(Access access, Map<String, String> overrides) {
     AwsRules.AccountEndpoints endpoints;
     try {
-      endpoints = AwsRules.accountEndpoints(access.region(), options.testEndpoint());
+      endpoints = AwsRules.accountEndpoints(access.region(), options.testEndpoint(), overrides);
     } catch (TargetRules.Invalid e) {
-      throw new AwsFailure(AwsReasons.CONFIGURATION, "region partition not supported");
+      throw new AwsFailure(
+          AwsReasons.CONFIGURATION,
+          "endpoints".equals(e.field())
+              ? "endpoint override not allowed: " + e.code()
+              : "region partition not supported");
     }
     SdkHttpClient http = base.httpClient();
     StsClient sts = null;

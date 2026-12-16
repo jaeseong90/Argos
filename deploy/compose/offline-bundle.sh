@@ -7,6 +7,7 @@
 #
 # Usage:
 #   ./offline-bundle.sh bundle [--out DIR] [--server-image REF] [--agent-tarball FILE]
+#                              [--host-agent-packages DIR | --no-host-agent-packages]
 #       On the build machine, in a git checkout, after ./gradlew :server:jibDockerBuild
 #       :agent:agent-dist:agentTarball. Writes DIR/argos-<version>.tar.gz (default DIR
 #       <repository>/build/bundle), which unpacks to argos-<version>/ with:
@@ -14,6 +15,11 @@
 #         argos-server-image.tar.gz   docker save of the server image (gzip)
 #         argos-agent-<version>.tar.gz  the agent tarball (the server also serves it at
 #                                     /downloads/argos-agent.tar.gz)
+#         host-agent/                 the four otelcol-contrib packages pinned in
+#                                     deploy/host-agent/install.sh (amd64 and arm64, rpm and
+#                                     tar.gz); argos-install.sh puts them into
+#                                     deploy/compose/downloads/host-agent, from where the server
+#                                     serves them to the one-command host installation
 #         deploy/                     git archive HEAD deploy (committed files only)
 #         README, SHA256SUMS
 #       The ClickHouse, PostgreSQL and nginx images are pulled by Docker at the first start. On
@@ -21,6 +27,7 @@
 #         tar xzf argos-<version>.tar.gz && cd argos-<version>
 #         sudo ./argos-install.sh --domain <name> --cert <full chain> --key <key>
 #   ./offline-bundle.sh save [--out DIR] [--server-image REF] [--agent-jar FILE] [--no-proxy]
+#                            [--host-agent-packages DIR | --no-host-agent-packages]
 #       On the build machine, in a git checkout, after ./gradlew :server:jibDockerBuild (and
 #       :agent:agent-dist:agentJar). Writes DIR (default <repository>/build/offline-bundle/
 #       argos-offline-<version>) with:
@@ -31,6 +38,7 @@
 #         deploy.tar     git archive HEAD deploy (committed files only: a warning lists local
 #                        changes under deploy/ that the bundle does not contain)
 #         agent/         the agent jar (--agent-jar, default agent/agent-dist/build/libs)
+#         host-agent/    the four pinned otelcol-contrib packages, as in bundle
 #         offline-bundle.sh, SHA256SUMS
 #       Pinned images missing locally are pulled (docker pull --platform linux/amd64).
 #   ./offline-bundle.sh load [--dest DIR] [BUNDLE_DIR]
@@ -38,8 +46,13 @@
 #       script). Checks SHA256SUMS, checks that Docker is Docker Engine with the containerd image
 #       store, loads the images, checks that every reference of images/REFS resolves without a
 #       pull, and unpacks deploy.tar into DEST (default /opt/argos; refused when DEST/deploy
-#       exists) and the agent jar into DEST/agent. Then follow docs/install/compose.md from
-#       section 4 in DEST/deploy/compose.
+#       exists), the agent jar into DEST/agent and the collector packages into
+#       DEST/deploy/compose/downloads/host-agent. Then follow docs/install/compose.md from section 4
+#       in DEST/deploy/compose.
+#   The collector packages (ADR-0011 C-346): downloaded on the build machine from the releases
+#   address of deploy/host-agent/install.sh (HEAD), or copied from --host-agent-packages DIR (the
+#   four files by their release names); each must have the SHA-256 that install.sh pins, or the
+#   command stops. --no-host-agent-packages leaves them out (hosts then download them from GitHub).
 #   -h, --help   show this text
 #
 # Why the containerd image store: compose.yaml names ClickHouse and PostgreSQL as
@@ -135,17 +148,65 @@ save_pinned() {
   rm -rf .pin
 }
 
+# host_agent_packages DEST SOURCE ROOT: the four otelcol-contrib packages that
+# deploy/host-agent/install.sh pins (HEAD of ROOT) into DEST, copied from the directory SOURCE or,
+# when it is empty, downloaded from the releases address of install.sh; each checked against its
+# pinned SHA-256 (ADR-0011 C-346).
+host_agent_packages() {
+  hp_dest=$1
+  hp_src=$2
+  hp_script=$(git -C "$3" show HEAD:deploy/host-agent/install.sh 2>/dev/null) \
+    || die 2 "deploy/host-agent/install.sh is not committed: the collector packages follow its pinned versions"
+  hp_version=$(printf '%s\n' "$hp_script" | sed -n 's/^COLLECTOR_VERSION=//p' | head -n 1 | tr -d '\r')
+  hp_releases=$(printf '%s\n' "$hp_script" | sed -n 's/^RELEASES=//p' | head -n 1 | tr -d '\r')
+  case $hp_version in
+    '' | *[!0-9.]*) die 1 "deploy/host-agent/install.sh names no COLLECTOR_VERSION" ;;
+  esac
+  if [ -z "$hp_src" ]; then
+    need curl
+    case $hp_releases in
+      https://*) ;;
+      *) die 1 "deploy/host-agent/install.sh names no https RELEASES address" ;;
+    esac
+  fi
+  mkdir -p "$hp_dest"
+  for hp_pair in AMD64_RPM:amd64.rpm ARM64_RPM:arm64.rpm AMD64_TAR:amd64.tar.gz ARM64_TAR:arm64.tar.gz; do
+    hp_file=otelcol-contrib_${hp_version}_linux_${hp_pair#*:}
+    hp_sha=$(printf '%s\n' "$hp_script" | sed -n "s/^SHA256_${hp_pair%%:*}=//p" | head -n 1 | tr -d '\r')
+    case $hp_sha in
+      *[!0-9a-f]* | '') die 1 "deploy/host-agent/install.sh pins no SHA-256 for $hp_file" ;;
+    esac
+    if [ -n "$hp_src" ]; then
+      [ -f "$hp_src/$hp_file" ] || die 2 "$hp_src/$hp_file is missing: --host-agent-packages needs the four packages pinned in deploy/host-agent/install.sh"
+      cp "$hp_src/$hp_file" "$hp_dest/$hp_file"
+    else
+      info "downloading $hp_file"
+      curl -fsSL --proto '=https' --tlsv1.2 -o "$hp_dest/$hp_file" "$hp_releases/v$hp_version/$hp_file" \
+        || die 1 "the download of $hp_file failed: give --host-agent-packages DIR with the four packages, or --no-host-agent-packages"
+    fi
+    hp_actual=$(sha256sum "$hp_dest/$hp_file" | cut -d ' ' -f 1)
+    [ "$hp_actual" = "$hp_sha" ] \
+      || die 1 "$hp_file is not the otelcol-contrib package that deploy/host-agent/install.sh pins (SHA-256 $hp_actual, expected $hp_sha)"
+    chmod 0644 "$hp_dest/$hp_file"
+  done
+  info "collector packages of the host agent: otelcol-contrib $hp_version (4 files, SHA-256 checked)"
+}
+
 cmd_save() {
   out=
   server_image=
   agent_jar=
   proxy=true
+  ha_mode=download
+  ha_src=
   while [ $# -gt 0 ]; do
     case $1 in
       --out) [ $# -ge 2 ] || die 2 "--out needs a directory"; out=$2; shift 2 ;;
       --server-image) [ $# -ge 2 ] || die 2 "--server-image needs a reference"; server_image=$2; shift 2 ;;
       --agent-jar) [ $# -ge 2 ] || die 2 "--agent-jar needs a file"; agent_jar=$2; shift 2 ;;
       --no-proxy) proxy=false; shift ;;
+      --host-agent-packages) [ $# -ge 2 ] || die 2 "--host-agent-packages needs a directory"; ha_mode=dir; ha_src=$2; shift 2 ;;
+      --no-host-agent-packages) ha_mode=none; shift ;;
       -h | --help) usage; exit 0 ;;
       *) die 2 "save: unknown argument: $1" ;;
     esac
@@ -185,6 +246,11 @@ cmd_save() {
     die 2 "not found: $agent_jar"
   fi
 
+  if [ "$ha_mode" = dir ]; then
+    [ -d "$ha_src" ] || die 2 "--host-agent-packages: not a directory: $ha_src"
+    ha_src=$(cd "$ha_src" && pwd)
+  fi
+
   [ -n "$out" ] || out="$root/build/offline-bundle/argos-offline-$version"
   [ ! -e "$out" ] || die 2 "$out exists: remove it or choose --out"
   mkdir -p "$out/images"
@@ -196,6 +262,9 @@ cmd_save() {
     printf '%s\n' "$changes" >&2
   fi
   git -C "$root" -c tar.umask=022 archive --format=tar -o "$out/deploy.tar" HEAD deploy
+  if [ "$ha_mode" != none ]; then
+    host_agent_packages "$out/host-agent" "$ha_src" "$root"
+  fi
 
   cd "$out/images"
   info "saving $server_image"
@@ -282,7 +351,19 @@ cmd_load() {
     mkdir -p "$dest/agent"
     cp agent/*.jar "$dest/agent/"
   fi
-  info "unpacked: $dest/deploy$( [ -d agent ] && printf ', %s/agent' "$dest")"
+  if [ -d host-agent ]; then
+    # The collector packages the server serves to the one-command host installation (read-only
+    # mount ./downloads/host-agent of compose.yaml): root-owned, readable by the server user.
+    mkdir -p "$dest/deploy/compose/downloads/host-agent"
+    chmod 0755 "$dest/deploy/compose/downloads" "$dest/deploy/compose/downloads/host-agent"
+    for f in host-agent/otelcol-contrib_*; do
+      [ -f "$f" ] || continue
+      cp "$f" "$dest/deploy/compose/downloads/host-agent/"
+      chmod 0644 "$dest/deploy/compose/downloads/host-agent/${f#host-agent/}"
+    done
+    chown -R 0:0 "$dest/deploy/compose/downloads"
+  fi
+  info "unpacked: $dest/deploy$( [ -d agent ] && printf ', %s/agent' "$dest")$( [ -d host-agent ] && printf ', %s/deploy/compose/downloads/host-agent' "$dest")"
   info "next: cd $dest/deploy/compose, put the gRPC certificate into tls/ (docs/install/compose.md section 4), then sudo ./argos-env-init.sh --public-url <URL> and sudo ./argos-compose.sh up"
 }
 
@@ -292,11 +373,15 @@ cmd_bundle() {
   out=
   server_image=
   agent_tarball=
+  ha_mode=download
+  ha_src=
   while [ $# -gt 0 ]; do
     case $1 in
       --out) [ $# -ge 2 ] || die 2 "--out needs a directory"; out=$2; shift 2 ;;
       --server-image) [ $# -ge 2 ] || die 2 "--server-image needs a reference"; server_image=$2; shift 2 ;;
       --agent-tarball) [ $# -ge 2 ] || die 2 "--agent-tarball needs a file"; agent_tarball=$2; shift 2 ;;
+      --host-agent-packages) [ $# -ge 2 ] || die 2 "--host-agent-packages needs a directory"; ha_mode=dir; ha_src=$2; shift 2 ;;
+      --no-host-agent-packages) ha_mode=none; shift ;;
       -h | --help) usage; exit 0 ;;
       *) die 2 "bundle: unknown argument: $1" ;;
     esac
@@ -323,6 +408,10 @@ cmd_bundle() {
     || die 2 "the agent tarball $agent_tarball is missing: build it with ./gradlew :agent:agent-dist:agentTarball (or give --agent-tarball)"
   git -C "$root" cat-file -e HEAD:deploy/compose/argos-install.sh 2>/dev/null \
     || die 2 "deploy/compose/argos-install.sh is not committed: the bundle takes deploy/ from HEAD"
+  if [ "$ha_mode" = dir ]; then
+    [ -d "$ha_src" ] || die 2 "--host-agent-packages: not a directory: $ha_src"
+    ha_src=$(cd "$ha_src" && pwd)
+  fi
 
   [ -n "$out" ] || out="$root/build/bundle"
   mkdir -p "$out"
@@ -344,6 +433,14 @@ cmd_bundle() {
   rm -f "$stage/deploy.tar"
   cp "$top/deploy/compose/argos-install.sh" "$top/argos-install.sh"
   chmod 0755 "$top/argos-install.sh"
+  ha_line=
+  if [ "$ha_mode" != none ]; then
+    host_agent_packages "$top/host-agent" "$ha_src" "$root"
+    ha_line="
+  host-agent/                 the collector packages of the host agent (otelcol-contrib, pinned in
+                              deploy/host-agent/install.sh); argos-install.sh puts them where the
+                              server serves them to the one-command host installation"
+  fi
   info "saving $server_image (docker save | gzip)"
   docker save -o "$stage/server-image.tar" "$server_image" || die 1 "docker save failed: $server_image"
   gzip -c "$stage/server-image.tar" >"$top/argos-server-image.tar.gz" || die 1 "gzip failed"
@@ -356,7 +453,7 @@ Argos $version installation bundle
   argos-install.sh            installs Argos with Docker Compose and HTTPS in one command
   argos-server-image.tar.gz   the server image (docker save); argos-install.sh loads it
   $agent_name   the Java agent with install.sh; the server serves the same file
-                              at https://<domain>/downloads/argos-agent.tar.gz
+                              at https://<domain>/downloads/argos-agent.tar.gz$ha_line
   deploy/                     Compose files and scripts; the installation lives in deploy/compose
   SHA256SUMS                  checksums; argos-install.sh checks them first
 

@@ -204,3 +204,7 @@ argos:
     enabled: ${ARGOS_DEMO_MODE:false}
   bootstrap:
     apps-file: ${ARGOS_BOOTSTRAP_APPS_FILE:}
+  # ADR-0011 C-346: collector packages served at /downloads/host-agent/<file> (name and SHA-256
+  # pinned in deploy/host-agent/install.sh); Compose mounts ./downloads/host-agent read-only here.
+  downloads:
+    host-agent-dir: ${ARGOS_DOWNLOADS_HOST_AGENT_DIR:}

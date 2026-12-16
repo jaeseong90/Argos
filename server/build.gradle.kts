@@ -34,6 +34,7 @@ import io.argos.buildlogic.release.notices.LicenseLists
 import io.argos.buildlogic.release.notices.UpstreamText
 import io.argos.buildlogic.release.notices.VerifyServerJar
 import io.argos.buildlogic.release.notices.registerBundledNotices
+import io.argos.buildlogic.server.BuildInstallDownloads
 import io.argos.buildlogic.server.ServerImage
 import org.cyclonedx.gradle.CyclonedxDirectTask
 import org.cyclonedx.model.Component
@@ -848,6 +849,19 @@ val agentDownloads =
     }
   }
 
+/**
+ * The class path root of the one-command installation (docs/27 section 3.3.14, ADR-0011 C-346):
+ * argos/install/{host,java}.sh, argos/downloads/argos-host-agent.tar.gz (reproducible) and
+ * argos/downloads/host-agent-packages.txt (the packages pinned in deploy/host-agent/install.sh).
+ */
+val installDownloads =
+  tasks.register<BuildInstallDownloads>("installDownloads") {
+    hostAgentDirectory = layout.settingsDirectory.dir("deploy/host-agent")
+    javaBootstrap = layout.settingsDirectory.file("deploy/agent/enroll.sh")
+    sourceDate = argosSourceDateInstant()
+    outputDirectory = layout.buildDirectory.dir("install-downloads")
+  }
+
 val rootLicenseFiles = files(layout.settingsDirectory.file("LICENSE"), layout.settingsDirectory.file("NOTICE"))
 
 serverBootJar {
@@ -859,6 +873,7 @@ serverBootJar {
   }
   from(aboutLicenseLists)
   from(agentDownloads)
+  from(installDownloads)
   exclude("META-INF/sbom/application.cdx.json")
   manifest { attributes("Sbom-Format" to "CycloneDX", "Sbom-Location" to "META-INF/sbom/server.cdx.json") }
 }
@@ -877,7 +892,7 @@ serverBootJar { finalizedBy(verifyServerJar) }
 // T-API-013a: the in-process server of the integration tests sees the same lists; AboutApiIT
 // compares them with the argos-deps.txt of the server and of the agent jar.
 tasks.named<Test>("integrationTest") {
-  classpath += files(aboutLicenseLists, agentDownloads)
+  classpath += files(aboutLicenseLists, agentDownloads, installDownloads)
   val serverDeps = serverNotices.depsFile
   val agentDeps: FileCollection = agentDepsFile.get()
   inputs.file(serverDeps).withPropertyName("serverDepsManifest").withPathSensitivity(PathSensitivity.NONE)
@@ -893,6 +908,10 @@ tasks.named<Test>("integrationTest") {
   )
 }
 
+// T-SEC-147 (ADR-0011 C-346): the in-process server of the security tests serves the install
+// scripts, the host agent bundle and the agent tarball of the one-command installation.
+tasks.named<Test>("securityTest") { classpath += files(agentDownloads, installDownloads) }
+
 // Server image: the notices in the working directory /opt/argos, the About lists on the class path
 // (Jib's <appRoot>/resources).
 val serverImageFiles = layout.buildDirectory.dir("jib/server-image-files")
@@ -907,7 +926,7 @@ val prepareServerImageFiles =
       from(serverNotices.noticesFile, serverNotices.depsFile)
       into("sbom") { from(serverSbom) }
     }
-    into("${ServerImage.APP_ROOT.removePrefix("/")}/resources") { from(aboutLicenseLists, agentDownloads) }
+    into("${ServerImage.APP_ROOT.removePrefix("/")}/resources") { from(aboutLicenseLists, agentDownloads, installDownloads) }
   }
 
 jib {

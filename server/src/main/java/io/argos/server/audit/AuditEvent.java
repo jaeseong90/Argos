@@ -91,6 +91,23 @@ public enum AuditEvent {
    */
   HOST_AGENT_SETTINGS_REJECTED,
   /**
+   * An administrator created an enrollment code (kind, name, code prefix, maximum uses, expiry,
+   * teams and profile or application and environment; never the code; ADR-0011 C-346).
+   */
+  ENROLLMENT_CODE_CREATED,
+  /** An administrator revoked an enrollment code (prefix); the tokens it issued stay valid. */
+  ENROLLMENT_CODE_REVOKED,
+  /**
+   * An installation exchanged an enrollment code (code prefix, kind, reported host name, address,
+   * the issued host token's prefix or the application); one record per use (ADR-0011 C-346).
+   */
+  ENROLLMENT_USED,
+  /**
+   * An exchange was refused (reason: unknown, expired, exhausted, revoked, kind_mismatch, invalid,
+   * blocked; address, code prefix when known); at most one record an hour per address and reason.
+   */
+  ENROLLMENT_REFUSED,
+  /**
    * An agent presented a missing, unknown, revoked or expired token (ip, token prefix when one was
    * given). Rate limited per (event, client address or prefix) to {@code
    * argos.audit.agent-events-per-minute}; the suppressed count is in the next record (ADR-0010

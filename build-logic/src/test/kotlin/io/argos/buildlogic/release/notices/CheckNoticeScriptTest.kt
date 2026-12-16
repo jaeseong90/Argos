@@ -143,10 +143,12 @@ class CheckNoticeScriptTest {
   }
 
   @Test
-  @DisplayName("T-BLD-012 the repository itself passes (NOTICE: None.)")
+  @DisplayName(
+    "T-BLD-012 the repository itself passes: every third-party file is listed in NOTICE (the OTLP protos since ADR-0011 C-336)"
+  )
   fun repositoryPasses() {
     val result = runScript(script, listOf(repositoryRoot.invariantSeparatorsPath))
     assertThat(result.exitCode).`as`(result.output).isEqualTo(0)
-    assertThat(result.output).contains("check-notice: OK (").contains(", 0 third-party)")
+    assertThat(result.output).containsPattern("check-notice: OK \\([0-9]+ files, [a-z -]+, [0-9]+ third-party\\)")
   }
 }

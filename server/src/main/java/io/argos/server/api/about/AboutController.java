@@ -10,6 +10,7 @@ import io.argos.server.auth.Role;
 import io.argos.server.config.ServerBuild;
 import io.argos.server.storage.postgres.catalog.CatalogRepository;
 import io.argos.server.web.AgentDownloads;
+import io.argos.server.web.HostAgentDownloads;
 import io.swagger.v3.oas.annotations.Operation;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -39,13 +40,19 @@ public class AboutController {
   private final ServerBuild build;
   private final CatalogRepository catalog;
   private final AgentDownloads downloads;
+  private final HostAgentDownloads hostDownloads;
   private final LicenseCatalog licenses;
   private final long startedNanos = System.nanoTime();
 
-  public AboutController(ServerBuild build, CatalogRepository catalog, AgentDownloads downloads) {
+  public AboutController(
+      ServerBuild build,
+      CatalogRepository catalog,
+      AgentDownloads downloads,
+      HostAgentDownloads hostDownloads) {
     this.build = build;
     this.catalog = catalog;
     this.downloads = downloads;
+    this.hostDownloads = hostDownloads;
     this.licenses = new LicenseCatalog(AboutController.class.getClassLoader());
   }
 
@@ -62,7 +69,9 @@ public class AboutController {
               + " document of the support policy and agent_download: the version and SHA-256 of"
               + " /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a"
               + " downloaded file before installing it (ADR-0011 C-339 (7); null for a build"
-              + " without them).")
+              + " without them), and host_agent_download: the SHA-256 of"
+              + " /downloads/argos-host-agent.tar.gz and the pinned collector version (ADR-0011"
+              + " C-346; null for a build without them).")
   @ArgosLimits(rowsMax = MAX_AGENT_VERSIONS, timeoutS = CatalogRepository.STATEMENT_TIMEOUT_S)
   @ArgosSource({
     "postgres:instances",
@@ -88,6 +97,17 @@ public class AboutController {
                 .map(
                     d ->
                         new AboutViews.AgentDownload(d.version(), d.tarballSha256(), d.jarSha256()))
+                .orElse(null),
+            hostDownloads
+                .bundle()
+                .map(
+                    b ->
+                        new AboutViews.HostAgentDownload(
+                            b.sha256(),
+                            hostDownloads
+                                .packages()
+                                .map(HostAgentDownloads.Packages::version)
+                                .orElse(null)))
                 .orElse(null)));
   }
 

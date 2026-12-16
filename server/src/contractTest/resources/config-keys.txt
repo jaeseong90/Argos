@@ -104,6 +104,7 @@ argos.commands.max-per-minute-per-instance	int	10
 argos.commands.result-timeout	duration	2m
 argos.commands.ttl	duration	1m
 argos.demo.enabled	boolean	false
+argos.downloads.host-agent-dir	string	(none)
 argos.host-agent.log-bytes-per-host-per-second	data-size	5MB
 argos.host-agent.log-bytes-per-second	data-size	20MB
 argos.host-agent.log-lines-per-host-per-second	int	5000

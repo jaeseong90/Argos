@@ -33,10 +33,21 @@ public enum ErrorCode {
   PAYLOAD_TOO_LARGE(400, "The request body exceeds the limit of 1 MB"),
   /** Generic validation failure: unreadable body, missing or malformed parameter. */
   INVALID_REQUEST(400, "The request is invalid"),
+  /**
+   * An enrollment code of one kind was exchanged for the other kind of installation ({@code POST
+   * /api/v1/enroll}, docs/27 section 3.3.14, ADR-0011 C-346): a host code by the Java bootstrap or
+   * the other way round. The code is not used up.
+   */
+  ENROLL_KIND_MISMATCH(400, "The enrollment code is for another kind of installation"),
 
   // 401: not authenticated (14 §2.2, §2.6)
   /** No valid session. */
   UNAUTHENTICATED(401, "Authentication is required"),
+  /**
+   * The enrollment code of {@code POST /api/v1/enroll} is unknown, expired, used up or revoked
+   * (detail {@code code} with the reason; docs/27 section 3.3.14, ADR-0011 C-346).
+   */
+  ENROLL_CODE_INVALID(401, "The enrollment code is not valid"),
   /** The session or access token has expired. */
   SESSION_EXPIRED(401, "The session has expired"),
   /** The session was revoked (logout, password or role change, reuse detection, ...). */
@@ -66,6 +77,11 @@ public enum ErrorCode {
   ALREADY_EXISTS(409, "The resource already exists"),
   /** The resource is not in a state that allows the operation. */
   INVALID_STATE(409, "The resource is not in a valid state for this operation"),
+  /**
+   * The application has the maximum number of active agent tokens (5, SEC-01), so no new one is
+   * issued (a Java enrollment code issues one, docs/27 section 3.3.14, ADR-0011 C-346).
+   */
+  TOKEN_LIMIT(409, "The application has the maximum number of active agent tokens"),
   /**
    * The instance has no live agent session, so a command cannot be delivered (14 §4.10 {@code POST
    * /instances/{instanceId}/commands}; WO-26).

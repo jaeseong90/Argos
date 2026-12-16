@@ -6,7 +6,8 @@
 // form with its rule. A template of two metrics (two parts, ADR-0010 C-226 (6)) asks which part.
 // Template names and defaults come from the server's built-in list. The templates are grouped by
 // what they watch (ADR-0011 C-333~C-337): applications, databases (db_), hosts and nginx (host_,
-// nginx_), EC2 (ec2_), Kafka (kafka_), Amazon MSK (msk_) and network devices (ndm_).
+// nginx_), EC2 (ec2_), Kafka (kafka_), Amazon MSK (msk_), AWS account collection (aws_, ADR-0011
+// C-347) and network devices (ndm_).
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
@@ -34,6 +35,7 @@ export const TEMPLATE_GROUPS = [
   'ec2',
   'kafka',
   'msk',
+  'aws',
   'network',
 ] as const;
 export type TemplateGroup = (typeof TEMPLATE_GROUPS)[number];
@@ -44,6 +46,7 @@ export function templateGroup(key: string): TemplateGroup {
   if (key.startsWith('ec2_')) return 'ec2';
   if (key.startsWith('kafka_')) return 'kafka';
   if (key.startsWith('msk_')) return 'msk';
+  if (key.startsWith('aws_')) return 'aws';
   if (key.startsWith('ndm_')) return 'network';
   return 'application';
 }

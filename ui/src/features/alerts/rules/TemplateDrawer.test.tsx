@@ -87,7 +87,8 @@ describe('T-UI-644 template groups by key prefix', () => {
       'kafka_broker_down',
     ]);
     expect(groups.flatMap((g) => g.templates)).toHaveLength(MIXED.length);
-    expect(TEMPLATE_GROUPS).toHaveLength(7);
+    // Seven groups and the AWS account collection (aws_, ADR-0011 C-347, T-UI-759).
+    expect(TEMPLATE_GROUPS).toHaveLength(8);
   });
 
   it('T-UI-645 the drawer shows one titled section per group and a Kafka template fills the form', async () => {

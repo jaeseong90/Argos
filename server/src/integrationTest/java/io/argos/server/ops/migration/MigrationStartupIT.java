@@ -149,7 +149,12 @@ class MigrationStartupIT {
           "052",
           // V053: http_check_down and the host agent health templates in the default host
           // inhibition (ADR-0011 C-343 (2), (4)).
-          "053");
+          "053",
+          // V054: enrollment codes of the one-command installation (ADR-0011 C-346).
+          "054",
+          // V055: the aws_resource entity kind, generated external ids and the EC2 agent
+          // templates in the default host inhibition (ADR-0011 C-347).
+          "055");
 
   /**
    * The bundled ClickHouse scripts: V001, V002 (ingest columns, ADR-0010 C-144, WO-21), V003
@@ -227,6 +232,9 @@ class MigrationStartupIT {
           "dbm_table_stats",
           "dictionary",
           // V028 (ADR-0011 C-295 (1), C-301): the entity catalog.
+          // V054 (ADR-0011 C-346): enrollment codes and their uses.
+          "enrollment_codes",
+          "enrollment_uses",
           "entities",
           "entity_aliases",
           "entity_relations",
@@ -531,6 +539,11 @@ class MigrationStartupIT {
             "ix_dictionary_db_target",
             "ix_dictionary_last_seen",
             "ix_dictionary_text_trgm",
+            // V054 (ADR-0011 C-346): codes by kind, the open codes of the 1-minute wipe and the
+            // 100-code limit, and the latest uses of a code.
+            "ix_enrollment_codes_kind",
+            "ix_enrollment_codes_open",
+            "ix_enrollment_uses_code",
             // V028: the entity catalog's aliases and incoming relations.
             "ix_entity_aliases_entity",
             "ix_entity_relations_to",

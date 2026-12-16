@@ -17,6 +17,12 @@ import java.util.Map;
  * partitions under the minimum in-sync replicas, inflow stopped) declare an incident on a critical
  * firing. The default inhibition rules (V047) let a cluster that is not active hold the other MSK
  * alerts of the same {@code kafka_cluster}. Owned by the INFRA-AWS lane.
+ *
+ * <p>ADR-0011 C-347 (docs/27 section 3.1 item 8): {@link #EC2_DISK_FULL} (CloudWatch agent disk use
+ * per path, declares an incident) and {@link #EC2_MEMORY_HIGH} (agent memory use) are held by the
+ * default host inhibition like the other EC2 templates (V055); {@link #AWS_COLLECTION_FAILING}
+ * tells that a connection's collection item has failed for 15 minutes (expired credentials, a
+ * revoked permission, the cost cap).
  */
 public final class AwsTemplates {
 
@@ -34,6 +40,9 @@ public final class AwsTemplates {
   public static final String MSK_CPU = "msk_cpu";
   public static final String MSK_CONSUMER_LAG = "msk_consumer_lag";
   public static final String MSK_INFLOW_STOPPED = "msk_inflow_stopped";
+  public static final String EC2_DISK_FULL = "ec2_disk_full";
+  public static final String EC2_MEMORY_HIGH = "ec2_memory_high";
+  public static final String AWS_COLLECTION_FAILING = "aws_collection_failing";
 
   /**
    * The entity tag of an MSK cluster whose inflow is watched (the account's flow-watch cluster
@@ -43,6 +52,8 @@ public final class AwsTemplates {
   public static final String FLOW_WATCH_TAG = "flow_watch";
 
   private static final List<String> HOST = List.of("host");
+  private static final List<String> HOST_PATH = List.of("host", "path");
+  private static final List<String> COLLECTION = List.of("aws_resource", "connection", "item");
   private static final List<String> CLUSTER = List.of("kafka_cluster");
   private static final List<String> BROKER = List.of("kafka_cluster", "kafka_broker");
 
@@ -232,6 +243,45 @@ public final class AwsTemplates {
             Duration.ofMinutes(10),
             new Condition(Operator.LTE, null, 0.0),
             null,
-            true));
+            true),
+        InfraTemplateParts.one(
+            EC2_DISK_FULL,
+            "EC2 disk full",
+            "aws_ec2_disk_used_percent",
+            Map.of(),
+            Aggregation.MAX,
+            Aggregation.MAX,
+            HOST_PATH,
+            Duration.ofMinutes(10),
+            Duration.ofMinutes(10),
+            new Condition(Operator.GTE, 90.0, 95.0),
+            null,
+            true),
+        InfraTemplateParts.one(
+            EC2_MEMORY_HIGH,
+            "EC2 memory high",
+            "aws_ec2_mem_used_percent",
+            Map.of(),
+            Aggregation.AVG,
+            Aggregation.MAX,
+            HOST,
+            Duration.ofMinutes(15),
+            Duration.ofMinutes(15),
+            new Condition(Operator.GTE, 90.0, 95.0),
+            null,
+            false),
+        InfraTemplateParts.one(
+            AWS_COLLECTION_FAILING,
+            "AWS collection failing",
+            "aws_collection_ok",
+            Map.of(),
+            Aggregation.MAX,
+            Aggregation.MAX,
+            COLLECTION,
+            Duration.ofMinutes(15),
+            Duration.ZERO,
+            new Condition(Operator.LT, 1.0, null),
+            null,
+            false));
   }
 }

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# req: N-11, SEC-74, SEC-75, C-339
-# test-ids: T-BLD-042, T-BLD-043, T-SV-740
+# req: N-11, SEC-74, SEC-75, C-339, C-346
+# test-ids: T-BLD-042, T-BLD-043, T-SV-740, T-SV-946
 #
 # Tests of argos-install.sh without a stack (ADR-0010 C-272) in pinned Linux containers
 # (container/install-cases.sh): the PostgreSQL image (Debian dash with openssl) runs every case
 # (test PKI, TLS checks and placement, argos-env-init.sh with the proxy settings, argos-compose.sh
 # up and smoke.sh on the docker and curl test doubles, re-runs, --force, image archive, bundle
-# checksums); Ubuntu 22.04 without openssl runs the prerequisite case. Requires Docker (skipped
+# checksums, the collector packages of the host agent into downloads/host-agent); Ubuntu 22.04 without openssl runs the prerequisite case. Requires Docker (skipped
 # without it unless REQUIRE_DOCKER=1).
 set -euo pipefail
 

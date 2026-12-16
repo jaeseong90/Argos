@@ -3,7 +3,10 @@ package io.argos.server.integrations.aws;
 
 import io.argos.server.integrations.TargetRules.Invalid;
 import java.net.URI;
+import java.net.URISyntaxException;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -120,6 +123,107 @@ public final class AwsRules {
         region);
   }
 
+  /**
+   * The host suffixes an endpoint override of an account connection may end with (ADR-0011 C-347,
+   * SEC-141): AWS public and VPC interface endpoint names only, so that a stored setting cannot
+   * send signed requests (and the credentials' signatures) to another host.
+   */
+  public static final List<String> ENDPOINT_HOST_SUFFIXES =
+      List.of(".amazonaws.com", ".amazonaws.com.cn", ".api.aws");
+
+  /** A DNS host name: labels of letters, digits and hyphens. */
+  private static final Pattern DNS_HOST =
+      Pattern.compile("(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}");
+
+  /**
+   * The AWS endpoint names of one service: {@code [vpce-<id>.]<service>[-fips][.<region>][.vpce]}
+   * followed by an AWS domain ({@link #ENDPOINT_HOST_SUFFIXES}). Another AWS-hosted name (an API
+   * Gateway or a load balancer anyone can create under {@code amazonaws.com}) never matches, so a
+   * stored override cannot send signed requests (an STS AssumeRole signature among them) to a host
+   * someone else runs.
+   */
+  private static Pattern serviceHost(String service) {
+    return Pattern.compile(
+        "(?:vpce-[a-z0-9]+(?:-[a-z0-9]+)*\\.)?"
+            + Pattern.quote(service)
+            + "(?:-fips)?(?:\\.[a-z]{2}(?:-[a-z]+)+-[0-9]{1,2})?"
+            + "(?:\\.vpce)?\\.(?:amazonaws\\.com|amazonaws\\.com\\.cn|api\\.aws)");
+  }
+
+  /**
+   * A checked endpoint override of one service ({@code monitoring}, {@code ec2}, {@code sts},
+   * {@code kafka}): {@code https://<host>[:443]} with no path (or {@code /}), query, fragment or
+   * user info, the host that service's AWS endpoint name ({@link #serviceHost}: the regional, FIPS,
+   * dual-stack and VPC interface endpoint names). Returned without the trailing slash, the host
+   * lower case.
+   *
+   * @throws Invalid {@code invalid} (not a URL), {@code https_required}, {@code host_not_allowed},
+   *     {@code path_not_allowed}, {@code port_not_allowed}
+   */
+  public static String endpointOverride(@Nullable String value, String service, String field) {
+    String v = value == null ? "" : value.strip();
+    if (v.isEmpty() || v.length() > 300 || v.chars().anyMatch(c -> c <= ' ' || c == 127)) {
+      throw new Invalid(field, "invalid");
+    }
+    URI uri;
+    try {
+      uri = new URI(v);
+    } catch (URISyntaxException e) {
+      throw new Invalid(field, "invalid");
+    }
+    if (uri.getScheme() == null || !"https".equals(uri.getScheme().toLowerCase(Locale.ROOT))) {
+      throw new Invalid(field, "https_required");
+    }
+    if (uri.getRawUserInfo() != null || uri.getHost() == null) {
+      throw new Invalid(field, "host_not_allowed");
+    }
+    String host = uri.getHost().toLowerCase(Locale.ROOT);
+    boolean allowed =
+        DNS_HOST.matcher(host).matches()
+            && service.matches("[a-z0-9]{2,20}")
+            && serviceHost(service).matcher(host).matches();
+    if (!allowed) {
+      throw new Invalid(field, "host_not_allowed");
+    }
+    if (uri.getPort() != -1 && uri.getPort() != 443) {
+      throw new Invalid(field, "port_not_allowed");
+    }
+    String path = uri.getRawPath();
+    if ((path != null && !path.isEmpty() && !path.equals("/"))
+        || uri.getRawQuery() != null
+        || uri.getRawFragment() != null) {
+      throw new Invalid(field, "path_not_allowed");
+    }
+    return "https://" + host;
+  }
+
+  /**
+   * The endpoints of an account connection in a region with per-service overrides ({@code
+   * monitoring}, {@code ec2}, {@code kafka}, {@code sts} to a URL checked again here: a stored
+   * value that no longer passes {@link #endpointOverride} is {@code aws_configuration}); a
+   * development build's test endpoint wins over both. The signing region stays the connection's
+   * region.
+   */
+  public static AccountEndpoints accountEndpoints(
+      String region, @Nullable URI test, Map<String, String> overrides) {
+    AccountEndpoints base = accountEndpoints(region, test);
+    if (test != null || overrides.isEmpty()) {
+      return base;
+    }
+    return new AccountEndpoints(
+        endpoint(overrides.get("monitoring"), "monitoring", base.monitoring()),
+        endpoint(overrides.get("ec2"), "ec2", base.ec2()),
+        endpoint(overrides.get("kafka"), "kafka", base.kafka()),
+        endpoint(overrides.get("sts"), "sts", base.sts()),
+        region);
+  }
+
+  private static URI endpoint(@Nullable String override, String service, URI fallback) {
+    return override == null
+        ? fallback
+        : URI.create(endpointOverride(override, service, "endpoints"));
+  }
+
   /** The partition of a region, or empty for an isolated (unsupported) partition. */
   public static Optional<Partition> partition(String region) {
     if (region.contains("-iso")) {
@@ -199,6 +303,18 @@ public final class AwsRules {
     Partition p = partition(region).orElse(null);
     if (p == null || !p.id().equals(m.group(1))) {
       throw new Invalid(FIELD + ".role_arn", "partition_mismatch");
+    }
+    return v;
+  }
+
+  /**
+   * A checked external id without the role rule (an AWS account connection keeps its generated
+   * external id before a role is given, ADR-0011 C-347), or null.
+   */
+  public static @Nullable String externalIdFormat(@Nullable String value) {
+    String v = blankToNull(value);
+    if (v != null && !EXTERNAL_ID.matcher(v).matches()) {
+      throw new Invalid(FIELD + ".external_id", "invalid");
     }
     return v;
   }

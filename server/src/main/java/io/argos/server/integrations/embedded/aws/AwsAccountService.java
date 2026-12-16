@@ -24,6 +24,8 @@ import io.argos.server.integrations.aws.account.AwsAccountRules;
 import io.argos.server.integrations.aws.account.AwsAccountRunner;
 import io.argos.server.integrations.aws.account.AwsAccountSource;
 import io.argos.server.integrations.aws.account.AwsCost;
+import io.argos.server.integrations.aws.account.AwsExtraMetrics;
+import io.argos.server.integrations.aws.account.AwsMetricDiscovery;
 import io.argos.server.secrets.EnvelopeCipher;
 import io.argos.server.secrets.SecretField;
 import io.argos.server.secrets.SecretUnavailableException;
@@ -32,6 +34,7 @@ import io.argos.server.storage.postgres.aws.AwsAccountRepository.Row;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -102,7 +105,65 @@ public class AwsAccountService implements AwsAccountSource {
       @Nullable List<String> flowWatchClusters,
       @Nullable Integer statusIntervalSeconds,
       @Nullable Integer cloudWatchIntervalSeconds,
-      @Nullable Double monthlyCostLimitUsd) {
+      @Nullable Double monthlyCostLimitUsd,
+      @Nullable String period,
+      @Nullable Integer settleMinutes,
+      @Nullable String cwagentNamespace,
+      @Nullable List<AwsExtraMetrics.Input> extraMetrics,
+      @Nullable Boolean importTags,
+      @Nullable List<String> excludeTagKeys,
+      @Nullable List<AwsAccount.Endpoint> endpoints,
+      @Nullable List<String> teams,
+      @Nullable Boolean regenerateExternalId) {
+
+    /** A command with the default CloudWatch depth (ADR-0011 C-347 fields absent). */
+    public Command(
+        @Nullable String name,
+        @Nullable Boolean enabled,
+        @Nullable String auth,
+        @Nullable String accessKeyId,
+        @Sensitive @Nullable String secretAccessKey,
+        @Nullable String roleArn,
+        @Nullable String externalId,
+        @Nullable List<String> regions,
+        @Nullable List<String> services,
+        @Nullable Map<String, String> ec2TagFilters,
+        @Nullable String envTag,
+        @Nullable String teamTag,
+        @Nullable String nameTag,
+        @Nullable List<String> flowWatchClusters,
+        @Nullable Integer statusIntervalSeconds,
+        @Nullable Integer cloudWatchIntervalSeconds,
+        @Nullable Double monthlyCostLimitUsd) {
+      this(
+          name,
+          enabled,
+          auth,
+          accessKeyId,
+          secretAccessKey,
+          roleArn,
+          externalId,
+          regions,
+          services,
+          ec2TagFilters,
+          envTag,
+          teamTag,
+          nameTag,
+          flowWatchClusters,
+          statusIntervalSeconds,
+          cloudWatchIntervalSeconds,
+          monthlyCostLimitUsd,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
+    }
+
     @Override
     public String toString() {
       return "Command[name=" + name + ", auth=" + auth + "]";
@@ -257,6 +318,15 @@ public class AwsAccountService implements AwsAccountSource {
     return e.replaceDeviceTeams(entityId, Set.of(team), null);
   }
 
+  @Override
+  public boolean assignTeams(long entityId, Set<UUID> teams) {
+    EntityAdministration e = entities;
+    if (e == null || Set.copyOf(e.deviceTeamIds(entityId)).equals(teams)) {
+      return false;
+    }
+    return e.replaceDeviceTeams(entityId, teams, null);
+  }
+
   // --- API
   // ----------------------------------------------------------------------------------------
 
@@ -369,6 +439,9 @@ public class AwsAccountService implements AwsAccountSource {
     if (v.secret != null) {
       afterFields.put("secret_changed", true);
     }
+    if (!Objects.equals(old.externalId(), after.account().externalId())) {
+      afterFields.put("external_id_changed", true);
+    }
     audit.record(
         AuditEvent.AWS_ACCOUNT_UPDATED,
         actor,
@@ -453,7 +526,16 @@ public class AwsAccountService implements AwsAccountSource {
             st.flowWatchClusters(),
             st.statusIntervalSeconds(),
             st.cloudWatchIntervalSeconds(),
-            st.monthlyCostLimitUsd());
+            st.monthlyCostLimitUsd(),
+            st.depth().period(),
+            st.depth().settleMinutes(),
+            st.depth().cwagentNamespace(),
+            inputs(st.depth().extraMetrics()),
+            st.depth().importTags(),
+            st.depth().excludeTagKeys(),
+            st.depth().endpoints(),
+            st.depth().teams().stream().map(UUID::toString).toList(),
+            false);
     return test(c, id, actor);
   }
 
@@ -499,7 +581,7 @@ public class AwsAccountService implements AwsAccountSource {
               v.auth == AwsAuth.ACCESS_KEY ? secret : null,
               v.roleArn,
               v.externalId);
-      try (AwsAccountGateway g = factory.open(access)) {
+      try (AwsAccountGateway g = factory.open(access, endpoints(v.settings, region))) {
         try {
           awsAccount = g.callerIdentity().account();
           steps.add(step(region, "sts", null, null, Map.of()));
@@ -508,6 +590,7 @@ public class AwsAccountService implements AwsAccountSource {
           ok = false;
           continue;
         }
+        Set<String> runningIds = new HashSet<>();
         if (v.settings.has(AwsAccount.EC2)) {
           String permission = "ec2:DescribeInstances";
           try {
@@ -516,6 +599,7 @@ public class AwsAccountService implements AwsAccountSource {
             int burstable = 0;
             for (Ec2Instance i : instances) {
               if ("running".equals(i.state())) {
+                runningIds.add(i.instanceId());
                 running++;
                 if (AwsCost.burstable(i.instanceType())) {
                   burstable++;
@@ -579,6 +663,12 @@ public class AwsAccountService implements AwsAccountSource {
             ok = false;
           }
         }
+        AwsCost.Inventory series = seriesSteps(g, region, v.settings, runningIds, steps);
+        if (series == null) {
+          ok = false;
+        } else {
+          total = total.plus(series);
+        }
       } catch (AwsFailure f) {
         steps.add(step(region, "sts", f, null, Map.of()));
         ok = false;
@@ -586,6 +676,106 @@ public class AwsAccountService implements AwsAccountSource {
     }
     double estimate = AwsCost.monthlyUsd(total, v.settings.cloudWatchIntervalSeconds());
     return new TestResult(ok, awsAccount, steps, total, estimate, v.settings.monthlyCostLimitUsd());
+  }
+
+  /**
+   * The CloudWatch agent and extra metric series a region has (ADR-0011 C-347, free {@code
+   * ListMetrics} calls) as an inventory, a step each; null when a call failed.
+   */
+  private static AwsCost.@Nullable Inventory seriesSteps(
+      AwsAccountGateway g,
+      String region,
+      AwsAccount.Settings st,
+      Set<String> runningIds,
+      List<TestStep> steps) {
+    AwsAccount.Depth d = st.depth();
+    int agent = 0;
+    int extra = 0;
+    boolean ok = true;
+    if (st.has(AwsAccount.EC2) && d.cwagent()) {
+      try {
+        int without = 0;
+        for (AwsMetricDiscovery.AgentMetric m : AwsMetricDiscovery.AGENT_METRICS) {
+          AwsMetricDiscovery.AgentFound f =
+              AwsMetricDiscovery.agentSeries(
+                  m,
+                  g.listMetrics(d.cwagentNamespace(), m.cloudWatchName(), Map.of(), true),
+                  runningIds);
+          agent += f.series().size();
+          without += f.withoutInstanceId();
+        }
+        if (agent == 0 && without > 0) {
+          steps.add(
+              new TestStep(
+                  region,
+                  AwsAccountRunner.CWAGENT,
+                  "warning",
+                  AwsReasons.CWAGENT_NO_INSTANCE_ID,
+                  AwsAccountRules.hint(AwsReasons.CWAGENT_NO_INSTANCE_ID, null),
+                  null,
+                  null,
+                  Map.of("series", 0, "without_instance_id", without)));
+        } else {
+          steps.add(step(region, AwsAccountRunner.CWAGENT, null, null, Map.of("series", agent)));
+        }
+      } catch (AwsFailure f) {
+        steps.add(step(region, AwsAccountRunner.CWAGENT, f, "cloudwatch:ListMetrics", Map.of()));
+        ok = false;
+      }
+    }
+    if (!d.extraMetrics().isEmpty()) {
+      try {
+        int found = 0;
+        boolean capped = false;
+        for (int i = 0; i < d.extraMetrics().size(); i++) {
+          AwsAccount.ExtraMetric e = d.extraMetrics().get(i);
+          AwsMetricDiscovery.ExtraFound f =
+              AwsMetricDiscovery.extraSeries(
+                  i, e, g.listMetrics(e.namespace(), e.metric(), e.dimensions(), true));
+          found += f.found();
+          capped |= f.capped();
+          for (AwsMetricDiscovery.ExtraSeries x : f.series()) {
+            if (x.instanceId() == null || runningIds.contains(x.instanceId())) {
+              extra++;
+            }
+          }
+        }
+        if (extra > AwsExtraMetrics.MAX_SERIES_PER_ACCOUNT) {
+          extra = AwsExtraMetrics.MAX_SERIES_PER_ACCOUNT;
+          capped = true;
+        }
+        Map<String, Integer> counts = Map.of("series", extra, "found", found);
+        steps.add(
+            capped
+                ? new TestStep(
+                    region,
+                    AwsAccountRunner.EXTRA_METRICS,
+                    "warning",
+                    AwsReasons.EXTRA_METRICS_CAPPED,
+                    AwsAccountRules.hint(AwsReasons.EXTRA_METRICS_CAPPED, null),
+                    null,
+                    null,
+                    counts)
+                : step(region, AwsAccountRunner.EXTRA_METRICS, null, null, counts));
+      } catch (AwsFailure f) {
+        steps.add(
+            step(region, AwsAccountRunner.EXTRA_METRICS, f, "cloudwatch:ListMetrics", Map.of()));
+        ok = false;
+      }
+    }
+    return ok ? new AwsCost.Inventory(0, 0, 0, 0, 0, agent, extra) : null;
+  }
+
+  /** The endpoint overrides of a connection in a region (service to URL). */
+  static Map<String, String> endpoints(AwsAccount.Settings st, String region) {
+    Map<String, String> out = new LinkedHashMap<>();
+    for (String service : AwsAccount.ENDPOINT_SERVICES) {
+      String url = st.depth().endpoint(service, region);
+      if (url != null) {
+        out.put(service, url);
+      }
+    }
+    return out;
   }
 
   private static TestStep step(
@@ -657,7 +847,19 @@ public class AwsAccountService implements AwsAccountSource {
         }
       }
       String role = AwsAccountRules.roleArn(c.roleArn(), regions);
-      String external = AwsAccountRules.externalId(c.externalId(), role);
+      String external = externalId(c, before);
+      List<UUID> teams = AwsAccountRules.teams(c.teams());
+      AwsAccount.Depth depth =
+          new AwsAccount.Depth(
+              AwsAccountRules.period(c.period()),
+              AwsAccountRules.settleMinutes(c.settleMinutes()),
+              AwsAccountRules.cwagentNamespace(c.cwagentNamespace()),
+              AwsExtraMetrics.check(c.extraMetrics()),
+              c.importTags() == null || c.importTags(),
+              AwsAccountRules.excludeTagKeys(c.excludeTagKeys()),
+              AwsAccountRules.endpoints(c.endpoints(), regions),
+              teams);
+      requireTeams(teams);
       AwsAccount.Settings settings =
           new AwsAccount.Settings(
               regions,
@@ -675,11 +877,38 @@ public class AwsAccountService implements AwsAccountSource {
                   c.cloudWatchIntervalSeconds(),
                   AwsAccount.DEFAULT_CLOUDWATCH_INTERVAL,
                   "cloudwatch_interval_seconds"),
-              AwsAccountRules.costLimit(c.monthlyCostLimitUsd()));
+              AwsAccountRules.costLimit(c.monthlyCostLimitUsd()),
+              depth);
       return new Valid(
           name, c.enabled() == null || c.enabled(), auth, keyId, secret, role, external, settings);
     } catch (Invalid e) {
       throw new ApiException(ErrorCode.INVALID_REQUEST).detail(e.field(), e.code());
+    }
+  }
+
+  /**
+   * The external id of a connection (ADR-0011 C-347): the one given (an administrator may type the
+   * id a member account's role already trusts), else a new random UUID when asked to regenerate or
+   * when there is none yet, else the stored one.
+   */
+  private static @Nullable String externalId(Command c, @Nullable Row before) {
+    String given = AwsAccountRules.connectionExternalId(c.externalId());
+    if (given != null && !Boolean.TRUE.equals(c.regenerateExternalId())) {
+      return given;
+    }
+    if (Boolean.TRUE.equals(c.regenerateExternalId())
+        || before == null
+        || before.externalId() == null) {
+      return UUID.randomUUID().toString();
+    }
+    return before.externalId();
+  }
+
+  /** Every team of a connection exists (400 {@code teams: not_found}). */
+  private void requireTeams(List<UUID> teams) {
+    EntityAdministration e = entities;
+    if (e != null && !teams.isEmpty()) {
+      e.requireTeams(Set.copyOf(teams));
     }
   }
 
@@ -788,7 +1017,8 @@ public class AwsAccountService implements AwsAccountSource {
             strings(s.path("flow_watch_clusters")),
             s.path("status_interval_seconds").asInt(AwsAccount.DEFAULT_STATUS_INTERVAL),
             s.path("cloudwatch_interval_seconds").asInt(AwsAccount.DEFAULT_CLOUDWATCH_INTERVAL),
-            s.path("monthly_cost_limit_usd").asDouble(AwsAccount.DEFAULT_MONTHLY_COST_LIMIT));
+            s.path("monthly_cost_limit_usd").asDouble(AwsAccount.DEFAULT_MONTHLY_COST_LIMIT),
+            depth(s));
     return new AwsAccount(
         r.id(),
         r.name(),
@@ -800,6 +1030,48 @@ public class AwsAccountService implements AwsAccountSource {
         r.externalId(),
         settings,
         r.updatedAt());
+  }
+
+  /** The CloudWatch depth of stored settings; a connection saved before C-347 has the defaults. */
+  private static AwsAccount.Depth depth(JsonNode s) {
+    AwsAccount.Depth def = AwsAccount.Depth.DEFAULTS;
+    List<AwsAccount.ExtraMetric> extra = new ArrayList<>();
+    for (JsonNode e : s.path("extra_metrics")) {
+      Map<String, String> dims = new LinkedHashMap<>();
+      for (Map.Entry<String, JsonNode> d : e.path("dimensions").properties()) {
+        dims.put(d.getKey(), d.getValue().asString());
+      }
+      extra.add(
+          new AwsAccount.ExtraMetric(
+              e.path("namespace").asString(),
+              e.path("metric").asString(),
+              e.path("stat").asString(),
+              dims,
+              text(e, "resource_dimension"),
+              e.path("per_second").asBoolean(false),
+              e.path("period").asInt(300),
+              text(e, "name")));
+    }
+    List<AwsAccount.Endpoint> endpoints = new ArrayList<>();
+    for (JsonNode e : s.path("endpoints")) {
+      endpoints.add(
+          new AwsAccount.Endpoint(
+              e.path("service").asString(), text(e, "region"), e.path("url").asString()));
+    }
+    List<UUID> teams = new ArrayList<>();
+    for (String t : strings(s.path("teams"))) {
+      teams.add(UUID.fromString(t));
+    }
+    String cwagent = text(s, "cwagent_namespace");
+    return new AwsAccount.Depth(
+        s.hasNonNull("period") ? s.path("period").asString() : def.period(),
+        s.path("settle_minutes").asInt(def.settleMinutes()),
+        cwagent == null ? def.cwagentNamespace() : cwagent,
+        extra,
+        s.path("import_tags").asBoolean(def.importTags()),
+        strings(s.path("exclude_tag_keys")),
+        endpoints,
+        teams);
   }
 
   static String settingsJson(AwsAccount.Settings s) {
@@ -818,7 +1090,54 @@ public class AwsAccountService implements AwsAccountSource {
     o.put("status_interval_seconds", s.statusIntervalSeconds());
     o.put("cloudwatch_interval_seconds", s.cloudWatchIntervalSeconds());
     o.put("monthly_cost_limit_usd", s.monthlyCostLimitUsd());
+    AwsAccount.Depth d = s.depth();
+    o.put("period", d.period());
+    o.put("settle_minutes", d.settleMinutes());
+    o.put("cwagent_namespace", d.cwagentNamespace());
+    ArrayNode extra = o.putArray("extra_metrics");
+    for (AwsAccount.ExtraMetric e : d.extraMetrics()) {
+      ObjectNode x = extra.addObject();
+      x.put("namespace", e.namespace());
+      x.put("metric", e.metric());
+      x.put("stat", e.stat());
+      ObjectNode dims = x.putObject("dimensions");
+      new java.util.TreeMap<>(e.dimensions()).forEach(dims::put);
+      putText(x, "resource_dimension", e.resourceDimension());
+      x.put("per_second", e.perSecond());
+      x.put("period", e.period());
+      putText(x, "name", e.name());
+    }
+    o.put("import_tags", d.importTags());
+    ArrayNode excludes = o.putArray("exclude_tag_keys");
+    d.excludeTagKeys().forEach(excludes::add);
+    ArrayNode endpoints = o.putArray("endpoints");
+    for (AwsAccount.Endpoint e : d.endpoints()) {
+      ObjectNode x = endpoints.addObject();
+      x.put("service", e.service());
+      putText(x, "region", e.region());
+      x.put("url", e.url());
+    }
+    ArrayNode teams = o.putArray("teams");
+    d.teams().forEach(t -> teams.add(t.toString()));
     return o.toString();
+  }
+
+  /** The inputs of stored extra metrics (a saved connection's test). */
+  static List<AwsExtraMetrics.Input> inputs(List<AwsAccount.ExtraMetric> extra) {
+    List<AwsExtraMetrics.Input> out = new ArrayList<>();
+    for (AwsAccount.ExtraMetric e : extra) {
+      out.add(
+          new AwsExtraMetrics.Input(
+              e.namespace(),
+              e.metric(),
+              e.stat(),
+              e.dimensions(),
+              e.resourceDimension(),
+              e.perSecond(),
+              e.period(),
+              e.name()));
+    }
+    return out;
   }
 
   private static void putText(ObjectNode o, String field, @Nullable String value) {
@@ -863,6 +1182,20 @@ public class AwsAccountService implements AwsAccountSource {
     m.put("status_interval_seconds", a.settings().statusIntervalSeconds());
     m.put("cloudwatch_interval_seconds", a.settings().cloudWatchIntervalSeconds());
     m.put("monthly_cost_limit_usd", a.settings().monthlyCostLimitUsd());
+    AwsAccount.Depth d = a.settings().depth();
+    m.put("period", d.period());
+    m.put("settle_minutes", d.settleMinutes());
+    m.put("cwagent_namespace", d.cwagentNamespace());
+    m.put("extra_metrics", d.extraMetrics().stream().map(AwsExtraMetrics::storedName).toList());
+    m.put("import_tags", d.importTags());
+    m.put("exclude_tag_keys", d.excludeTagKeys());
+    m.put(
+        "endpoints",
+        d.endpoints().stream()
+            .map(e -> e.service() + (e.region() == null ? "" : "@" + e.region()) + "=" + e.url())
+            .toList());
+    m.put("teams", d.teams().stream().map(UUID::toString).toList());
+    m.put("external_id_set", a.externalId() != null);
     return m;
   }
 

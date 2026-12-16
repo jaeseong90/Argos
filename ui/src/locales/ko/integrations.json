@@ -142,7 +142,9 @@
     "aws_cost_limit": "하루 CloudWatch 지표 한도에 도달",
     "aws_no_data": "CloudWatch가 값을 주지 않음",
     "aws_service_error": "AWS 서비스 오류",
-    "aws_configuration": "CloudWatch 설정이 덜 됨"
+    "aws_configuration": "CloudWatch 설정이 덜 됨",
+    "cwagent_no_instance_id": "CloudWatch 에이전트 지표에 InstanceId 차원이 없음",
+    "extra_metrics_capped": "찾은 시계열이 읽는 한도보다 많음"
   },
   "warning": {
     "cluster_endpoint_host": "이 호스트는 클러스터·리더·사용자 지정 엔드포인트입니다. 지표는 인스턴스마다 다르므로 인스턴스 엔드포인트로 접속하고, 클러스터 엔드포인트는 아래에 입력하세요.",

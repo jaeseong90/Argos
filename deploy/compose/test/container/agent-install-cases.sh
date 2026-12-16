@@ -172,6 +172,26 @@ output_has "token: $D/token kept" "T-BLD-044 re-run: the token is kept"
 same_dir() { digest_dir "$D" | cmp -s - /tmp/d.before || { digest_dir "$D" | diff /tmp/d.before -; return 1; }; }
 check "T-BLD-044 re-run: no file changed" same_dir
 
+# --- the same command again where cmp is missing (Rocky Linux 9 minimal has no diffutils) ---------
+# A PATH of links to every tool except cmp: install.sh must still see that the jar is installed.
+mkdir -p /tmp/nocmp-bin
+for d in /usr/local/sbin /usr/local/bin /usr/sbin /usr/bin /sbin /bin; do
+  [ -d "$d" ] || continue
+  for f in "$d"/*; do
+    b=${f##*/}
+    [ "$b" = cmp ] && continue
+    [ -e "/tmp/nocmp-bin/$b" ] || ln -s "$f" "/tmp/nocmp-bin/$b"
+  done
+done
+saved_path=$PATH
+PATH=/tmp/fake-bin:/tmp/nocmp-bin
+export PATH
+expect_exit 0 "T-BLD-044 re-run without cmp: the same tarball again exits 0" inst "$T1"
+PATH=$saved_path
+export PATH
+output_has "active version: 0.1.0 (unchanged)" "T-BLD-044 re-run without cmp: the active version is unchanged"
+check "T-BLD-044 re-run without cmp: no file changed (no second slot of the same jar)" same_dir
+
 # --- argos-agent.yml is never overwritten ---------------------------------------------------------
 printf '# edited by the operator\n' >>"$D/argos-agent.yml"
 cp "$D/argos-agent.yml" /tmp/edited.yml
@@ -283,6 +303,20 @@ ca_ok() {
     && grep -qx '  env: "staging"' "$D/argos-agent.yml" && grep -qx '  address: "192.0.2.10:9100"' "$D/argos-agent.yml"
 }
 check "T-BLD-044 CA: argos-ca.crt 0644 and server.tls.ca-file, env and address in argos-agent.yml" ca_ok
+
+# --- --plaintext: a collector without TLS (an evaluation or demo server) -----------------------------
+fresh
+expect_exit 2 "T-BLD-044 plaintext: --plaintext with --ca-file exits 2" \
+  sh "$T1/install.sh" --dir "$D" --app order-api --user "$APP_USER" --server 192.0.2.10:9100 --plaintext --ca-file /tmp/ca.pem --token-file /tmp/token.in
+check "T-BLD-044 plaintext: nothing installed when --plaintext and --ca-file meet" sh -c "[ ! -e $D/argos-agent.yml ]"
+fresh
+expect_exit 0 "T-BLD-044 plaintext: --plaintext writes a new argos-agent.yml" \
+  sh "$T1/install.sh" --dir "$D" --app order-api --user "$APP_USER" --server 192.0.2.10:9100 --plaintext --token-file /tmp/token.in
+output_has "the agent sends its data unencrypted" "T-BLD-044 plaintext: the warning names unencrypted data"
+plain_ok() {
+  grep -qx "  tls: false" "$D/argos-agent.yml" && ! grep -q "ca-file" "$D/argos-agent.yml" && [ ! -e "$D/argos-ca.crt" ]
+}
+check "T-BLD-044 plaintext: server.tls: false, no CA file" plain_ok
 
 # --- a jar installed by hand (docs before install.sh) moves under versions/ -------------------------
 fresh

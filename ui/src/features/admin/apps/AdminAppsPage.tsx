@@ -599,6 +599,7 @@ export function AdminAppsPage() {
         <InstallGuide
           app={guideApp}
           canIssueTokens={canTokens}
+          enrollment={canTokens ? 'allowed' : 'not-allowed'}
           onClose={() => {
             set({ app: undefined });
           }}

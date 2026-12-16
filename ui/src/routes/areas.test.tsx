@@ -74,7 +74,8 @@ const VIEWER: Readonly<Partial<Record<Area, readonly string[]>>> = {
     'databases-analysis',
     'databases-recommendations',
   ],
-  // The network area (docs/26 §3, ADR-0011 C-327), then hosts and Kafka (docs/27 §4, C-336, C-335).
+  // The network area (docs/26 §3, ADR-0011 C-327), then hosts and Kafka (docs/27 §4, C-336, C-335)
+  // and AWS resources (C-347; the side menu lists it only while the user sees one, T-UI-756).
   infrastructure: [
     'network',
     'network-devices',
@@ -85,6 +86,7 @@ const VIEWER: Readonly<Partial<Record<Area, readonly string[]>>> = {
     'network-performance',
     'hosts',
     'kafka',
+    'aws-resources',
   ],
   logs: ['logs'],
   alerts: ['alerts', 'incidents', 'slos', 'alert-routing', 'alert-maintenance'],
@@ -162,6 +164,8 @@ describe('T-UI-150 menu areas per role (ADR-0011 C-293)', () => {
       'kafka',
       'kafka-cluster',
       'kafka-group',
+      'aws-resources',
+      'aws-resource',
     ]);
     // Network administration is an administrator's item of the administration area.
     expect(menuOf('operator').admin).not.toContain('admin-network');
@@ -258,6 +262,8 @@ describe('T-UI-151 area and entity selector of every route', () => {
     kafka: 'infrastructure',
     'kafka-cluster': 'infrastructure',
     'kafka-group': 'infrastructure',
+    'aws-resources': 'infrastructure',
+    'aws-resource': 'infrastructure',
     logs: 'logs',
     alerts: 'alerts',
     incident: 'alerts',

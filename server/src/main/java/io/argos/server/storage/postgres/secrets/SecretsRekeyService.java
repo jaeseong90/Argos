@@ -422,6 +422,13 @@ public final class SecretsRekeyService {
                 "secret_enc",
                 "UPDATE argos.aws_accounts SET secret_enc = ? WHERE id = ?::uuid AND"
                     + " secret_enc = ?");
+        case ENROLLMENT_APP_TOKEN ->
+            new Column(
+                field,
+                "id::text",
+                "app_token_enc",
+                "UPDATE argos.enrollment_codes SET app_token_enc = ? WHERE id = ?::uuid AND"
+                    + " app_token_enc = ?");
       };
     }
 

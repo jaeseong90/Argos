@@ -27,6 +27,9 @@ public interface AwsAccountGateway extends AutoCloseable {
   /** At most this many MSK clusters are read per region. */
   int MAX_CLUSTERS = 100;
 
+  /** The dimension value of {@link #listMetrics} that matches any value. */
+  String ANY_VALUE = "*";
+
   /** At most this many metrics one {@code ListMetrics} search returns (pages of 500). */
   int MAX_LISTED_METRICS = 10_000;
 
@@ -39,7 +42,10 @@ public interface AwsAccountGateway extends AutoCloseable {
    * @param availabilityZone its zone, or null
    * @param privateDnsName the private DNS name, or null
    * @param launchTime when it was launched, or null
-   * @param tags its tags (key to value; read for the discovery filter and the mapped keys only)
+   * @param tags its tags (key to value: the discovery filter, the mapped keys and the imported host
+   *     tags, ADR-0011 C-347)
+   * @param detailedMonitoring whether {@code Monitoring.State} is {@code enabled} (1-minute
+   *     CloudWatch metrics, ADR-0011 C-347)
    */
   record Ec2Instance(
       String instanceId,
@@ -48,11 +54,32 @@ public interface AwsAccountGateway extends AutoCloseable {
       @Nullable String availabilityZone,
       @Nullable String privateDnsName,
       @Nullable Instant launchTime,
-      Map<String, String> tags) {
+      Map<String, String> tags,
+      boolean detailedMonitoring) {
     public Ec2Instance {
       Objects.requireNonNull(instanceId, "instanceId");
       Objects.requireNonNull(state, "state");
       tags = Map.copyOf(tags);
+    }
+
+    /** An instance with basic monitoring. */
+    public Ec2Instance(
+        String instanceId,
+        String state,
+        @Nullable String instanceType,
+        @Nullable String availabilityZone,
+        @Nullable String privateDnsName,
+        @Nullable Instant launchTime,
+        Map<String, String> tags) {
+      this(
+          instanceId,
+          state,
+          instanceType,
+          availabilityZone,
+          privateDnsName,
+          launchTime,
+          tags,
+          false);
     }
   }
 
@@ -171,10 +198,20 @@ public interface AwsAccountGateway extends AutoCloseable {
 
   /**
    * The metrics of a namespace and name whose dimensions include {@code dimensions} (every page, at
-   * most {@link #MAX_LISTED_METRICS}).
+   * most {@link #MAX_LISTED_METRICS}). A value {@value #ANY_VALUE} asks for the dimension with any
+   * value (ADR-0011 C-347).
    */
   List<ListedMetric> listMetrics(
       String namespace, String metricName, Map<String, String> dimensions);
+
+  /**
+   * {@link #listMetrics(String, String, Map)}, with {@code recentlyActive} only the metrics with
+   * data in the last 3 hours ({@code RecentlyActive=PT3H}: no request for a deleted resource).
+   */
+  default List<ListedMetric> listMetrics(
+      String namespace, String metricName, Map<String, String> dimensions, boolean recentlyActive) {
+    return listMetrics(namespace, metricName, dimensions);
+  }
 
   /** {@code GetMetricData}: the data points of the queries (one call per 500 queries). */
   List<MetricSeries> metricData(List<MetricQuery> queries, Instant start, Instant end);

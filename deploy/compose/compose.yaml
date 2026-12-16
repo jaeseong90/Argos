@@ -66,6 +66,11 @@ services:
       ARGOS_TLS_KEY_FILE: /conf/tls/server.key
       ARGOS_LOG_LEVEL: ${ARGOS_LOG_LEVEL:-INFO}
       ARGOS_TZ_DISPLAY: ${ARGOS_TZ_DISPLAY:-UTC}
+      # The collector packages of the host agent that the server serves at
+      # /downloads/host-agent/<file> for the one-command installation (ADR-0011 C-346): only the
+      # files pinned in deploy/host-agent/install.sh with their SHA-256; an empty directory is fine
+      # (hosts then download them from GitHub).
+      ARGOS_DOWNLOADS_HOST_AGENT_DIR: /opt/argos/downloads/host-agent
       # Retention in days (13 defaults). RAW_STAT and METRIC may differ (WO-28, ADR-0010 C-112); a
       # value set in the UI or API (PUT /api/v1/admin/settings/retention) wins over these.
       ARGOS_RETENTION_XLOG_DAYS: ${ARGOS_RETENTION_XLOG_DAYS:-30}
@@ -91,6 +96,15 @@ services:
       - type: bind
         source: ./drivers
         target: /data/drivers
+        read_only: true
+        bind:
+          create_host_path: true
+      # The collector packages of the host agent (ADR-0011 C-346): the installation bundle puts the
+      # four pinned packages into ./downloads/host-agent (argos-install.sh, offline-bundle.sh load).
+      # Read-only; created empty when missing, and the server answers 404 for a package it lacks.
+      - type: bind
+        source: ./downloads/host-agent
+        target: /opt/argos/downloads/host-agent
         read_only: true
         bind:
           create_host_path: true

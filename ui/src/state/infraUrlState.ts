@@ -2,7 +2,8 @@
 //
 // URL state of the host and Kafka screens (docs/27 §4, ADR-0011 C-335~C-337) and of the
 // administration's integration tabs: the host list's search, source and tag filters (env is the
-// top bar's, the sort is CommonQ `sort`), the Kafka list's search and state filter, and the tab of
+// top bar's, the sort is CommonQ `sort`), the Kafka list's search and state filter, the AWS
+// resource list's search, namespace and account (ADR-0011 C-347), and the tab of
 // Administration > Integrations. Built from the shared field kinds of urlState.ts (docs/15 §4.2) in
 // a file of its own, like the network screens' keys.
 import { HOST_SOURCES } from '../api/hosts';
@@ -43,6 +44,20 @@ export const KafkaListQ = {
 /** One cluster or consumer group: the global keys (charts follow the global range). */
 export const KafkaClusterQ = { ...CommonQ } as const satisfies UrlSchema;
 export const KafkaGroupQ = { ...CommonQ } as const satisfies UrlSchema;
+
+/**
+ * The AWS resource list `/aws/resources` (ADR-0011 C-347): search (`q`, server-side), the
+ * CloudWatch namespace (`namespace`) and the 12-digit AWS account (`account`).
+ */
+export const AwsResourcesQ = {
+  ...CommonQ,
+  q: textField('q'),
+  namespace: textField('namespace'),
+  account: textField('account'),
+} as const satisfies UrlSchema;
+
+/** One AWS resource `/aws/resources/:entityId`: the global keys (charts follow the range). */
+export const AwsResourceQ = { ...CommonQ } as const satisfies UrlSchema;
 
 /** The tabs of Administration > Integrations; `databases` is the database monitoring list. */
 export const INTEGRATION_TABS = ['databases', 'aws', 'kafka', 'hosts'] as const;

@@ -5,8 +5,10 @@
 // `kafka_cluster` and `consumer_group` of a cluster and a group, docs/27 §2.1) over the global
 // range, drawn with the shared uPlot chart. A chart grouped by a label (`state`, `disk_device`,
 // `topic`, `kafka_broker`) draws one line per value, named by the collected value (as text). A
-// metric without series in the range says so instead of drawing an empty frame.
-import { useMemo } from 'react';
+// metric without series in the range says so instead of drawing an empty frame. A set whose
+// charts are optional (the CloudWatch agent's or the CPU credits of a burstable instance, ADR-0011
+// C-347) leaves out the charts without series (`hideEmpty`) and says so once when none has any.
+import { useMemo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -38,10 +40,17 @@ export interface InfraChartSpec {
   readonly unit: ValueUnit;
   /** One line per value of this label, or one line in all. */
   readonly groupBy?: string;
+  /** One line per combination of these labels' values (at most four); instead of `groupBy`. */
+  readonly groupByKeys?: readonly string[];
   /** Values of `groupBy` left out (the idle CPU state). */
   readonly hide?: readonly string[];
   readonly time: TimeAggregation;
   readonly space: SpaceAggregation;
+}
+
+/** The labels a chart draws one line per value of. */
+function groupKeys(spec: InfraChartSpec): readonly string[] {
+  return spec.groupByKeys ?? (spec.groupBy === undefined ? [] : [spec.groupBy]);
 }
 
 /** The metrics request of a set of charts (the first ten). */
@@ -58,7 +67,7 @@ export function infraChartRequest(
       filters: { ...filters },
       time_aggregation: spec.time,
       space_aggregation: spec.space,
-      ...(spec.groupBy === undefined ? {} : { group_by: [spec.groupBy] }),
+      ...(groupKeys(spec).length === 0 ? {} : { group_by: [...groupKeys(spec)] }),
     })),
   );
 }
@@ -75,8 +84,11 @@ export function infraChartData(
   const hidden = new Set(spec.hide ?? []);
   const series: ChartSeries[] = [];
   result.series.forEach((line, index) => {
-    const raw = spec.groupBy === undefined ? undefined : line.group[spec.groupBy];
-    const group = raw === undefined ? null : String(raw);
+    const values = groupKeys(spec)
+      .map((key) => line.group[key])
+      .filter((value) => value !== undefined)
+      .map((value) => String(value));
+    const group = values.length === 0 ? null : values.join(' · ');
     if (group !== null && hidden.has(group)) {
       return;
     }
@@ -108,6 +120,8 @@ export function InfraCharts({
   range,
   refetchMs,
   syncKey,
+  hideEmpty = false,
+  emptyNote,
   'data-testid': testId,
 }: {
   readonly specs: readonly InfraChartSpec[];
@@ -115,6 +129,10 @@ export function InfraCharts({
   readonly range: MetricRange;
   readonly refetchMs?: number;
   readonly syncKey?: string;
+  /** Leave out the charts without series in the range. */
+  readonly hideEmpty?: boolean;
+  /** Shown instead when `hideEmpty` leaves no chart. */
+  readonly emptyNote?: ReactNode;
   readonly 'data-testid': string;
 }) {
   const { t } = useTranslation(['common', 'infra']);
@@ -122,36 +140,55 @@ export function InfraCharts({
   const query = useMetricQuery(body, refetchMs);
   return (
     <ReadState query={query} variant="chart" data-testid={testId}>
-      {(answer) => (
-        <div className="infra-grid-2" data-testid={testId}>
-          {specs.map((spec) => {
-            const data = infraChartData(
-              spec,
-              answer.data.results.find((result) => result.id === spec.id),
-            );
-            return (
-              <Card key={spec.id} title={spec.title} compact data-testid={`${testId}-${spec.id}`}>
-                {query.isFetching && data === null ? (
-                  <LoadingState variant="chart" />
-                ) : data === null || !hasValues(data) ? (
-                  <p className="infra-muted" data-testid={`${testId}-${spec.id}-empty`}>
-                    {t('infra:chart.noData')}
-                  </p>
-                ) : (
-                  <TimeSeriesChart
-                    title={spec.title}
-                    ts={data.ts}
-                    series={data.series}
-                    range={range}
-                    height={150}
-                    {...(syncKey === undefined ? {} : { syncKey })}
-                  />
-                )}
-              </Card>
-            );
-          })}
-        </div>
-      )}
+      {(answer) => {
+        const shown = hideEmpty
+          ? specs.filter((spec) =>
+              hasValues(
+                infraChartData(
+                  spec,
+                  answer.data.results.find((result) => result.id === spec.id),
+                ),
+              ),
+            )
+          : specs;
+        if (shown.length === 0 && hideEmpty) {
+          return (
+            <p className="infra-muted" data-testid={`${testId}-none`}>
+              {emptyNote ?? t('infra:chart.noData')}
+            </p>
+          );
+        }
+        return (
+          <div className="infra-grid-2" data-testid={testId}>
+            {shown.map((spec) => {
+              const data = infraChartData(
+                spec,
+                answer.data.results.find((result) => result.id === spec.id),
+              );
+              return (
+                <Card key={spec.id} title={spec.title} compact data-testid={`${testId}-${spec.id}`}>
+                  {query.isFetching && data === null ? (
+                    <LoadingState variant="chart" />
+                  ) : data === null || !hasValues(data) ? (
+                    <p className="infra-muted" data-testid={`${testId}-${spec.id}-empty`}>
+                      {t('infra:chart.noData')}
+                    </p>
+                  ) : (
+                    <TimeSeriesChart
+                      title={spec.title}
+                      ts={data.ts}
+                      series={data.series}
+                      range={range}
+                      height={150}
+                      {...(syncKey === undefined ? {} : { syncKey })}
+                    />
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+        );
+      }}
     </ReadState>
   );
 }

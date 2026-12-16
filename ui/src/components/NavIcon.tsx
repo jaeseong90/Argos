@@ -51,6 +51,8 @@ export const NAV_ICON_NAMES = [
   // Hosts and Kafka (docs/27 §4, ADR-0011 C-336, C-335).
   'hosts',
   'kafka',
+  // AWS resources (docs/27 §3.1.8, ADR-0011 C-347).
+  'aws-resources',
   'alerts',
   'slos',
   'incidents',

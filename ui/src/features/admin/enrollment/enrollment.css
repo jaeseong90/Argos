@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+/* The one-command installation: command, counter, uses (ADR-0011 C-346, docs/15 §9.10). */
+
+.enroll-created,
+.enroll-command,
+.enroll-live,
+.enroll-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.enroll-command {
+  gap: var(--space-2);
+}
+
+.enroll-counter {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.enroll-counter__value {
+  margin: 0;
+  color: var(--color-text);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.enroll-counter__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.enroll-state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.enroll-state__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--status-unknown);
+}
+
+.enroll-state[data-state='active'] .enroll-state__dot {
+  background: var(--status-up);
+}
+
+.enroll-state[data-state='revoked'] .enroll-state__dot {
+  background: var(--status-down);
+}
+
+.enroll-uses-wrap {
+  overflow-x: auto;
+}
+
+.enroll-uses {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+
+.enroll-uses th,
+.enroll-uses td {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.enroll-uses th {
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.enroll-link-button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary-text);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.enroll-link-button:focus-visible,
+.enroll-toggle:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+.enroll-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.enroll-toggle__mark {
+  display: inline-block;
+  width: 0;
+  height: 0;
+  border-top: 4px solid transparent;
+  border-bottom: 4px solid transparent;
+  border-inline-start: 5px solid currentcolor;
+  transition: transform 0.15s ease;
+}
+
+.enroll-toggle[aria-expanded='true'] .enroll-toggle__mark {
+  transform: rotate(90deg);
+}
+
+.enroll-expanded {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.enroll-recommended {
+  margin-inline-start: var(--space-2);
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--status-up-bg);
+  color: var(--status-up-text);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
+
+.enroll-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.enroll-active-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding-inline-start: var(--space-4);
+}

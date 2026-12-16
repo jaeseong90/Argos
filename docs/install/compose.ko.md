@@ -32,7 +32,9 @@ sudo ./argos-install.sh --domain argos.example.com --cert fullchain.pem --key pr
    덮습니다), 키가 인증서와 짝이어야 하고, 만료되지 않아야 하며(30일 안이면 경고), 첫 인증서가 CA가
    아니어야 하고, 중간 CA 인증서가 있어야 합니다(서버 인증서 하나뿐이면 경고. Java 에이전트에는 필요하니
    `--chain <file>`로 더하세요). PEM 키(PKCS#1, SEC1, PKCS#8, 암호화하지 않은 것)는 PKCS#8로 바꿉니다.
-3. 서버 이미지를 적재합니다(스크립트 옆의 `argos-server-image.tar.gz` 또는 `--image-tar`).
+3. 서버 이미지를 적재합니다(스크립트 옆의 `argos-server-image.tar.gz` 또는 `--image-tar`). 번들의
+   호스트 에이전트 수집기 패키지(`host-agent/`)는 `deploy/compose/downloads/host-agent/`에 두어 서버가
+   [명령 한 줄 호스트 설치](host-agent.ko.md#명령-한-줄로-설치-권장-adr-0011-c-346)에 줍니다.
 4. 공개 URL `https://<domain>`, `8080`은 `127.0.0.1`로 `argos-env-init.sh`를 실행하고 `.env`에
    `ARGOS_PROXY=true`와 `ARGOS_TZ_DISPLAY`(`--tz`)를 씁니다.
 5. 인증서를 에이전트 gRPC 포트용(`tls/server.crt` 체인 포함, `tls/server.key` `0600` uid `10001`)과
@@ -222,13 +224,23 @@ ClickHouse와 PostgreSQL 이미지는 `deploy/clickhouse/image.properties`, `dep
 deploy/compose/offline-bundle.sh bundle
 ```
 
-`build/bundle/argos-<version>.tar.gz`(약 250MB)를 쓰고 SHA-256을 출력합니다. 풀면
-`argos-<version>/` 아래에 `argos-install.sh`, `argos-server-image.tar.gz`(`docker save`, gzip),
-`argos-agent-<version>.tar.gz`, 커밋된 `deploy/` 트리(빠진 `deploy/` 아래 로컬 변경은 경고로 알림),
+`build/bundle/argos-<version>.tar.gz`(약 250MB, 호스트 에이전트 수집기 패키지 4개를 더하면 수백 MB 더)를
+쓰고 SHA-256을 출력합니다. 풀면 `argos-<version>/` 아래에 `argos-install.sh`, `argos-server-image.tar.gz`(`docker save`, gzip),
+`argos-agent-<version>.tar.gz`, `host-agent/`(`deploy/host-agent/install.sh`가 고정한 OpenTelemetry
+Collector contrib 패키지 4개: amd64·arm64의 rpm·tar.gz), 커밋된 `deploy/` 트리(빠진 `deploy/` 아래 로컬 변경은 경고로 알림),
 `README`, `SHA256SUMS`가 있고, `argos-install.sh`는 무엇이든 바꾸기 전에 `SHA256SUMS`를 검사합니다.
 Argos 호스트로 복사하고(예: `scp`), 풀기 전에 아카이브의 SHA-256(`sha256sum argos-<version>.tar.gz`)을
 빌드가 출력한 값과 비교하세요. 아카이브 안의 `SHA256SUMS`는 파일끼리 맞는다는 것만 보여 줍니다. ClickHouse, PostgreSQL, nginx 이미지는 들어 있지 않습니다.
 호스트가 Docker Hub에서 내려받습니다.
+
+빌드 장비는 수집기 패키지를 `deploy/host-agent/install.sh`가 가리키는 GitHub 릴리스에서 HTTPS로 받고,
+고정 SHA-256과 다른 것이 있으면 멈춥니다(종료 코드 `1`). 빌드 장비에 인터넷이 없으면 네 파일이 든
+디렉터리를 `--host-agent-packages <dir>`로 줍니다(빠진 파일은 종료 코드 `2`). `--no-host-agent-packages`면
+넣지 않습니다(호스트가 명령 한 줄 설치 때 GitHub에서 받음). `argos-install.sh`는 패키지를
+`deploy/compose/downloads/host-agent/`(root, 파일 `0644`)에 두고, `compose.yaml`이 그곳을 서버에 읽기
+전용으로 붙입니다(`ARGOS_DOWNLOADS_HOST_AGENT_DIR`). 서버는 고정 이름·고정 SHA-256인 파일만 줍니다.
+디렉터리가 없어도 스택은 전처럼 시작합니다(패키지 요청에는 `404`). 번들 없이 설치했다면 네 파일을 그
+디렉터리에 손으로 복사해도 됩니다.
 
 ### 인터넷이 없는 호스트
 
@@ -241,12 +253,14 @@ deploy/compose/offline-bundle.sh save
 
 `build/offline-bundle/argos-offline-<version>/`에 서버 이미지, 다이제스트로 고정된 ClickHouse·
 PostgreSQL·nginx 이미지(linux/amd64), `deploy.tar`(커밋된 `deploy/` 디렉터리), 에이전트 jar,
-`SHA256SUMS`를 씁니다(약 650 MB). 디렉터리 전체를 Argos 호스트로 복사한 뒤 그곳에서 실행합니다.
+호스트 에이전트 수집기 패키지(`host-agent/`, 옵션은 `bundle`과 같음), `SHA256SUMS`를 씁니다(수집기 패키지 없이 약 650 MB). 디렉터리 전체를 Argos 호스트로 복사한 뒤 그곳에서 실행합니다.
 
 ```sh
 sudo ./offline-bundle.sh load            # /opt/argos에 풀기, 바꾸려면 --dest <dir>
 cd /opt/argos/deploy/compose
 ```
+
+`load`는 수집기 패키지도 `deploy/compose/downloads/host-agent/`에 둡니다.
 
 `load`는 체크섬을 검사하고, 이미지를 불러오고, 고정된 참조가 모두 pull 없이 풀리는지 확인합니다.
 containerd 이미지 저장소를 쓰는 Docker Engine이 필요합니다(Docker Engine 29 신규 설치의 기본값,
@@ -1361,6 +1375,106 @@ AWS 계정 연결을 만들면 Argos가 고른 리전의 EC2 인스턴스와 프
 - 수집 중에 상한을 넘게 된 연결은 상태 검사는 계속하고 CloudWatch 지표는 상한이 감당하는 만큼만 요청한다. 장애를 여는 알림의 지표(MSK 컨트롤러, 오프라인·min ISR 미달 파티션, 감시 클러스터 유입)가 먼저, 다른 알림 템플릿의 지표가 다음, 나머지가 마지막이며 순서는 고정이다. 연결은 `cost.status` `cost_limited`와 추정·상한·빠진 수를 보여 주고, 서버 로그에 변경마다 경고 1줄, 서버 지표 `argos_aws_cost_limited{account}`가 1이 된다. 전부 수집하려면 상한을 올리거나 태그 필터를 좁힌다. 서버 지표 `argos_aws_cloudwatch_metrics_requested_total`이 요청한 수를 센다.
 - Argos는 고른 리전의 `ec2`·`kafka`·`monitoring`·`sts`만 HTTPS로 부르고, 프록시는 위 RDS CloudWatch 지표와 같은 설정을 따른다. MSK Serverless는 지원하지 않는다.
 - 문제는 리전·서비스(`ec2`·`msk`·`cloudwatch`)마다 이유, 힌트, 빠진 IAM 작업과 함께 보인다.
+
+#### CloudWatch 깊이: 점, 에이전트 지표, 추가 지표, 태그
+
+- **점은 한 번씩 모두.** 폴마다 마지막으로 쓴 점 뒤의 완성된 CloudWatch 점을 모두 쓴다. 기간은 끝난 뒤 정착 시간(기본 3분, 연결에서 1~15분)이 지나야 쓰므로 늦게 오는 CloudWatch 점이 잘리지 않는다. 서버를 다시 띄우거나 폴이 실패한 뒤에는 다음 폴이 빈 구간을 최대 3시간까지 메운다.
+- **기간.** `auto`(기본)는 상세 모니터링이 켜진 인스턴스에서 1분 점을, 나머지에서 5분 점을 읽는다. `60`이나 `300`으로 고정할 수 있다. 기간은 비용을 바꾸지 않고(CloudWatch는 요청한 지표 수로 과금) CloudWatch 주기가 바꾼다.
+- **EC2 지표.** CPU·네트워크·디스크에 더해 초당 패킷 수(in·out), EBS IO·바이트 잔량(버스트 Nitro 볼륨), t 계열의 CPU 크레딧 사용량·잉여 잔량을 읽는다. 인스턴스당 11개, t 계열은 3개 더.
+- **CloudWatch 에이전트.** 인스턴스에 CloudWatch 에이전트가 있으면 에이전트 네임스페이스(기본 `CWAgent`, 빈 값이면 끔)에서 `mem_used_percent`·`swap_used_percent`·`disk_used_percent`·`disk_inodes_free`(남은 아이노드 수)를 같은 호스트로 읽는다. 디스크는 마운트 경로별(인스턴스당 16개). 에이전트가 지표에 인스턴스 id를 붙여야 한다.
+
+  ```json
+  {
+    "metrics": {
+      "namespace": "CWAgent",
+      "append_dimensions": { "InstanceId": "${aws:InstanceId}" },
+      "metrics_collected": {
+        "mem": { "measurement": ["mem_used_percent"] },
+        "swap": { "measurement": ["swap_used_percent"] },
+        "disk": { "measurement": ["used_percent", "inodes_free"], "resources": ["*"] }
+      }
+    }
+  }
+  ```
+
+  `InstanceId`가 없는 에이전트는 경고 `cwagent_no_instance_id`를 보이고 건너뛴다. 알림 템플릿 `ec2_disk_full`(장애 선언)·`ec2_memory_high`가 이 지표를 쓰고, 호스트가 다운이면 억제된다.
+- **추가 지표.** 아무 CloudWatch 네임스페이스·지표·통계를 차원 조건(`이름=값`, 아무 값은 `이름=*`)과 함께 최대 50개 넣는다. 미리 설정이 Application·Network Load Balancer, NAT 게이트웨이, EBS 볼륨, SQS 큐, Lambda 함수의 흔한 항목을 채운다. 시리즈는 `aws_cw_<namespace>_<metric>`(예: `aws_cw_applicationelb_requestcount`)으로, 자원 차원 값(로드 밸런서·큐·함수)으로 이름 지은 새 `aws_resource` 엔터티에 저장된다. `InstanceId` 차원이 있으면 그 EC2 호스트에 저장되고, 나머지 차원은 라벨이 된다. 항목당 500개·연결당 5,000개까지 읽고(`extra_metrics_capped`), 비용 상한에 닿으면 추가 지표를 먼저 뺀다. `aws_resource` 엔터티는 연결의 팀이 보고, 팀이 없으면 관리자만 본다. API는 `GET /api/v1/aws/resources`.
+- **태그.** 기본으로 EC2 태그가 모두 호스트 태그가 된다(최대 50개, `aws:` 키는 제외). 키 glob(예: `secret*`, `*-owner-email`)으로 빼거나, 가져오기를 끄면 env·팀·이름 태그만 남는다.
+- **VPC 엔드포인트.** VPC 인터페이스 엔드포인트로 AWS에 닿으려면 서비스(`monitoring`·`ec2`·`sts`·`kafka`)마다, 필요하면 리전마다 엔드포인트 URL을 준다. 예: `https://vpce-0a1b2c3d4e5f.monitoring.ap-northeast-2.vpce.amazonaws.com`. 그 서비스의 AWS 엔드포인트 이름만 받는다(https, 포트 443, 경로 없음). 엔드포인트의 사설 DNS가 켜져 있으면 덮어쓰기가 필요 없다.
+- **수집 상태.** Argos는 1분마다 연결·리전·항목(`ec2`·`msk`·`cloudwatch`·`cwagent`·`extra_metrics`)별로 `aws_collection_ok`(1 또는 0)를 쓴다. 알림 템플릿 `aws_collection_failing`은 한 항목이 15분 동안 되지 않으면 경고한다. 예: 키 만료, 권한 회수, 비용 상한으로 요청할 것이 없을 때.
+
+#### AWS 계정마다 역할(external ID, CloudFormation, 여러 계정)
+
+Argos는 연결마다 external ID를 보여 준다(연결을 만들 때 만든 무작위 UUID, 연결에서 다시 만들거나 직접 입력할 수 있다). Argos가 맡는 역할의 신뢰 정책에 넣으면 이 연결만 그 역할을 맡을 수 있다.
+
+1. Argos가 쓰는 주체를 확인한다. 액세스 키의 IAM 사용자, 또는 서버가 도는 EC2 인스턴스·ECS 작업의 역할이다. 그 주체가 역할을 맡도록 허용한다. 예:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": "sts:AssumeRole",
+         "Resource": "arn:aws:iam::*:role/ArgosReadOnly"
+       }
+     ]
+   }
+   ```
+
+2. 지켜볼 계정마다 이 CloudFormation 템플릿으로 역할을 만든다(AWS 콘솔 > CloudFormation > 스택 생성, 또는 `aws cloudformation deploy --template-file argos-role.yaml --stack-name argos-read-only --capabilities CAPABILITY_NAMED_IAM --parameter-overrides ArgosPrincipalArn=<주체 ARN> ExternalId=<external ID>`).
+
+   ```yaml
+   AWSTemplateFormatVersion: "2010-09-09"
+   Description: Read-only role for Argos (EC2, MSK and CloudWatch metrics)
+   Parameters:
+     ArgosPrincipalArn:
+       Type: String
+       Description: ARN of the IAM user or role the Argos server runs as
+     ExternalId:
+       Type: String
+       Description: The external ID shown on the Argos connection
+       MinLength: 2
+   Resources:
+     ArgosReadOnlyRole:
+       Type: AWS::IAM::Role
+       Properties:
+         RoleName: ArgosReadOnly
+         MaxSessionDuration: 3600
+         AssumeRolePolicyDocument:
+           Version: "2012-10-17"
+           Statement:
+             - Effect: Allow
+               Principal:
+                 AWS: !Ref ArgosPrincipalArn
+               Action: sts:AssumeRole
+               Condition:
+                 StringEquals:
+                   sts:ExternalId: !Ref ExternalId
+         Policies:
+           - PolicyName: ArgosAwsAccountRead
+             PolicyDocument:
+               Version: "2012-10-17"
+               Statement:
+                 - Effect: Allow
+                   Action:
+                     - ec2:DescribeInstances
+                     - ec2:DescribeInstanceStatus
+                     - kafka:ListClustersV2
+                     - kafka:DescribeClusterV2
+                     - kafka:ListNodes
+                     - cloudwatch:ListMetrics
+                     - cloudwatch:GetMetricData
+                   Resource: "*"
+   Outputs:
+     RoleArn:
+       Value: !GetAtt ArgosReadOnlyRole.Arn
+   ```
+
+3. 계정마다 연결을 하나씩 더한다. 스택 출력의 역할 ARN, external ID, 1단계의 접속 방식을 넣고 "시험"을 누르면 역할이 속한 12자리 계정이 보인다.
+
+AWS Organizations의 계정이 많으면 관리 계정에서 같은 템플릿을 StackSet으로 배포한다(서비스 관리 권한, 지켜볼 조직 단위). StackSet은 모든 계정에 `ExternalId` 값 하나를 쓰므로 그 값을 각 연결의 external ID로 직접 입력한다. 연결마다 팀을 주면 그 계정 담당자가 자원을 본다.
+
 
 ## 17. 상황판 화면과 알림 소리
 

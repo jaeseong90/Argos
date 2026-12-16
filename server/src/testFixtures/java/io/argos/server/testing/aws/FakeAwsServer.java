@@ -340,6 +340,8 @@ public final class FakeAwsServer implements AutoCloseable {
   private final Map<String, Ec2Instance> ec2 = new ConcurrentHashMap<>();
   private final Map<String, MskCluster> msk = new ConcurrentHashMap<>();
   private final List<ListedMetric> listed = new CopyOnWriteArrayList<>();
+  private final Set<String> detailedMonitoring = ConcurrentHashMap.newKeySet();
+  private final List<String> listMetricsCalls = new CopyOnWriteArrayList<>();
   private final Set<String> denied = ConcurrentHashMap.newKeySet();
   private final Map<String, Deque<Fault>> faults = new ConcurrentHashMap<>();
   private final List<Request> requests = new CopyOnWriteArrayList<>();
@@ -461,6 +463,23 @@ public final class FakeAwsServer implements AutoCloseable {
   public FakeAwsServer ec2(Ec2Instance i) {
     ec2.put(i.instanceId(), i);
     return this;
+  }
+
+  /**
+   * Turns on detailed (one-minute) monitoring of an EC2 instance: {@code DescribeInstances} answers
+   * {@code Monitoring.State enabled} for it ({@code disabled} for the others).
+   */
+  public FakeAwsServer detailedMonitoring(String instanceId) {
+    detailedMonitoring.add(instanceId);
+    return this;
+  }
+
+  /**
+   * The {@code ListMetrics} requests so far, {@code <namespace>/<metric>} with {@code " recent"}
+   * when {@code RecentlyActive} was {@code PT3H}.
+   */
+  public List<String> listMetricsCalls() {
+    return List.copyOf(listMetricsCalls);
   }
 
   /** Removes an EC2 instance (as if it was gone from the account). */
@@ -846,11 +865,15 @@ public final class FakeAwsServer implements AutoCloseable {
     Map<String, Object> in = (Map<String, Object>) Cbor.decode(body);
     String namespace = (String) in.get("Namespace");
     String name = (String) in.get("MetricName");
-    Map<String, String> filter = new LinkedHashMap<>();
+    listMetricsCalls.add(
+        namespace + "/" + name + ("PT3H".equals(in.get("RecentlyActive")) ? " recent" : ""));
+    // A filter with a name only matches any value of the dimension (null here).
+    Map<String, @Nullable String> filter = new LinkedHashMap<>();
     if (in.get("Dimensions") instanceof List<?> dl) {
       for (Object d : dl) {
         Map<String, Object> dm = (Map<String, Object>) d;
-        filter.put(String.valueOf(dm.get("Name")), String.valueOf(dm.get("Value")));
+        Object v = dm.get("Value");
+        filter.put(String.valueOf(dm.get("Name")), v == null ? null : String.valueOf(v));
       }
     }
     List<Object> metrics = new ArrayList<>();
@@ -860,8 +883,9 @@ public final class FakeAwsServer implements AutoCloseable {
         continue;
       }
       boolean match = true;
-      for (Map.Entry<String, String> f : filter.entrySet()) {
-        if (!f.getValue().equals(m.dimensions().get(f.getKey()))) {
+      for (Map.Entry<String, @Nullable String> f : filter.entrySet()) {
+        String have = m.dimensions().get(f.getKey());
+        if (have == null || (f.getValue() != null && !f.getValue().equals(have))) {
           match = false;
         }
       }
@@ -937,6 +961,10 @@ public final class FakeAwsServer implements AutoCloseable {
           .append("<placement>")
           .append(tag("availabilityZone", i.availabilityZone()))
           .append("</placement>")
+          .append("<monitoring>")
+          .append(
+              tag("state", detailedMonitoring.contains(i.instanceId()) ? "enabled" : "disabled"))
+          .append("</monitoring>")
           .append("<tagSet>")
           .append(tags)
           .append("</tagSet>")

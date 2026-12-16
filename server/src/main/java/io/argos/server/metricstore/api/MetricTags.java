@@ -38,7 +38,9 @@ public final class MetricTags {
           "interface",
           "kafka_cluster",
           "kafka_broker",
-          "consumer_group");
+          "consumer_group",
+          // ADR-0011 C-347: the name of a CloudWatch resource of an AWS account connection.
+          "aws_resource");
 
   /** A tag or label key. */
   public static final Pattern KEY = Pattern.compile("[a-z_][a-z0-9_]{0,31}");

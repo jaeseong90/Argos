@@ -97,14 +97,19 @@ class AwsAccountRulesTest {
   @Test
   @DisplayName(
       "T-SV-641 the monthly estimate is metrics per poll x polls in 30 days x USD 0.01 per 1,000:"
-          + " EC2 7 per instance (+1 for t-family), MSK 4 per cluster, 12 per broker, 3 per lag pair")
+          + " EC2 11 per instance (+3 for t-family, C-347), MSK 4 per cluster, 12 per broker, 3"
+          + " per lag pair, one per CloudWatch agent and extra metric series")
   void cost() {
     AwsCost.Inventory i = new AwsCost.Inventory(10, 2, 1, 3, 5);
-    assertThat(i.metricsPerPoll()).isEqualTo(10 * 7 + 2 + 4 + 3 * 12 + 5 * 3);
-    // 127 metrics every 300 s: 8,640 polls a month, 1,097,280 metrics, USD 10.97.
-    assertThat(AwsCost.monthlyMetrics(i, 300)).isEqualTo(127L * 8640);
-    assertThat(AwsCost.monthlyUsd(i, 300)).isEqualTo(10.97);
-    assertThat(AwsCost.monthlyUsd(i, 60)).isEqualTo(54.86);
+    assertThat(i.metricsPerPoll()).isEqualTo(10 * 11 + 2 * 3 + 4 + 3 * 12 + 5 * 3);
+    // 171 metrics every 300 s: 8,640 polls a month, 1,477,440 metrics, USD 14.77.
+    assertThat(AwsCost.monthlyMetrics(i, 300)).isEqualTo(171L * 8640);
+    assertThat(AwsCost.monthlyUsd(i, 300)).isEqualTo(14.77);
+    assertThat(AwsCost.monthlyUsd(i, 60)).isEqualTo(73.87);
+    AwsCost.Inventory deep = new AwsCost.Inventory(10, 2, 1, 3, 5, 40, 25);
+    assertThat(deep.metricsPerPoll()).isEqualTo(171 + 40 + 25);
+    assertThat(deep.plus(deep).extraSeries()).isEqualTo(50);
+    assertThat(deep.plus(deep).cwagentSeries()).isEqualTo(80);
     assertThat(AwsCost.monthlyUsd(AwsCost.Inventory.EMPTY, 60)).isZero();
     assertThat(i.plus(new AwsCost.Inventory(1, 0, 0, 0, 0)).instances()).isEqualTo(11);
     assertThat(AwsCost.burstable("t3.micro")).isTrue();

@@ -264,6 +264,47 @@
       "silentCount_one": "설정된 소스 {{formatted}}개가 지금 아무것도 보내지 않습니다. 경로, 로컬 정책, 파일 권한을 확인하세요.",
       "silentCount_other": "설정된 소스 {{formatted}}개가 지금 아무것도 보내지 않습니다. 경로, 로컬 정책, 파일 권한을 확인하세요.",
       "truncated": "앞쪽 소스만 표시합니다."
+    },
+    "cw": {
+      "title": "CloudWatch",
+      "secondaryTitle": "CloudWatch(AWS 계정에서)",
+      "source": "출처: CloudWatch(주기 {{period}}초, 몇 분 늦게 도착)",
+      "sourceUnknown": "출처: CloudWatch(주기 60초 또는 300초, 몇 분 늦게 도착)",
+      "show": "CloudWatch 차트 보기",
+      "hide": "CloudWatch 차트 숨기기",
+      "secondaryHelp": "위의 호스트 에이전트 차트가 기본 수치입니다. 아래는 같은 인스턴스를 CloudWatch가 보고한 값으로, 비교용입니다.",
+      "group": {
+        "compute": "CPU와 네트워크",
+        "ebs": "EBS 볼륨",
+        "credits": "CPU 크레딧(버스터블 인스턴스)",
+        "agent": "메모리와 디스크(CloudWatch 에이전트)"
+      },
+      "none": {
+        "compute": "이 범위에 이 인스턴스의 CloudWatch CPU·네트워크 값이 없습니다.",
+        "ebs": "이 범위에 이 인스턴스의 CloudWatch EBS 값이 없습니다.",
+        "credits": "이 범위에 CPU 크레딧 값이 없습니다.",
+        "agent": "CloudWatch 에이전트 지표가 없습니다. 메모리와 디스크를 보려면 인스턴스에 CloudWatch 에이전트를 설치하고 차원에 InstanceId를 넣으세요."
+      },
+      "chart": {
+        "cpu": "CPU 사용률",
+        "netIn": "네트워크 수신",
+        "netOut": "네트워크 송신",
+        "packetsIn": "수신 패킷",
+        "packetsOut": "송신 패킷",
+        "ebsReadBytes": "EBS 읽기",
+        "ebsWriteBytes": "EBS 쓰기",
+        "ebsReadOps": "EBS 읽기 작업",
+        "ebsWriteOps": "EBS 쓰기 작업",
+        "ebsIoBalance": "EBS I/O 잔량",
+        "ebsByteBalance": "EBS 바이트 잔량",
+        "creditBalance": "CPU 크레딧 잔량",
+        "creditUsage": "사용한 CPU 크레딧",
+        "surplusCredits": "초과 크레딧 잔량",
+        "memory": "메모리 사용",
+        "swap": "스왑 사용",
+        "diskUsed": "경로별 디스크 사용",
+        "inodesFree": "경로별 남은 inode"
+      }
     }
   },
   "hosts": {
@@ -481,7 +522,9 @@
       "ec2": "EC2",
       "msk": "MSK",
       "cloudwatch": "CloudWatch",
-      "sts": "자격 확인"
+      "sts": "자격 확인",
+      "cwagent": "CloudWatch 에이전트",
+      "extra_metrics": "추가 지표"
     },
     "status": {
       "ok": "정상",
@@ -499,7 +542,12 @@
     "health": {
       "title": "상태",
       "none": "아직 확인하지 않았습니다.",
-      "serverless_other": "서버리스 MSK 클러스터 {{count}}개는 감시하지 않습니다."
+      "serverless_other": "서버리스 MSK 클러스터 {{count}}개는 감시하지 않습니다.",
+      "lastOk": "마지막 성공",
+      "neverOk": "아직 성공 없음",
+      "checked": "확인",
+      "found": "인스턴스 {{instances}}개, MSK 클러스터 {{clusters}}개, CloudWatch 에이전트 시계열 {{cwagent}}개, 추가 지표 시계열 {{extra}}개: 수집당 지표 {{metrics}}개.",
+      "costLimitReason": "월 CloudWatch 비용 상한에 도달: 일부 지표를 읽지 않음"
     },
     "policy": {
       "title": "읽기 전용 IAM 정책",
@@ -531,7 +579,6 @@
       "secretKeep": "비밀 키가 저장되어 있습니다. 비워 두면 유지합니다.",
       "roleArn": "맡을 역할(선택)",
       "roleArnHelp": "arn:aws:iam::<계정>:role/<이름>. 키와 다른 계정일 때.",
-      "externalId": "외부 ID(선택)",
       "regions": "리전",
       "regionsHelp": "최대 10개, 쉼표로 구분. 예: ap-northeast-2, us-east-1.",
       "services": "서비스",
@@ -565,11 +612,160 @@
         "secretRequired": "비밀 액세스 키를 넣으세요.",
         "secretFormat": "비밀 액세스 키는 40자입니다.",
         "roleArn": "역할 ARN은 arn:aws:iam::123456789012:role/name 형식입니다.",
-        "externalIdNeedsRole": "외부 ID에는 맡을 역할이 필요합니다.",
         "tags": "태그는 한 줄에 Key=Value로 적으세요.",
         "interval": "60~3600 사이의 정수 초를 넣으세요.",
         "costLimit": "1~10000 USD 사이의 상한을 넣으세요.",
         "server": "서버가 이 값을 거부했습니다({{reason}})."
+      }
+    },
+    "depth": {
+      "error": {
+        "required": "필수입니다.",
+        "invalid": "올바른 값이 아닙니다.",
+        "tooMany": "값이 너무 많습니다.",
+        "sum_only": "초당 값은 Sum 통계에서만 씁니다.",
+        "not_in_dimensions": "이 항목의 차원 이름 중 하나여야 합니다.",
+        "name_conflict": "다른 항목이 같은 지표 이름으로 저장합니다. 한쪽에 이름을 따로 주세요.",
+        "https_required": "https URL을 쓰세요.",
+        "host_not_allowed": "호스트는 이 서비스의 AWS 엔드포인트 이름이어야 합니다(위 규칙 참고).",
+        "port_not_allowed": "포트는 443만 됩니다.",
+        "path_not_allowed": "호스트만 쓰세요. 경로, 쿼리, 프래그먼트, 사용자 이름은 안 됩니다.",
+        "not_in_regions": "연결의 리전 중 하나나 모든 리전을 고르세요.",
+        "duplicate": "서비스와 리전마다 엔드포인트는 하나입니다.",
+        "not_found": "고른 팀이 더는 없습니다. 다시 고르세요.",
+        "out_of_range": "범위를 벗어났습니다."
+      },
+      "collection": {
+        "title": "수집",
+        "help": "EC2 인스턴스와 CloudWatch 에이전트의 CloudWatch 값을 읽는 방식입니다.",
+        "period": "주기",
+        "periods": {
+          "auto": "자동",
+          "60": "60초",
+          "300": "300초"
+        },
+        "periodHelp": {
+          "auto": "세부 모니터링을 켠 인스턴스는 60초, 나머지는 300초.",
+          "60": "인스턴스에 세부 모니터링이 켜져 있어야 합니다(인스턴스마다 AWS 요금). 없으면 값이 5분 간격으로 남습니다. 요청 비용은 300초와 같습니다.",
+          "300": "기본 모니터링: 5분마다 값 하나, 모니터링 자체의 AWS 요금 없음."
+        },
+        "settle": "안정 대기(분)",
+        "settleHelp": "CloudWatch는 주기의 값을 늦게 채웁니다. Argos는 주기가 끝나고 이만큼 기다린 뒤 값을 씁니다(1~15, 기본 3). 짧으면 알림이 빠르지만 덜 찬 값을 쓸 수 있습니다.",
+        "settleError": "1~15 사이의 분을 정수로 넣으세요.",
+        "pollHint": "{{interval}}초마다 읽습니다(위 CloudWatch 간격). 간격이 짧을수록 알림이 빠르고 비용은 반비례로 늡니다(간격이 절반이면 비용은 두 배).",
+        "pollHintNone": "CloudWatch 간격이 짧을수록 알림이 빠르고 비용은 반비례로 늡니다(간격이 절반이면 비용은 두 배)."
+      },
+      "cwagent": {
+        "title": "CloudWatch 에이전트",
+        "help": "Argos 호스트 에이전트가 없는 EC2 호스트용: 인스턴스의 CloudWatch 에이전트가 보내는 메모리 사용률, 스왑 사용률, 마운트 경로별 디스크 사용률과 남은 inode. 시계열이 호스트에 붙으려면 에이전트가 InstanceId 차원(append_dimensions)을 붙여야 합니다.",
+        "namespace": "네임스페이스",
+        "on": "켜짐: 이 네임스페이스의 지표를 읽습니다(시계열마다 수집당 지표 하나).",
+        "off": "꺼짐: CloudWatch 에이전트 지표를 읽지 않습니다. 읽으려면 네임스페이스(기본 CWAgent)를 넣으세요.",
+        "error": "영문자, 숫자, . - _ / # : 만 씁니다(최대 255자). 예: CWAgent."
+      },
+      "extra": {
+        "title": "추가 지표",
+        "help": "로드 밸런서, NAT 게이트웨이, 큐, 함수 등 어떤 CloudWatch 네임스페이스든 aws_cw_* 지표로 저장하고, 리소스 차원 값으로 이름 붙인 AWS 리소스에 둡니다. 프리셋에서 시작하거나 항목을 추가하세요.",
+        "preset": "프리셋",
+        "presetChoose": "프리셋 고르기",
+        "presetMetrics_other": "지표 {{count}}개",
+        "presetAdd": "프리셋 추가",
+        "presetAdded_other": "항목 {{count}}개를 추가했습니다.",
+        "presetSkipped_other": "{{count}}개는 뺐습니다(이미 있거나 한도 초과).",
+        "presetError": "프리셋을 읽지 못했습니다. 항목은 직접 추가할 수 있습니다.",
+        "presets": {
+          "alb": "Application Load Balancer",
+          "nlb": "Network Load Balancer",
+          "nat_gateway": "NAT 게이트웨이",
+          "ebs": "EBS 볼륨",
+          "sqs": "SQS 큐",
+          "lambda": "Lambda 함수"
+        },
+        "add": "항목 추가",
+        "count_other": "항목 {{count}}/{{max}}개",
+        "empty": "추가 지표가 없습니다.",
+        "column": {
+          "namespace": "네임스페이스",
+          "metric": "지표",
+          "stat": "통계",
+          "dimensions": "차원",
+          "resource": "리소스 차원",
+          "perSecond": "초당",
+          "period": "주기",
+          "name": "저장 이름",
+          "series": "시계열"
+        },
+        "label": {
+          "namespace": "항목 {{row}}의 네임스페이스",
+          "metric": "항목 {{row}}의 지표",
+          "stat": "항목 {{row}}의 통계",
+          "dimensions": "항목 {{row}}의 차원",
+          "resource": "항목 {{row}}의 리소스 차원",
+          "perSecond": "항목 {{row}} 초당 값",
+          "period": "항목 {{row}}의 주기",
+          "name": "항목 {{row}}의 저장 이름",
+          "remove": "항목 {{row}} 삭제"
+        },
+        "series": "{{found}}개 찾음, {{polled}}개 읽음",
+        "seriesNone": "아직 안 읽음",
+        "rules": "통계: Average, Sum, Minimum, Maximum, SampleCount 또는 p50~p99.9. 차원: 한 줄에 Name=value 하나, 아무 값이면 *, 최대 10개이며 시계열의 차원 이름이 정확히 같아야 합니다. 초당 값은 Sum을 주기로 나눕니다. 저장 이름은 aws_cw_로 시작합니다(비우면 aws_cw_<네임스페이스>_<지표>). 항목·리전마다 시계열은 최대 {{perEntry}}개입니다.",
+        "discovered": "마지막 수집: 추가 지표 시계열 {{extra}}개, CloudWatch 에이전트 시계열 {{cwagent}}개, 전체 수집당 지표 {{metrics}}개.",
+        "costNow": "월 CloudWatch 비용: {{cost}}.",
+        "trimFirst": "시계열 하나는 수집마다 지표 하나입니다(1,000개당 USD 0.01). 월 비용 상한에 닿으면 추가 지표부터 뺍니다.",
+        "error": {
+          "namespace": "영문자, 숫자, . - _ / # : 만 씁니다(최대 255자). 예: AWS/ApplicationELB.",
+          "stat": "Average, Sum, Minimum, Maximum, SampleCount 또는 p50~p99.9.",
+          "dimensions": "차원은 한 줄에 Name=value(또는 Name=*)로 쓰세요.",
+          "dimensionsTooMany": "차원은 최대 10개입니다.",
+          "name": "aws_cw_로 시작하고 영소문자, 숫자, 밑줄만 씁니다(최대 128자)."
+        }
+      },
+      "tags": {
+        "title": "태그",
+        "import": "EC2 태그를 호스트 태그로 가져오기",
+        "importHelp": "태그로 지표와 알림을 거르고 묶습니다. 인스턴스마다 최대 50개, aws:로 시작하는 키는 가져오지 않습니다. AWS에서 지운 태그는 다음 탐색 때 호스트에서도 사라집니다.",
+        "exclude": "가져오지 않을 태그 키",
+        "excludeHelp": "한 줄에 하나, * 와 ? 와일드카드, 대소문자 무시, 최대 50개(예: kubernetes.io/*, *secret*).",
+        "excludeError": "패턴마다 제어 문자 없이 1~128자, 최대 50개입니다."
+      },
+      "teams": {
+        "title": "팀",
+        "help": "이 팀의 구성원은 이 연결의 AWS 리소스(인프라 > AWS 리소스)와 그 알림을 봅니다. 없으면 관리자만 봅니다. EC2 호스트는 위의 팀 태그 키를 따릅니다.",
+        "none": "팀이 아직 없습니다(관리 > 팀)."
+      },
+      "endpoints": {
+        "title": "엔드포인트(고급)",
+        "help": "VPC 인터페이스 엔드포인트나 FIPS 엔드포인트를 쓸 때만 넣습니다. 없으면 각 리전의 공개 AWS 엔드포인트를 씁니다.",
+        "rule": "URL은 https, 포트 443만, 경로 없음. 호스트는 그 서비스의 AWS 엔드포인트 이름이어야 합니다: amazonaws.com, amazonaws.com.cn, api.aws 아래의 [vpce-<id>.]<서비스>[-fips][.<리전>][.vpce]. 예: vpce-0123abcd.monitoring.ap-northeast-2.vpce.amazonaws.com. 서비스와 리전마다 하나이며, 리전이 없는 것은 모든 리전에 씁니다.",
+        "service": "서비스",
+        "services": {
+          "monitoring": "CloudWatch (monitoring)",
+          "ec2": "EC2",
+          "sts": "STS (역할)",
+          "kafka": "MSK (kafka)"
+        },
+        "region": "리전",
+        "everyRegion": "모든 리전",
+        "url": "URL",
+        "add": "엔드포인트 재정의 추가",
+        "remove": "엔드포인트 {{row}} 삭제"
+      },
+      "role": {
+        "title": "교차 계정 역할",
+        "help": "다른 AWS 계정을 읽으려면 Argos가 그 계정의 읽기 전용 역할을 맡습니다. 역할의 신뢰 정책은 이 연결의 외부 ID를 요구해야 합니다.",
+        "externalId": "외부 ID",
+        "externalIdAuto": "저장할 때 만듦",
+        "externalIdCreateHelp": "비우면 연결을 저장할 때 Argos가 무작위 ID를 만듭니다. 역할이 신뢰하는 ID를 직접 넣어도 됩니다(2~1224자).",
+        "externalIdHelp": "이 ID를 역할의 신뢰 정책(sts:ExternalId)에 넣으세요. 다른 값을 넣으면 저장할 때 바뀝니다.",
+        "externalIdError": "영문자, 숫자, + = , . @ : / _ - 로 2~1224자.",
+        "regenerate": "다시 만들기",
+        "regenerateTitle": "외부 ID를 다시 만들까요?",
+        "regenerateImpact": "새 무작위 ID를 바로 저장합니다. 역할의 신뢰 정책에 새 ID를 넣기 전까지 Argos는 역할을 맡지 못해 이 계정을 읽지 못합니다.",
+        "regenerateWarning": "양식의 저장하지 않은 다른 변경은 양식에 남습니다. 따로 저장하세요.",
+        "templateTitle": "역할용 CloudFormation 템플릿",
+        "templateHelp": "각 계정에 이 템플릿으로 ArgosReadOnly 역할을 만드세요(AWS Organizations는 StackSet으로). 그다음 출력 RoleArn을 위에 넣으세요.",
+        "deploy": "배포 명령",
+        "guide": "설치 안내서에도 같은 절차가 있습니다: docs/install/compose.ko.md 16장 \"AWS 계정마다 역할\"."
       }
     }
   },
@@ -761,8 +957,8 @@
       "settings": "설정"
     },
     "install": {
-      "title": "설치",
-      "description": "옵션을 고르면 명령과 설정이 따라 바뀝니다.",
+      "title": "수동 설치",
+      "description": "위에서 발급한 호스트 토큰으로 설치합니다. 옵션을 고르면 명령과 설정이 따라 바뀝니다. 호스트 추가가 더 간단합니다.",
       "step1": "위에서 호스트 토큰을 발급해 호스트에 저장합니다.",
       "step2": "이 릴리스의 deploy/host-agent/install.sh와 otelcol-contrib RPM을 호스트에 복사합니다.",
       "step3": "Rocky Linux 8·9 또는 Amazon Linux 2023에서 root로 아래 명령을 실행합니다.",
@@ -951,6 +1147,80 @@
       "done_one": "{{hosts}}개 중 {{count}}개 호스트를 바꿨습니다.",
       "done_other": "{{hosts}}개 중 {{count}}개 호스트를 바꿨습니다.",
       "tooMany": "한 번에 최대 {{max}}개 호스트까지 지정할 수 있습니다."
+    }
+  },
+  "awsResources": {
+    "title": "AWS 리소스",
+    "description": "AWS 계정의 추가 CloudWatch 지표가 읽는 로드 밸런서, NAT 게이트웨이, 큐, 함수 같은 리소스와 계정별 수집 상태입니다.",
+    "count_other": "리소스 {{count}}개",
+    "setup": "AWS 계정 설정",
+    "search": "이름·식별자·태그 검색",
+    "filter": {
+      "namespace": "네임스페이스",
+      "account": "AWS 계정",
+      "all": "전체"
+    },
+    "column": {
+      "name": "이름",
+      "namespace": "네임스페이스",
+      "dimension": "리소스 차원",
+      "account": "AWS 계정",
+      "region": "리전",
+      "tags": "태그",
+      "status": "상태",
+      "seen": "마지막 확인"
+    },
+    "collection": "계정·리전의 수집",
+    "moreTags_other": "+{{count}}개",
+    "status": {
+      "alerts_other": "열린 알림 {{count}}건",
+      "stale": "1시간 동안 확인 안 됨",
+      "ok": "정상"
+    },
+    "truncated": "처음 {{count}}개 리소스만 나옵니다. 검색으로 좁히세요.",
+    "empty": {
+      "title": "아직 AWS 리소스가 없습니다",
+      "description": "AWS 계정에 추가 CloudWatch 지표(예: 로드 밸런서 프리셋)를 넣으세요. 다음 수집 뒤 그 지표가 읽는 리소스가 여기에 나옵니다.",
+      "descriptionViewer": "관리자가 AWS 계정에 추가 CloudWatch 지표를 넣으면 그 지표가 읽는 리소스가 여기에 나옵니다."
+    },
+    "none": {
+      "title": "이 조건에 맞는 리소스가 없습니다"
+    }
+  },
+  "awsResource": {
+    "back": "AWS 리소스",
+    "notFound": {
+      "title": "AWS 리소스를 찾을 수 없습니다",
+      "description": "이 ID의 AWS 리소스가 없거나, 내 팀이 볼 수 없는 리소스입니다."
+    },
+    "fact": {
+      "namespace": "네임스페이스",
+      "dimension": "리소스 차원",
+      "account": "AWS 계정",
+      "region": "리전",
+      "identity": "식별자",
+      "seen": "마지막 확인"
+    },
+    "openAccount": "계정 설정",
+    "tags": "태그",
+    "noTags": "태그가 없습니다. 계정에서 태그 가져오기를 켜면 AWS 리소스 태그가 여기에 나옵니다.",
+    "alerts": {
+      "title": "열린 알림",
+      "none": "열린 알림이 없습니다.",
+      "value": "값 {{value}}"
+    },
+    "charts": {
+      "title": "지표",
+      "source": "출처: CloudWatch(지표별 주기, 몇 분 늦게 도착)",
+      "capped_other": "처음 {{count}}개 지표만 차트로 보입니다."
+    },
+    "latest": {
+      "title": "최신 값(최근 3시간)",
+      "none": "최근 3시간에 값이 없습니다.",
+      "metric": "지표",
+      "labels": "라벨",
+      "value": "값",
+      "time": "시각"
     }
   }
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# req: N-16, N-20, SEC-55, SEC-73, SEC-74, SEC-75, C-307
+# req: N-16, N-20, SEC-55, SEC-73, SEC-74, SEC-75, C-307, C-346
 #
 # Static and `docker compose config` tests of the Compose files (docs/17 section 3; SEC-73, SEC-75,
 # SEC-55; ADR-0010 C-113, C-171): image references equal the single sources
@@ -367,6 +367,32 @@ drivers_config() {
   grep -q 'driver-dir: /data/drivers' config/server/application-compose.yaml     || { echo "application-compose.yaml does not name /data/drivers"; return 1; }
 }
 expect_exit 0 "SEC-100: compose.yaml binds ./drivers read-only at /data/drivers, the integrations driver directory of the server" drivers_config
+# --- collector packages of the host agent (ADR-0011 C-346, docs/27 section 3.3.14 item 7) ------------
+host_agent_downloads_config() {
+  local out s m
+  out=$(config -f compose.yaml) || { echo "$out"; return 1; }
+  s=$(section "$out" server)
+  m=$(mount_of "$s" /opt/argos/downloads/host-agent)
+  [[ "$m" == bind\|*downloads?host-agent\|ro ]] || { echo "/opt/argos/downloads/host-agent: '$m'"; return 1; }
+  grep -q '^      ARGOS_DOWNLOADS_HOST_AGENT_DIR: /opt/argos/downloads/host-agent$' <<<"$s" \
+    || { echo "ARGOS_DOWNLOADS_HOST_AGENT_DIR is not /opt/argos/downloads/host-agent"; return 1; }
+  # A missing ./downloads/host-agent is created empty (no failure at the start).
+  grep -A6 'target: /opt/argos/downloads/host-agent$' compose.yaml | grep -q 'create_host_path: true' \
+    || { echo "./downloads/host-agent is not created when missing"; return 1; }
+  [[ ! -e downloads ]] || { echo "the test copy has a downloads directory"; return 1; }
+  grep -qx 'downloads/' .gitignore || { echo ".gitignore does not keep downloads/ out of git"; return 1; }
+}
+expect_exit 0 "T-SV-947 compose.yaml binds ./downloads/host-agent read-only at /opt/argos/downloads/host-agent with ARGOS_DOWNLOADS_HOST_AGENT_DIR; renders without the directory; never committed" host_agent_downloads_config
+proxy_install_paths() {
+  # Every location of the proxy: /install/ and /downloads/ must reach the server through "location /"
+  # (no location that matches them otherwise), /api/v1/enroll through "location /api/".
+  local locs
+  locs=$(sed -n 's/^ *location \(.*\) {$/\1/p' config/proxy/nginx.conf | tr '\n' ';')
+  [[ "$locs" == "/api/;= /ws;/;" ]] || { echo "locations: $locs"; return 1; }
+  awk '/^ *location \/ \{/ { l = 1 } l && /proxy_pass http:\/\/argos_server;/ { ok = 1 } l && /^ *\}/ { exit } END { exit !ok }' config/proxy/nginx.conf \
+    || { echo "location / does not proxy to the server"; return 1; }
+}
+expect_exit 0 "T-SV-947 the proxy forwards /install/ and /downloads/ to the server (location /) and the exchange through /api/" proxy_install_paths
 chbackup_needs_dir() { ! env -u ARGOS_CH_BACKUP_DIR docker compose -f compose.yaml -f compose.chbackup.yaml config >/dev/null 2>&1; }
 expect_exit 0 "compose.chbackup.yaml refuses to render without ARGOS_CH_BACKUP_DIR" chbackup_needs_dir
 chbackup_disk() {

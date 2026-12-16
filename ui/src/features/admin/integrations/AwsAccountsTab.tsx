@@ -11,6 +11,11 @@
 // of the last test follows the CloudWatch interval as it changes, and a save the cap refuses
 // (422 cost_limit) says by how much. The connection test lists every region and item with the
 // IAM action to grant. The read-only IAM policy is shown to copy. Administrators only.
+// ADR-0011 C-347 (docs/27 §3.1.8): the form's CloudWatch depth sections (AwsDepthSections.tsx:
+// collection period and settle time, CloudWatch agent, extra metrics with presets, tag import,
+// teams, endpoint overrides, the cross-account role with the external ID to copy or regenerate and
+// the CloudFormation template); the health drawer names each item's last success, the reasons of
+// the agent and extra metrics and what each region found.
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -63,6 +68,22 @@ import { useClock } from '../../../state/useTimeRange';
 import { RelativeTimeCell } from '../common/cells';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 
+import {
+  CollectionSection,
+  CrossAccountSection,
+  CwAgentSection,
+  depthProblems,
+  depthRequest,
+  depthServerKey,
+  EndpointsSection,
+  externalIdProblem,
+  ExtraMetricsSection,
+  initialDepth,
+  RegenerateNotice,
+  TagsSection,
+  TeamsSection,
+  type AwsDepthState,
+} from './AwsDepthSections';
 import { Drawer, StatusPill, useReasonText } from './parts';
 
 /** Example values shown in empty fields (AWS syntax, not translated). */
@@ -91,6 +112,17 @@ export function worstAwsItem(account: AwsAccount): AwsAccountItemHealth | null {
   return worst;
 }
 
+/**
+ * The reason text of a connection's item: the monthly cost cap of an account connection reads as
+ * such (the shared text names the daily cap of the database targets); other codes as everywhere.
+ */
+function useAccountReasonText(): (reason: string | null) => string | null {
+  const { t } = useTranslation(['infra']);
+  const reasonText = useReasonText();
+  return (reason) =>
+    reason === 'aws_cost_limit' ? t('infra:aws.health.costLimitReason') : reasonText(reason);
+}
+
 function usd(
   value: number,
   format: { readonly number: (v: number, d?: number) => string },
@@ -103,7 +135,7 @@ export function AwsAccountsTab({ tabs }: { readonly tabs: ReactNode }) {
   const queryClient = useQueryClient();
   const accounts = useAwsAccounts();
   const format = useFormat();
-  const reasonText = useReasonText();
+  const reasonText = useAccountReasonText();
   const now = useClock();
   const [editing, setEditing] = useState<{ readonly account: AwsAccount | null } | null>(null);
   const [healthOf, setHealthOf] = useState<AwsAccount | null>(null);
@@ -500,7 +532,7 @@ function CostCell({ account }: { readonly account: AwsAccount }) {
 /** Every region's items: state, reason, hint and the IAM action that failed. */
 function RegionHealth({ account }: { readonly account: AwsAccount }) {
   const { t } = useTranslation(['integrations', 'infra']);
-  const reasonText = useReasonText();
+  const reasonText = useAccountReasonText();
   const format = useFormat();
   const now = useClock();
   if (account.region_status.length === 0) {
@@ -545,10 +577,56 @@ function RegionHealth({ account }: { readonly account: AwsAccount }) {
                     <SafeText value={item.detail} />
                   </span>
                 )}
-                <RelativeTimeCell iso={item.checked_at} now={now} />
+                <span className="admin-muted" data-testid="infra-aws-item-last-ok">
+                  {item.last_ok_at === null ? (
+                    t('infra:aws.health.neverOk')
+                  ) : (
+                    <>
+                      {t('infra:aws.health.lastOk')}{' '}
+                      <RelativeTimeCell iso={item.last_ok_at} now={now} />
+                    </>
+                  )}
+                </span>
+                <span className="admin-muted">
+                  {t('infra:aws.health.checked')}{' '}
+                  <RelativeTimeCell iso={item.checked_at} now={now} />
+                </span>
               </li>
             ))}
           </ul>
+          <p className="admin-muted" data-testid="infra-aws-region-found">
+            {t('infra:aws.health.found', {
+              instances: format.number(region.inventory.instances),
+              clusters: format.number(region.inventory.clusters),
+              cwagent: format.number(region.inventory.cwagent_series),
+              extra: format.number(region.inventory.extra_series),
+              metrics: format.number(region.inventory.metrics_per_poll),
+            })}
+          </p>
+          {region.extra_metrics.length === 0 ? null : (
+            <ul className="infra-steps" data-testid="infra-aws-region-extra">
+              {region.extra_metrics.map((count) => {
+                const entry = account.extra_metrics[count.index];
+                return (
+                  <li
+                    key={count.index}
+                    data-testid="infra-aws-region-extra-entry"
+                    data-capped={String(count.found > count.polled)}
+                  >
+                    <span className="admin-code-word">
+                      {entry === undefined ? `#${String(count.index + 1)}` : entry.stored_name}
+                    </span>
+                    <span className={count.found > count.polled ? 'infra-warn' : 'admin-muted'}>
+                      {t('infra:aws.depth.extra.series', {
+                        found: format.number(count.found),
+                        polled: format.number(count.polled),
+                      })}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {region.serverless_clusters > 0 ? (
             <p className="admin-muted">
               {t('infra:aws.health.serverless', { count: region.serverless_clusters })}
@@ -571,7 +649,7 @@ export function AwsTestResult({
   readonly limitUsd: number;
 }) {
   const { t } = useTranslation(['integrations', 'infra']);
-  const reasonText = useReasonText();
+  const reasonText = useAccountReasonText();
   const format = useFormat();
   const estimate = monthlyEstimateUsd(result.inventory.metrics_per_poll, intervalSeconds);
   return (
@@ -652,7 +730,7 @@ export function AwsTestResult({
 // Form
 // ---------------------------------------------------------------------------------------------
 
-export interface AwsFormState {
+export interface AwsFormState extends AwsDepthState {
   readonly name: string;
   readonly enabled: boolean;
   readonly auth: AwsAuthMode;
@@ -697,6 +775,7 @@ export function initialAwsForm(account: AwsAccount | null): AwsFormState {
       statusInterval: String(AWS_DEFAULT_STATUS_INTERVAL),
       cloudwatchInterval: String(AWS_DEFAULT_CLOUDWATCH_INTERVAL),
       costLimit: String(AWS_DEFAULT_COST_LIMIT_USD),
+      ...initialDepth(null),
     };
   }
   return {
@@ -720,6 +799,7 @@ export function initialAwsForm(account: AwsAccount | null): AwsFormState {
     statusInterval: String(account.status_interval_seconds),
     cloudwatchInterval: String(account.cloudwatch_interval_seconds),
     costLimit: String(account.monthly_cost_limit_usd),
+    ...initialDepth(account),
   };
 }
 
@@ -783,9 +863,8 @@ export function awsFormProblems(
   if (s.roleArn.trim() !== '' && !ROLE_ARN_PATTERN.test(s.roleArn.trim())) {
     out.roleArn = 'infra:aws.form.error.roleArn';
   }
-  if (s.externalId.trim() !== '' && s.roleArn.trim() === '') {
-    out.externalId = 'infra:aws.form.error.externalIdNeedsRole';
-  }
+  const idProblem = externalIdProblem(s.externalId);
+  if (idProblem !== null) out.externalId = idProblem;
   if (parseTagFilters(s.tagFilters).bad.length > 0) out.tagFilters = 'infra:aws.form.error.tags';
   for (const [field, value] of [
     ['statusInterval', s.statusInterval],
@@ -800,7 +879,7 @@ export function awsFormProblems(
   if (!Number.isFinite(limit) || limit < AWS_COST_LIMIT_MIN || limit > AWS_COST_LIMIT_MAX) {
     out.costLimit = 'infra:aws.form.error.costLimit';
   }
-  return out;
+  return { ...out, ...depthProblems(s, regions) };
 }
 
 /** The request of the form (an empty secret keeps the stored one). */
@@ -819,6 +898,7 @@ export function toAwsRequest(s: AwsFormState): AwsAccountRequest {
     status_interval_seconds: Number(s.statusInterval),
     cloudwatch_interval_seconds: Number(s.cloudwatchInterval),
     monthly_cost_limit_usd: Number(s.costLimit),
+    ...depthRequest(s),
   };
   if (s.auth === 'access_key') {
     if (s.accessKeyId.trim() !== '') body.access_key_id = s.accessKeyId.trim();
@@ -869,8 +949,12 @@ export function AwsAccountForm({
 }) {
   const { t } = useTranslation(['integrations', 'infra']);
   const format = useFormat();
+  const queryClient = useQueryClient();
   const [s, setS] = useState<AwsFormState>(() => initialAwsForm(account));
   const [shown, setShown] = useState(false);
+  const [regenerating, setRegenerating] = useState(false);
+  const [regeneratePending, setRegeneratePending] = useState(false);
+  const [regenerateError, setRegenerateError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
   const [testingNow, setTestingNow] = useState(false);
   const [result, setResult] = useState<AwsAccountTestResult | null>(null);
@@ -888,10 +972,44 @@ export function AwsAccountForm({
     if (isApiError(error)) {
       const detail = error.details.find((d) => d.field === toServerField(field));
       if (detail !== undefined && error.code !== 'cost_limit') {
-        return t('infra:aws.form.error.server', { reason: detail.reason });
+        const key = depthServerKey(detail.field ?? '', detail.reason);
+        return key === null
+          ? t('infra:aws.form.error.server', { reason: detail.reason })
+          : t(key as never);
       }
     }
     return null;
+  };
+  const setDepth = (patch: Partial<AwsDepthState>): void => {
+    setS((prev) => ({ ...prev, ...patch }));
+  };
+  const regions = s.regions
+    .split(/[\s,]+/)
+    .map((v) => v.trim())
+    .filter((v) => v !== '');
+  // A new external ID is saved at once from the stored values (the form's other edits stay).
+  const regenerate = async (): Promise<void> => {
+    if (account === null) return;
+    setRegeneratePending(true);
+    setRegenerateError(null);
+    try {
+      const stored = toAwsRequest(initialAwsForm(account));
+      delete stored.external_id;
+      const saved = await updateAwsAccount(account.id, {
+        ...stored,
+        regenerate_external_id: true,
+      });
+      setS((prev) => ({
+        ...prev,
+        externalId: saved.external_id === null ? '' : String(saved.external_id),
+      }));
+      setRegenerating(false);
+      void queryClient.invalidateQueries({ queryKey: awsAccountKeys.all() });
+    } catch (failure) {
+      setRegenerateError(failure);
+    } finally {
+      setRegeneratePending(false);
+    }
   };
   const servicesProblem = problem('services');
   const refusal = costLimitRefusal(error);
@@ -943,6 +1061,12 @@ export function AwsAccountForm({
               : { ec2_tag_filters: body.ec2_tag_filters }),
             cloudwatch_interval_seconds: Number(s.cloudwatchInterval),
             monthly_cost_limit_usd: Number(s.costLimit),
+            ...(body.period === undefined ? {} : { period: body.period }),
+            ...(body.cwagent_namespace === undefined
+              ? {}
+              : { cwagent_namespace: body.cwagent_namespace }),
+            ...(body.extra_metrics === undefined ? {} : { extra_metrics: body.extra_metrics }),
+            ...(body.endpoints === undefined ? {} : { endpoints: body.endpoints }),
           }),
         );
         setTestedSaved(false);
@@ -1107,32 +1231,6 @@ export function AwsAccountForm({
           </>
         ) : null}
         <Field
-          label={t('infra:aws.form.roleArn')}
-          help={t('infra:aws.form.roleArnHelp')}
-          error={problem('roleArn')}
-        >
-          <input
-            className="admin-input admin-input--mono"
-            maxLength={2048}
-            value={s.roleArn}
-            onChange={(e) => {
-              set({ roleArn: e.target.value });
-            }}
-            data-testid="infra-aws-role-arn"
-          />
-        </Field>
-        <Field label={t('infra:aws.form.externalId')} error={problem('externalId')}>
-          <input
-            className="admin-input admin-input--mono"
-            maxLength={1224}
-            value={s.externalId}
-            onChange={(e) => {
-              set({ externalId: e.target.value });
-            }}
-            data-testid="infra-aws-external-id"
-          />
-        </Field>
-        <Field
           label={t('infra:aws.form.regions')}
           help={t('infra:aws.form.regionsHelp')}
           error={problem('regions')}
@@ -1289,6 +1387,28 @@ export function AwsAccountForm({
           />
         </Field>
       </div>
+      <CrossAccountSection
+        account={account}
+        roleArn={s.roleArn}
+        externalId={s.externalId}
+        onRoleArn={(roleArn) => {
+          set({ roleArn });
+        }}
+        onExternalId={(externalId) => {
+          set({ externalId });
+        }}
+        onRegenerate={() => {
+          setRegenerateError(null);
+          setRegenerating(true);
+        }}
+        problem={problem}
+      />
+      <CollectionSection s={s} set={setDepth} problem={problem} intervalSeconds={interval} />
+      {s.ec2 ? <CwAgentSection s={s} set={setDepth} problem={problem} /> : null}
+      <ExtraMetricsSection s={s} set={setDepth} problem={problem} account={account} />
+      {s.ec2 ? <TagsSection s={s} set={setDepth} problem={problem} /> : null}
+      <TeamsSection s={s} set={setDepth} problem={problem} />
+      <EndpointsSection s={s} set={setDepth} problem={problem} regions={regions} />
       <p
         className={liveEstimate !== null && liveEstimate > limit ? 'infra-bad' : 'admin-muted'}
         data-testid="infra-aws-estimate"
@@ -1328,6 +1448,22 @@ export function AwsAccountForm({
           />
         </>
       )}
+      <ConfirmDialog
+        open={regenerating}
+        title={t('infra:aws.depth.role.regenerateTitle')}
+        impact={t('infra:aws.depth.role.regenerateImpact')}
+        okLabel={t('infra:aws.depth.role.regenerate')}
+        pending={regeneratePending}
+        error={regenerateError}
+        onCancel={() => {
+          setRegenerating(false);
+        }}
+        onOk={() => {
+          void regenerate();
+        }}
+      >
+        <RegenerateNotice />
+      </ConfirmDialog>
     </Drawer>
   );
 }

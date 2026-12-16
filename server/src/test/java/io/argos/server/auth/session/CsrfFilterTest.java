@@ -227,4 +227,26 @@ class CsrfFilterTest {
         .as("the admin profile API")
         .isFalse();
   }
+
+  @Test
+  @DisplayName(
+      "T-SV-921 POST /api/v1/enroll skips CSRF without cookies or headers; no other method,"
+          + " spelling or enrollment administration path does")
+  void enrollment() throws Exception {
+    String path = "/api/v1/enroll";
+    assertThat(passes(withHeaders("POST", path, "Content-Type", "application/json"))).isTrue();
+    assertThat(passes(withHeaders("POST", path, "Sec-Fetch-Site", "cross-site")))
+        .as("the code authenticates it, not the session")
+        .isTrue();
+    assertThat(passes(withHeaders("PUT", path))).as("another method").isFalse();
+    assertThat(passes(withHeaders("DELETE", path))).as("another method").isFalse();
+    assertThat(passes(withHeaders("POST", path + "/"))).as("another spelling").isFalse();
+    assertThat(passes(withHeaders("POST", "/api/v1/enroll/x"))).as("below it").isFalse();
+    assertThat(passes(withHeaders("POST", "/api/v1/admin/enrollment-codes")))
+        .as("the administration API")
+        .isFalse();
+    assertThat(passes(withHeaders("DELETE", "/api/v1/admin/enrollment-codes/x", "Origin", ORIGIN)))
+        .as("revocation needs the CSRF token")
+        .isFalse();
+  }
 }

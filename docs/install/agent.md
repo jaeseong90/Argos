@@ -6,6 +6,51 @@ the application. Upgrades and rollbacks use the same script. The manual steps be
 [docs/install/compose.md section 9](compose.md#9-connect-the-first-agent); every agent setting is in
 [docs/agent-config.md](../agent-config.md).
 
+The shortest way is one command with an enrollment code (next section); sections 1 to 5 are the
+same installation by hand.
+
+## One-command installation
+
+An administrator opens **Admin > Applications > Install the agent > Install with one command**,
+chooses the environment, the user that runs the application, how many hosts may use the command and
+when it expires. Argos issues a new agent token for the application (it counts towards the limit of
+5 active tokens) and shows a command with an **enrollment code** (`argos_e_...`) once. On each
+application host:
+
+```sh
+curl -fsSL https://argos.example.com/install/java.sh | sudo sh -s -- --url https://argos.example.com --code argos_e_... --user tomcat
+```
+
+With a private CA, give the CA both to curl and to the script:
+
+```sh
+curl -fsSL --cacert /root/argos-ca.pem https://argos.example.com/install/java.sh \
+  | sudo sh -s -- --url https://argos.example.com --code argos_e_... --user tomcat --ca-file /root/argos-ca.pem
+```
+
+The script (`deploy/agent/enroll.sh`, served as `/install/java.sh`) checks root, `curl`, `tar`,
+`gzip` and `sha256sum`, downloads `/downloads/argos-agent.tar.gz` into a 0700 temporary directory,
+exchanges the code for the application's token, application name, environment and collector
+address (`POST /api/v1/enroll`; every field is checked against its format, nothing is run as shell
+code), compares the tarball with the SHA-256 that Argos states, and runs the `install.sh` of section
+3 with `--app`, `--env`, `--user`, `--server` and the token in a 0600 temporary file. It prints the
+`-javaagent` option and where it goes (section 4): **it does not change how the application
+starts**. Restart the application with the option; it appears in Argos within a minute. Codes and
+tokens in the output show as `argos_e_****` and `argos_****`.
+
+- `--user` is required for a new installation (not root). `--dir` (default `/opt/argos-agent`),
+  `--skip-check` and `--java` go to `install.sh`. `--app`, `--env`, `--token` and `--server` are
+  refused: the code decides them.
+- In a directory with an installed agent, the same command upgrades it to the version of the Argos
+  server without using the code (section 5: `argos-agent.yml` and the token stay).
+- To keep the code off the command line, use `--code-file <file>` or the environment variable
+  `ARGOS_ENROLL_CODE`.
+- With a collector without TLS (an evaluation or demo server) the command warns and writes
+  `server.tls: false` (`install.sh --plaintext`); `--ca-file` cannot apply to such a collector and
+  stops the command. An `http://` Argos address needs `--plaintext` (evaluation only).
+- Exit codes: 0 done; 1 a step failed (the message names it); 2 usage error or missing prerequisite
+  (nothing changed); otherwise the exit code of `install.sh`.
+
 ## 1. Before you start
 
 - An agent token for the application. Issue it on the Argos host (it is shown once):
@@ -63,6 +108,7 @@ sudo ./argos-agent/install.sh --app order-api --env prod --user app --server arg
 | `--server HOST:PORT` | the Argos server's gRPC address (port `9100` when left out) |
 | `--dir DIR` | installation directory, default `/opt/argos-agent` |
 | `--ca-file FILE` | CA certificate(s) of the server certificate, when the JVM does not trust it |
+| `--plaintext` | evaluation or demo servers whose collector runs without TLS only: writes `server.tls: false` (data unencrypted; not with `--ca-file`) |
 | `--token-file FILE` | copy the token from a file instead of typing it |
 | `--java PATH` | the `java` for the pre-flight check (default: `java` on the `PATH`) |
 | `--skip-check` | do not run the pre-flight check |

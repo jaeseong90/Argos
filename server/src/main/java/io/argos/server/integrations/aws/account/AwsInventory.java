@@ -32,8 +32,11 @@ public final class AwsInventory {
    * @param instanceCheck the instance status check, or null
    * @param ebsCheck the attached EBS status check, or null
    * @param scheduledEvents the pending scheduled events (code and earliest start)
-   * @param tags the mapped tags only (env, team, name keys of the account)
+   * @param tags the mapped tags (env, team, name keys of the account) and, when the account imports
+   *     tags, the imported ones (ADR-0011 C-347: at most 50, keys 128 and values 256 characters)
    * @param seenAt when it was last listed
+   * @param period the CloudWatch period of its metrics (60 with detailed monitoring and period
+   *     {@code auto}, else the account's)
    */
   public record Ec2Fact(
       long entityId,
@@ -51,7 +54,8 @@ public final class AwsInventory {
       @Nullable String ebsCheck,
       List<AwsAccountGateway.Ec2Event> scheduledEvents,
       Map<String, String> tags,
-      Instant seenAt) {
+      Instant seenAt,
+      int period) {
     public Ec2Fact {
       scheduledEvents = List.copyOf(scheduledEvents);
       tags = Map.copyOf(tags);

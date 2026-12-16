@@ -666,6 +666,7 @@
         "ec2": "Amazon EC2",
         "kafka": "Kafka",
         "msk": "Amazon MSK",
+        "aws": "AWS accounts",
         "network": "Network devices"
       }
     },

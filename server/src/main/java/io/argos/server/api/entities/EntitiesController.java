@@ -86,7 +86,9 @@ public class EntitiesController {
       summary = "Entities",
       description =
           "The entities the user may see (C-289) in (kind, name, id) order. kind: service,"
-              + " instance, host or database. q: part of the name or identity, ignoring case (at"
+              + " instance, host, database, network_device, network_interface or aws_resource"
+              + " (C-347: an AWS resource of an account connection's extra CloudWatch metrics or"
+              + " the account and region that carries aws_collection_ok). q: part of the name or identity, ignoring case (at"
               + " most 128 characters). tag=key:value, repeated (at most 10): every key must match,"
               + " values of one key are alternatives; tag=key: (empty value) asks for the key with"
               + " any value; tag=team:NAME matches any team of an entity. team: a team id or"
@@ -105,7 +107,8 @@ public class EntitiesController {
                         "host",
                         "database",
                         "network_device",
-                        "network_interface"
+                        "network_interface",
+                        "aws_resource"
                       }))
           @RequestParam(value = "kind", required = false)
           String kind,

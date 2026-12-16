@@ -54,6 +54,15 @@ public final class AwsReasons {
   /** The settings cannot be used (no instance identifier, unsupported region). */
   public static final String CONFIGURATION = "aws_configuration";
 
+  /**
+   * The CloudWatch agent publishes its metrics without the {@code InstanceId} dimension, so they
+   * cannot be put on a host (ADR-0011 C-347).
+   */
+  public static final String CWAGENT_NO_INSTANCE_ID = "cwagent_no_instance_id";
+
+  /** The extra metrics found more series than an entry or the account may poll (C-347). */
+  public static final String EXTRA_METRICS_CAPPED = "extra_metrics_capped";
+
   /** The master key is missing, so the stored secret cannot be opened. */
   public static final String SECRET_UNAVAILABLE = "secret_unavailable";
 
@@ -69,7 +78,8 @@ public final class AwsReasons {
   /** How bad a failure of this code is for the item. */
   public static ItemStatus status(String code) {
     return switch (code) {
-      case THROTTLED, COST_LIMIT, NO_DATA -> ItemStatus.WARNING;
+      case THROTTLED, COST_LIMIT, NO_DATA, CWAGENT_NO_INSTANCE_ID, EXTRA_METRICS_CAPPED ->
+          ItemStatus.WARNING;
       default -> ItemStatus.CRITICAL;
     };
   }
@@ -125,6 +135,16 @@ public final class AwsReasons {
         NO_DATA,
         "CloudWatch returned no data points for this instance in the last minutes. A new or"
             + " stopped instance has none; otherwise check the instance identifier.");
+    m.put(
+        CWAGENT_NO_INSTANCE_ID,
+        "The CloudWatch agent publishes its metrics without the InstanceId dimension, so Argos"
+            + " cannot tell which host they belong to. Add \"append_dimensions\": {\"InstanceId\":"
+            + " \"${aws:InstanceId}\"} to the metrics section of the agent configuration.");
+    m.put(
+        EXTRA_METRICS_CAPPED,
+        "The extra metrics found more series than are polled (500 per entry, 5,000 per"
+            + " connection): the first ones in name order are polled. Narrow the entry with"
+            + " dimension values.");
     m.put(
         SERVICE_ERROR,
         "AWS answered with an error. Argos retries; the detail shows the AWS error code.");

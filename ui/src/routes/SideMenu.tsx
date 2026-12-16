@@ -28,7 +28,8 @@
 // Left folds an open one or, on an item, moves to its area's heading. The collapsed menu (an icon
 // rail, 'argos.ui.sidebar') shows every item and no fold buttons, so the focus never lands on a
 // hidden control.
-// Items the user's role cannot open are hidden (useCan; the server enforces regardless). Areas and
+// Items the user's role cannot open are hidden (useCan; the server enforces regardless); "AWS
+// resources" shows only to a user who sees at least one (screens.ts `menuWhen`, C-347). Areas and
 // screens an administrator hid (GET /ui/menu, ADR-0011 C-332) are left out too; their routes still
 // open. Beta screens carry a "Beta" badge (screens.ts `beta`, and the server's beta list). Links
 // carry the global state (docs/15 §5). A menu screen whose path prefixes another's ("alerts" of
@@ -40,6 +41,7 @@ import { NavLink, useLocation } from 'react-router';
 
 import { countAlertHealthFindings } from '../api/alertHealth';
 import type { App } from '../api/apps';
+import { useAwsResourcesPresent } from '../api/awsResources';
 import { queryKeys } from '../api/queryKeys';
 import { useUiMenu, type UiMenu } from '../api/uiMenu';
 import { hasNavIcon, NavIcon } from '../components/NavIcon';
@@ -250,7 +252,14 @@ export function SideMenu() {
   const collapsed = useUiStore((s) => s.sidebarCollapsed);
   const setCollapsed = useUiStore((s) => s.setSidebarCollapsed);
   const { hrefFor } = useCarriedNavigation();
-  const allowed = (screen: ScreenDef): boolean => can(screen.permission, role, granted, appAccess);
+  const permitted = (screen: ScreenDef): boolean =>
+    can(screen.permission, role, granted, appAccess);
+  // "AWS resources" only for a user who sees one (ADR-0011 C-347); asked only when permitted.
+  const awsResources = useAwsResourcesPresent(
+    SCREENS.some((screen) => screen.menuWhen === 'awsResources' && permitted(screen)),
+  );
+  const allowed = (screen: ScreenDef): boolean =>
+    permitted(screen) && (screen.menuWhen !== 'awsResources' || awsResources);
   // The administrator's menu choices (C-332): read once per session; until then nothing is hidden.
   const uiMenu = useUiMenu().data;
   const current = useCurrentScreen();

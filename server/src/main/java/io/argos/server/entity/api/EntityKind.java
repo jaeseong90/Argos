@@ -33,7 +33,16 @@ public enum EntityKind {
   /** A broker of a Kafka cluster: identity {@code <cluster identity>/<broker id>}. */
   KAFKA_BROKER("kafka_broker"),
   /** A consumer group of a Kafka cluster: identity {@code <cluster identity>/<group id>}. */
-  KAFKA_CONSUMER_GROUP("kafka_consumer_group");
+  KAFKA_CONSUMER_GROUP("kafka_consumer_group"),
+  /**
+   * A CloudWatch resource of an AWS account connection that is no EC2 instance (ADR-0011 C-347,
+   * docs/27 section 2.1): identity {@code aws:<AWS account id>:<region>:<namespace>:<dimension>=
+   * <value>} (an ALB, a NAT gateway, an SQS queue ... of the extra metrics), {@code aws:<AWS
+   * account id>:<region>:<namespace>} for extra metrics without a resource dimension, and {@code
+   * aws:<AWS account id>:<region>} for the account and region of a connection (its {@code
+   * aws_collection_ok}).
+   */
+  AWS_RESOURCE("aws_resource");
 
   private final String key;
 

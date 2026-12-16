@@ -60,6 +60,9 @@ import java.util.zip.GZIPOutputStream;
  * @param awsAccountId the AWS account connection whose secret key is {@link #awsAccountSecret}
  *     (docs/27 section 3.1.1)
  * @param awsAccountSecret the AWS account connection's secret access key
+ * @param enrollmentCodeId the Java enrollment code whose agent token is {@link #enrollmentAppToken}
+ *     (docs/27 section 3.3.14)
+ * @param enrollmentAppToken the agent token kept by the enrollment code
  */
 public record SecretRows(
     int appId,
@@ -86,7 +89,9 @@ public record SecretRows(
     UUID kafkaClusterId,
     String kafkaPassword,
     UUID awsAccountId,
-    String awsAccountSecret) {
+    String awsAccountSecret,
+    UUID enrollmentCodeId,
+    String enrollmentAppToken) {
 
   private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -298,6 +303,19 @@ public record SecretRows(
         SecretField.stored(
             SecretField.AWS_ACCOUNT_SECRET_KEY.encryptString(
                 cipher, awsAccountSecret, awsAccountId.toString())));
+    UUID enrollmentCodeId = UUID.randomUUID();
+    String enrollmentAppToken = "argos_" + token() + token();
+    update(
+        app,
+        "INSERT INTO argos.enrollment_codes (id, kind, name, code_hash, code_prefix, app_id, env,"
+            + " app_token_enc, max_uses, expires_at) VALUES (?, 'java', 'rekey', ?, 'argos_e_REKY',"
+            + " ?, 'prod', ?, 5, now() + interval '1 day')",
+        enrollmentCodeId,
+        HexFormat.of().formatHex(randomBytes(32)),
+        appId,
+        SecretField.stored(
+            SecretField.ENROLLMENT_APP_TOKEN.encryptString(
+                cipher, enrollmentAppToken, enrollmentCodeId.toString())));
     return new SecretRows(
         appId,
         instanceId,
@@ -323,7 +341,9 @@ public record SecretRows(
         kafkaClusterId,
         kafkaPassword,
         awsAccountId,
-        awsAccountSecret);
+        awsAccountSecret,
+        enrollmentCodeId,
+        enrollmentAppToken);
   }
 
   /** The application's salt. */
@@ -346,6 +366,7 @@ public record SecretRows(
         awsSecretAccessKey,
         kafkaPassword,
         awsAccountSecret,
+        enrollmentAppToken,
         saltHex,
         Base64.getEncoder().encodeToString(salt()),
         Base64.getUrlEncoder().withoutPadding().encodeToString(salt()));
@@ -404,6 +425,9 @@ public record SecretRows(
     out.put(
         SecretField.AWS_ACCOUNT_SECRET_KEY,
         text(c, "SELECT secret_enc FROM argos.aws_accounts WHERE id = ?", awsAccountId));
+    out.put(
+        SecretField.ENROLLMENT_APP_TOKEN,
+        text(c, "SELECT app_token_enc FROM argos.enrollment_codes WHERE id = ?", enrollmentCodeId));
     return out;
   }
 
@@ -422,6 +446,7 @@ public record SecretRows(
       case INTEGRATION_AWS_SECRET -> integrationTargetId.toString();
       case KAFKA_PASSWORD -> kafkaClusterId.toString();
       case AWS_ACCOUNT_SECRET_KEY -> awsAccountId.toString();
+      case ENROLLMENT_APP_TOKEN -> enrollmentCodeId.toString();
     };
   }
 

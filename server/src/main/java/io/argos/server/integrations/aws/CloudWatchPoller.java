@@ -19,9 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.NavigableSet;
 import java.util.Objects;
-import java.util.TreeSet;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,9 +30,11 @@ import org.jspecify.annotations.Nullable;
  *   <li>Every 15 minutes, {@code DescribeDBInstances} (and {@code DescribeDBClusters} for Aurora):
  *       engine, class, storage, Multi-AZ and cluster facts, and which metrics apply.
  *   <li>One {@code GetMetricData} call for the window from {@code interval + 10 minutes} ago to the
- *       current minute (period 60 seconds): late data points are picked up by the next polls, and a
- *       point is written once (the timestamps written per series are kept for the window). After a
- *       restart the first window reaches back to the newest point written before, at most 3 hours.
+ *       current minute (period 60 seconds), through the shared {@link CloudWatchWindow} (ADR-0011
+ *       C-347): every point after its series' last written time is written once, late data points
+ *       are picked up by the next polls, and after a restart the first window reaches back to the
+ *       newest point written before, at most 3 hours. The settle time is zero: an RDS point is one
+ *       sample per minute, final when it is published.
  *   <li>Derived points: free storage and freeable memory as percent of the allocated storage and of
  *       the instance class's memory, and the allocated storage, its autoscaling limit and the class
  *       memory as gauges.
@@ -55,10 +55,10 @@ public final class CloudWatchPoller {
   public static final Duration EVENTS_EVERY = Duration.ofMinutes(5);
 
   /** How far back every window reaches beyond the interval: late data points. */
-  public static final Duration LATE_WINDOW = Duration.ofMinutes(10);
+  public static final Duration LATE_WINDOW = CloudWatchWindow.LATE;
 
   /** The longest gap a first poll after a restart fills. */
-  public static final Duration MAX_BACKFILL = Duration.ofHours(3);
+  public static final Duration MAX_BACKFILL = CloudWatchWindow.MAX_BACKFILL;
 
   /** The first events read reach back this far when none is stored. */
   public static final Duration FIRST_EVENTS = Duration.ofHours(1);
@@ -107,15 +107,15 @@ public final class CloudWatchPoller {
   private @Nullable DbClusterInfo cluster;
   private @Nullable Instant clusterAt;
   private @Nullable AwsFailure describeProblem;
-  private final Map<String, NavigableSet<Instant>> written = new HashMap<>();
-  private @Nullable Instant floor;
+  private final CloudWatchWindow window;
+  private @Nullable Instant now;
   private @Nullable Instant newestWritten;
   private @Nullable Instant eventsUntil;
   private @Nullable Instant eventsDueAt;
 
   public CloudWatchPoller(CloudWatchTarget target) {
     this.target = Objects.requireNonNull(target, "target");
-    this.floor = target.lastPointAt();
+    this.window = new CloudWatchWindow(Duration.ZERO, target.lastPointAt());
     this.newestWritten = target.lastPointAt();
   }
 
@@ -126,7 +126,7 @@ public final class CloudWatchPoller {
 
   /**
    * Takes changed settings; a change of the instance or region forgets what was read about the old
-   * one.
+   * one (the entity's series go on after their last written points).
    */
   public void update(CloudWatchTarget changed) {
     boolean sameInstance =
@@ -138,7 +138,6 @@ public final class CloudWatchPoller {
       instanceAt = null;
       cluster = null;
       clusterAt = null;
-      written.clear();
       eventsUntil = null;
       eventsDueAt = null;
     }
@@ -179,8 +178,10 @@ public final class CloudWatchPoller {
     describe(gateway, instanceId, now);
     String clusterId = clusterIdentifier();
     List<Planned> planned = plan(clusterId);
-    Instant end = now.truncatedTo(ChronoUnit.MINUTES);
-    Instant start = windowStart(end);
+    this.now = now;
+    Instant end = CloudWatchWindow.end(now);
+    Instant start =
+        window.start(end, Duration.ofSeconds(target.settings().intervalSeconds()), false);
     List<MetricQuery> queries = planned.stream().map(Planned::query).toList();
     List<MetricSeries> series = gateway.metricData(queries, start, end);
     Map<String, MetricSeries> byId = new HashMap<>();
@@ -196,7 +197,7 @@ public final class CloudWatchPoller {
         continue;
       }
       dataPoints += s.values().size();
-      for (int i = 0; i < s.timestamps().size(); i++) {
+      for (int i : CloudWatchWindow.oldestFirst(s.timestamps())) {
         Instant ts = s.timestamps().get(i).truncatedTo(ChronoUnit.SECONDS);
         double raw = s.values().get(i);
         if (!Double.isFinite(raw) || !fresh(p.entityId(), p.metric().name(), ts, start)) {
@@ -210,10 +211,10 @@ public final class CloudWatchPoller {
         }
       }
     }
-    prune(start);
     if (newest != null && (newestWritten == null || newest.isAfter(newestWritten))) {
       newestWritten = newest;
     }
+    window.succeeded(end);
     capacityGauges(points, end.minus(Duration.ofMinutes(1)), start);
     String reason = null;
     String detail = null;
@@ -343,33 +344,11 @@ public final class CloudWatchPoller {
         RdsMetric.PERIOD_SECONDS);
   }
 
-  private Instant windowStart(Instant end) {
-    Duration usual = Duration.ofSeconds(target.settings().intervalSeconds()).plus(LATE_WINDOW);
-    Instant start = end.minus(usual);
-    Instant f = floor;
-    if (written.isEmpty() && f != null && f.isBefore(start)) {
-      start = f.truncatedTo(ChronoUnit.MINUTES);
-    }
-    Instant oldest = end.minus(MAX_BACKFILL);
-    return start.isBefore(oldest) ? oldest : start;
-  }
-
-  /** Whether a point is new: inside the window, after the restart floor and not written yet. */
+  /** Whether a point is new: inside the window and after its series' last written point. */
   private boolean fresh(long entityId, String name, Instant ts, Instant start) {
-    if (ts.isBefore(start)) {
-      return false;
-    }
-    Instant f = floor;
-    if (f != null && !ts.isAfter(f)) {
-      return false;
-    }
-    return written.computeIfAbsent(entityId + "/" + name, k -> new TreeSet<>()).add(ts);
-  }
-
-  private void prune(Instant start) {
-    for (NavigableSet<Instant> s : written.values()) {
-      s.headSet(start, false).clear();
-    }
+    Instant at = now;
+    return at != null
+        && window.take(entityId + "/" + name, ts, RdsMetric.PERIOD_SECONDS, start, at);
   }
 
   private void derived(

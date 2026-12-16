@@ -294,6 +294,10 @@ export const XSS_ROUTE_PLAN: Readonly<Record<string, RouteVisitPlan>> = {
   '/kafka': { scope: 'once' },
   '/kafka/:entityId': { scope: 'once' },
   '/kafka/:entityId/groups/:groupEntityId': { scope: 'once' },
+  // AWS resources (ADR-0011 C-347, SEC-141): names, namespaces, dimensions, tags and labels. The
+  // empty and not-found states until the stack seeds an AWS account.
+  '/aws/resources': { scope: 'once' },
+  '/aws/resources/:entityId': { scope: 'once' },
 };
 
 /** Route patterns of `routes` that the plan does not cover, and plan entries of no route. */

@@ -46,7 +46,11 @@ import org.springframework.stereotype.Component;
  * which the server refuses. {@code POST /api/v1/host-agent/settings/status} with {@code
  * Authorization: Bearer ...} ({@link #isHostTokenStatus}, docs/27 section 3.3.11, ADR-0011 C-342,
  * SEC-145): the status report of a host agent's settings sync, authenticated by the host token the
- * same way; the handler never reads cookies and never sets one.
+ * same way; the handler never reads cookies and never sets one. {@code POST /api/v1/enroll} ({@link
+ * #isEnrollment}, docs/27 section 3.3.14, ADR-0011 C-346, SEC-147): the exchange of an enrollment
+ * code by the installation bootstrap ({@code curl}), authenticated by the code in its JSON body;
+ * the handler never reads cookies and never sets one, and its answer goes to the caller only (a
+ * cross-site page cannot read it).
  */
 @Component
 public class CsrfFilter implements ApiFilter {
@@ -68,6 +72,9 @@ public class CsrfFilter implements ApiFilter {
 
   /** The one state-changing operation a host token authenticates (docs/27 section 3.3.11). */
   static final String HOST_SETTINGS_STATUS_PATH = "/api/v1/host-agent/settings/status";
+
+  /** The exchange of an enrollment code (docs/27 section 3.3.14). */
+  static final String ENROLL_PATH = "/api/v1/enroll";
 
   private static final Logger LOG = LoggerFactory.getLogger(CsrfFilter.class);
   private static final Set<String> UNSAFE = Set.of("POST", "PUT", "PATCH", "DELETE");
@@ -91,7 +98,8 @@ public class CsrfFilter implements ApiFilter {
     if (UNSAFE.contains(request.getMethod())
         && !NOT_A_SESSION_REQUEST.contains(path)
         && !isAgentTokenEvent(request, path)
-        && !isHostTokenStatus(request, path)) {
+        && !isHostTokenStatus(request, path)
+        && !isEnrollment(request, path)) {
       Optional<String> refusal = refusal(request, path);
       if (refusal.isPresent()) {
         LOG.debug("CSRF check failed: {}", refusal.get());
@@ -153,6 +161,14 @@ public class CsrfFilter implements ApiFilter {
     }
     String authorization = request.getHeader("Authorization");
     return authorization != null && authorization.startsWith("Bearer ");
+  }
+
+  /**
+   * Whether the request is {@code POST /api/v1/enroll}: the enrollment code exchange of docs/27
+   * section 3.3.14, authenticated by the code, not by cookies.
+   */
+  static boolean isEnrollment(HttpServletRequest request, String path) {
+    return "POST".equals(request.getMethod()) && ENROLL_PATH.equals(path);
   }
 
   private static String path(HttpServletRequest request) {

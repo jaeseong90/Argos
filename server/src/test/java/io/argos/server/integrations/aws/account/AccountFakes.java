@@ -132,10 +132,26 @@ final class AccountFakes {
         a.updatedAt().plusSeconds(1));
   }
 
+  /** The same connection with another CloudWatch depth, saved a second later. */
+  static AwsAccount withDepth(AwsAccount a, AwsAccount.Depth depth) {
+    return new AwsAccount(
+        a.id(),
+        a.name(),
+        a.enabled(),
+        a.auth(),
+        a.accessKeyId(),
+        a.secretStored(),
+        a.roleArn(),
+        a.externalId(),
+        a.settings().withDepth(depth),
+        a.updatedAt().plusSeconds(1));
+  }
+
   /** The runner's source over a fixed list; records team assignments. */
   static final class Source implements AwsAccountSource {
     final List<AwsAccount> accounts = new CopyOnWriteArrayList<>();
     final List<String> teams = new CopyOnWriteArrayList<>();
+    final Map<Long, Set<UUID>> resourceTeams = new ConcurrentHashMap<>();
 
     @Override
     public List<AwsAccount> accounts() {
@@ -152,6 +168,11 @@ final class AccountFakes {
       teams.add(entityId + "=" + teamName);
       return true;
     }
+
+    @Override
+    public boolean assignTeams(long entityId, Set<UUID> teamIds) {
+      return !teamIds.equals(resourceTeams.put(entityId, Set.copyOf(teamIds)));
+    }
   }
 
   /** A scriptable account gateway. */
@@ -166,8 +187,18 @@ final class AccountFakes {
     final Map<String, String> fail = new ConcurrentHashMap<>();
     final List<Map<String, String>> filtersSeen = new CopyOnWriteArrayList<>();
     final List<List<MetricQuery>> metricCalls = new CopyOnWriteArrayList<>();
+    final List<Instant[]> windows = new CopyOnWriteArrayList<>();
+    final List<String> listCalls = new CopyOnWriteArrayList<>();
     final Clock clock;
     @Nullable Instant pointAt;
+
+    /**
+     * Several points per series at these times (instead of {@link #pointAt}); the value of a time
+     * is {@link #timedValues} {@code <metric>|<time>} when set.
+     */
+    @Nullable List<Instant> times;
+
+    final Map<String, Double> timedValues = new HashMap<>();
     int opened;
     boolean closed;
 
@@ -176,6 +207,10 @@ final class AccountFakes {
     }
 
     void ec2(String id, String state, String type, Map<String, String> tags) {
+      ec2(id, state, type, tags, false);
+    }
+
+    void ec2(String id, String state, String type, Map<String, String> tags, boolean detailed) {
       instances.put(
           id,
           new Ec2Instance(
@@ -185,7 +220,8 @@ final class AccountFakes {
               REGION + "a",
               "IP-10-0-0-" + id.substring(2) + "." + REGION + ".compute.internal.",
               Instant.parse("2026-12-01T00:00:00Z"),
-              tags));
+              tags,
+              detailed));
       statuses.put(id, new Ec2Status(id, state, "ok", "ok", "ok", List.of()));
     }
 
@@ -251,12 +287,24 @@ final class AccountFakes {
     @Override
     public List<ListedMetric> listMetrics(
         String namespace, String metricName, Map<String, String> dimensions) {
+      return listMetrics(namespace, metricName, dimensions, false);
+    }
+
+    @Override
+    public List<ListedMetric> listMetrics(
+        String namespace, String metricName, Map<String, String> dimensions, boolean recent) {
       check("ListMetrics");
+      check("ListMetrics:" + namespace);
+      listCalls.add(namespace + "/" + metricName + (recent ? " recent" : ""));
       List<ListedMetric> out = new ArrayList<>();
       for (ListedMetric m : listed) {
         boolean match = m.namespace().equals(namespace) && m.metricName().equals(metricName);
         for (Map.Entry<String, String> d : dimensions.entrySet()) {
-          match &= d.getValue().equals(m.dimensions().get(d.getKey()));
+          // "*": any value of the dimension (a ListMetrics filter with the name only).
+          match &=
+              ANY_VALUE.equals(d.getValue())
+                  ? m.dimensions().containsKey(d.getKey())
+                  : d.getValue().equals(m.dimensions().get(d.getKey()));
         }
         if (match) {
           out.add(m);
@@ -269,20 +317,37 @@ final class AccountFakes {
     public List<MetricSeries> metricData(List<MetricQuery> queries, Instant start, Instant end) {
       check("GetMetricData");
       metricCalls.add(List.copyOf(queries));
-      Instant t =
-          pointAt != null
-              ? pointAt
-              : clock.instant().minus(Duration.ofMinutes(2)).truncatedTo(ChronoUnit.MINUTES);
+      windows.add(new Instant[] {start, end});
+      // A complete point by default: ten minutes old (the runner holds a period that has not
+      // ended plus the settle time).
+      List<Instant> at =
+          times != null
+              ? times
+              : List.of(
+                  pointAt != null
+                      ? pointAt
+                      : clock
+                          .instant()
+                          .minus(Duration.ofMinutes(10))
+                          .truncatedTo(ChronoUnit.MINUTES));
       List<MetricSeries> out = new ArrayList<>();
       for (MetricQuery q : queries) {
         Double v = dimensionValues.get(q.metricName() + "|" + new TreeMap<>(q.dimensions()));
         if (v == null) {
           v = values.get(q.metricName());
         }
-        out.add(
-            v == null
-                ? new MetricSeries(q.id(), List.of(), List.of(), true)
-                : new MetricSeries(q.id(), List.of(t), List.of(v), true));
+        List<Instant> ts = new ArrayList<>();
+        List<Double> vs = new ArrayList<>();
+        // Newest first, inside [start, end) only, like CloudWatch.
+        for (int i = at.size() - 1; i >= 0; i--) {
+          Instant t = at.get(i);
+          Double tv = timedValues.getOrDefault(q.metricName() + "|" + t, v);
+          if (tv != null && !t.isBefore(start) && t.isBefore(end)) {
+            ts.add(t);
+            vs.add(tv);
+          }
+        }
+        out.add(new MetricSeries(q.id(), ts, vs, true));
       }
       return out;
     }

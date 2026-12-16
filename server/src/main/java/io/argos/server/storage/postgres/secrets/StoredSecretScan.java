@@ -126,6 +126,7 @@ public final class StoredSecretScan {
           case INTEGRATION_AWS_SECRET -> "target_id::text";
           case KAFKA_PASSWORD -> "id::text";
           case AWS_ACCOUNT_SECRET_KEY -> "id::text";
+          case ENROLLMENT_APP_TOKEN -> "id::text";
         };
     String value = field.column();
     return "SELECT k, v FROM (SELECT "

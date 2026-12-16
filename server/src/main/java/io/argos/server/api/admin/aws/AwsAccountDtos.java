@@ -9,6 +9,7 @@ import io.argos.server.integrations.aws.account.AwsAccount;
 import io.argos.server.integrations.aws.account.AwsAccountRules;
 import io.argos.server.integrations.aws.account.AwsAccountRunner;
 import io.argos.server.integrations.aws.account.AwsCost;
+import io.argos.server.integrations.aws.account.AwsExtraMetrics;
 import io.argos.server.integrations.embedded.aws.AwsAccountService;
 import io.swagger.v3.oas.annotations.media.ArraySchema;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -62,7 +64,11 @@ final class AwsAccountDtos {
       @Schema(description = "A role to assume with these credentials (same partition)")
           @JsonProperty("role_arn")
           String roleArn,
-      @Schema(description = "The external id of the role (needs role_arn)")
+      @Schema(
+              description =
+                  "The external id the role trusts (2 to 1224 characters of [\\w+=,.@:/-]). Absent"
+                      + " on create: a random UUID; absent on update: the stored one is kept",
+              maxLength = 1224)
           @JsonProperty("external_id")
           String externalId,
       @Schema(
@@ -110,7 +116,65 @@ final class AwsAccountDtos {
                       + " estimate exceeds it is refused (422 cost_limit), and a connection that"
                       + " grows past it requests only the metrics it pays for (cost_limited)")
           @JsonProperty("monthly_cost_limit_usd")
-          Double monthlyCostLimitUsd) {
+          Double monthlyCostLimitUsd,
+      @Schema(
+              description =
+                  "CloudWatch period of the EC2 and CloudWatch agent metrics: auto (60 s for"
+                      + " instances with detailed monitoring, else 300 s), 60 or 300 (default auto)",
+              allowableValues = {"auto", "60", "300"})
+          String period,
+      @Schema(
+              description =
+                  "Minutes after the end of its period before a CloudWatch point is written, 1 to"
+                      + " 15 (default 3)",
+              minimum = "1",
+              maximum = "15")
+          @JsonProperty("settle_minutes")
+          Integer settleMinutes,
+      @Schema(
+              description =
+                  "The CloudWatch agent namespace (default CWAgent); an empty string turns the agent"
+                      + " metrics off",
+              maxLength = 255)
+          @JsonProperty("cwagent_namespace")
+          String cwagentNamespace,
+      @ArraySchema(
+              arraySchema = @Schema(description = "Extra CloudWatch metrics, at most 50 entries"),
+              maxItems = 50)
+          @JsonProperty("extra_metrics")
+          List<ExtraMetricRequest> extraMetrics,
+      @Schema(
+              description =
+                  "Import the EC2 tags as host tags (default true; at most 50 per instance, aws:"
+                      + " keys never)")
+          @JsonProperty("import_tags")
+          Boolean importTags,
+      @ArraySchema(
+              arraySchema =
+                  @Schema(
+                      description =
+                          "Tag key globs never imported (* and ?, case ignored), at most 50"),
+              maxItems = 50)
+          @JsonProperty("exclude_tag_keys")
+          List<String> excludeTagKeys,
+      @ArraySchema(
+              arraySchema =
+                  @Schema(
+                      description =
+                          "Endpoint overrides (VPC interface endpoints), one per service and"
+                              + " region"))
+          List<EndpointRequest> endpoints,
+      @ArraySchema(
+              arraySchema =
+                  @Schema(
+                      description =
+                          "Team ids whose members see this connection's aws_resource entities (at"
+                              + " most 20; none: administrators only)"),
+              maxItems = 20)
+          List<String> teams,
+      @Schema(description = "Update only: replace the external id with a new random UUID")
+          @JsonProperty("regenerate_external_id")
+          Boolean regenerateExternalId) {
 
     @Override
     public String toString() {
@@ -135,9 +199,175 @@ final class AwsAccountDtos {
           flowWatchClusters,
           statusIntervalSeconds,
           cloudWatchIntervalSeconds,
-          monthlyCostLimitUsd);
+          monthlyCostLimitUsd,
+          period,
+          settleMinutes,
+          cwagentNamespace,
+          ExtraMetricRequest.inputs(extraMetrics),
+          importTags,
+          excludeTagKeys,
+          EndpointRequest.endpoints(endpoints),
+          teams,
+          regenerateExternalId);
     }
   }
+
+  /** One extra CloudWatch metric entry to save (ADR-0011 C-347). */
+  @Schema(name = "AwsExtraMetricRequest")
+  record ExtraMetricRequest(
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "The CloudWatch namespace, e.g. AWS/ApplicationELB",
+              maxLength = 255)
+          String namespace,
+      @Schema(requiredMode = RequiredMode.REQUIRED, maxLength = 255) String metric,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description = "Average, Sum, Minimum, Maximum, SampleCount or p50 to p99.9")
+          String stat,
+      @Schema(
+              description =
+                  "Dimension conditions name=value, at most 10; * matches any value. A series"
+                      + " must have exactly these dimension names")
+          Map<String, String> dimensions,
+      @Schema(description = "The dimension whose value names the aws_resource entity")
+          @JsonProperty("resource_dimension")
+          String resourceDimension,
+      @Schema(description = "Divide a Sum by the period (per second)") @JsonProperty("per_second")
+          Boolean perSecond,
+      @Schema(
+              description = "60 or 300 (default 300)",
+              allowableValues = {"60", "300"})
+          Integer period,
+      @Schema(
+              description =
+                  "The stored metric name (default aws_cw_<namespace>_<metric>); a given name"
+                      + " starts with aws_cw_")
+          String name) {
+
+    static @Nullable List<AwsExtraMetrics.Input> inputs(@Nullable List<ExtraMetricRequest> in) {
+      if (in == null) {
+        return null;
+      }
+      List<AwsExtraMetrics.Input> out = new ArrayList<>();
+      for (ExtraMetricRequest e : in) {
+        out.add(
+            e == null
+                ? null
+                : new AwsExtraMetrics.Input(
+                    e.namespace,
+                    e.metric,
+                    e.stat,
+                    e.dimensions,
+                    e.resourceDimension,
+                    e.perSecond,
+                    e.period,
+                    e.name));
+      }
+      return out;
+    }
+  }
+
+  /** An endpoint override to save. */
+  @Schema(name = "AwsEndpointRequest")
+  record EndpointRequest(
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              allowableValues = {"monitoring", "ec2", "sts", "kafka"})
+          String service,
+      @Schema(description = "One of the connection's regions; absent: every region") String region,
+      @Schema(
+              requiredMode = RequiredMode.REQUIRED,
+              description =
+                  "https://<host> (port 443 only, no path, query or user info); the host is the"
+                      + " service's own AWS endpoint name: [vpce-<id>.]<service>[-fips][.<region>]"
+                      + "[.vpce] under amazonaws.com, amazonaws.com.cn or api.aws")
+          String url) {
+
+    static @Nullable List<AwsAccount.Endpoint> endpoints(@Nullable List<EndpointRequest> in) {
+      if (in == null) {
+        return null;
+      }
+      List<AwsAccount.Endpoint> out = new ArrayList<>();
+      for (EndpointRequest e : in) {
+        out.add(
+            new AwsAccount.Endpoint(
+                e == null || e.service == null ? "" : e.service,
+                e == null ? null : e.region,
+                e == null || e.url == null ? "" : e.url));
+      }
+      return out;
+    }
+  }
+
+  /** A saved extra CloudWatch metric entry. */
+  @Schema(name = "AwsExtraMetric")
+  record ExtraMetricView(
+      @ArgosUntrusted String namespace,
+      @ArgosUntrusted String metric,
+      String stat,
+      @ArgosUntrusted Map<String, String> dimensions,
+      @JsonProperty("resource_dimension") @ArgosUntrusted @Nullable String resourceDimension,
+      @JsonProperty("per_second") boolean perSecond,
+      int period,
+      @Schema(description = "The name given, or null for the derived one") @Nullable String name,
+      @Schema(description = "The stored metric name") @JsonProperty("stored_name")
+          String storedName) {
+
+    static ExtraMetricView of(AwsAccount.ExtraMetric e) {
+      return new ExtraMetricView(
+          e.namespace(),
+          e.metric(),
+          e.stat(),
+          new TreeMap<>(e.dimensions()),
+          e.resourceDimension(),
+          e.perSecond(),
+          e.period(),
+          e.name(),
+          AwsExtraMetrics.storedName(e));
+    }
+  }
+
+  /** A saved endpoint override. */
+  @Schema(name = "AwsEndpoint")
+  record EndpointView(
+      @Schema(allowableValues = {"monitoring", "ec2", "sts", "kafka"}) @ArgosUntrusted
+          String service,
+      @Schema(description = "One of the connection's regions; null: every region")
+          @Nullable String region,
+      @ArgosUntrusted String url) {}
+
+  /** One metric of a preset. */
+  @Schema(name = "AwsExtraMetricPresetMetric")
+  record PresetMetricView(String metric, String stat, Map<String, String> dimensions) {}
+
+  /** A preset of extra metrics for one kind of AWS resource. */
+  @Schema(name = "AwsExtraMetricPreset")
+  record PresetView(
+      @Schema(allowableValues = {"alb", "nlb", "nat_gateway", "ebs", "sqs", "lambda"}) String key,
+      String name,
+      String namespace,
+      @JsonProperty("resource_dimension") String resourceDimension,
+      List<PresetMetricView> metrics) {
+
+    static PresetView of(AwsExtraMetrics.Preset p) {
+      return new PresetView(
+          p.key(),
+          p.name(),
+          p.namespace(),
+          p.resourceDimension(),
+          p.metrics().stream()
+              .map(m -> new PresetMetricView(m.metric(), m.stat(), new TreeMap<>(m.dimensions())))
+              .toList());
+    }
+  }
+
+  /** The series of one extra metric entry in one region. */
+  @Schema(name = "AwsExtraMetricCount")
+  record ExtraCountView(
+      @Schema(description = "The entry's index in extra_metrics") int index,
+      @Schema(description = "Series ListMetrics found that match") int found,
+      @Schema(description = "Series polled (at most 500 per entry)") int polled) {}
 
   /** A connection test: unsaved values, or a saved connection's values with these changes. */
   @Schema(name = "AwsAccountTestRequest")
@@ -164,7 +394,11 @@ final class AwsAccountDtos {
           List<String> services,
       @JsonProperty("ec2_tag_filters") Map<String, String> ec2TagFilters,
       @JsonProperty("cloudwatch_interval_seconds") Integer cloudWatchIntervalSeconds,
-      @JsonProperty("monthly_cost_limit_usd") Double monthlyCostLimitUsd) {
+      @JsonProperty("monthly_cost_limit_usd") Double monthlyCostLimitUsd,
+      @Schema(allowableValues = {"auto", "60", "300"}) String period,
+      @JsonProperty("cwagent_namespace") String cwagentNamespace,
+      @JsonProperty("extra_metrics") List<ExtraMetricRequest> extraMetrics,
+      List<EndpointRequest> endpoints) {
 
     @Override
     public String toString() {
@@ -189,7 +423,16 @@ final class AwsAccountDtos {
           null,
           null,
           cloudWatchIntervalSeconds,
-          monthlyCostLimitUsd);
+          monthlyCostLimitUsd,
+          period,
+          null,
+          cwagentNamespace,
+          ExtraMetricRequest.inputs(extraMetrics),
+          null,
+          null,
+          EndpointRequest.endpoints(endpoints),
+          null,
+          null);
     }
   }
 
@@ -200,6 +443,12 @@ final class AwsAccountDtos {
       int clusters,
       int brokers,
       @JsonProperty("consumer_lag_pairs") int consumerLagPairs,
+      @Schema(description = "CloudWatch agent series of running instances (one metric each)")
+          @JsonProperty("cwagent_series")
+          int cwagentSeries,
+      @Schema(description = "Extra metric series polled (one metric each)")
+          @JsonProperty("extra_series")
+          int extraSeries,
       @JsonProperty("metrics_per_poll") long metricsPerPoll) {
 
     static InventoryView of(AwsCost.Inventory i) {
@@ -209,6 +458,8 @@ final class AwsAccountDtos {
           i.clusters(),
           i.brokers(),
           i.lagPairs(),
+          i.cwagentSeries(),
+          i.extraSeries(),
           i.metricsPerPoll());
     }
   }
@@ -265,7 +516,8 @@ final class AwsAccountDtos {
   /** The runner's health of one item in one region. */
   @Schema(name = "AwsAccountItemHealth")
   record ItemView(
-      @Schema(allowableValues = {"ec2", "msk", "cloudwatch"}) String item,
+      @Schema(allowableValues = {"ec2", "msk", "cloudwatch", "cwagent", "extra_metrics"})
+          String item,
       @Schema(allowableValues = {"ok", "warning", "critical", "pending"}) String status,
       @Nullable String reason,
       @Nullable String hint,
@@ -286,7 +538,10 @@ final class AwsAccountDtos {
           @JsonProperty("serverless_clusters")
           int serverlessClusters,
       InventoryView inventory,
-      List<ItemView> items) {
+      List<ItemView> items,
+      @Schema(description = "The series of every extra metric entry in this region")
+          @JsonProperty("extra_metrics")
+          List<ExtraCountView> extraMetrics) {
 
     static RegionView of(AwsAccountRunner.RegionStatus s) {
       List<ItemView> items = new ArrayList<>();
@@ -310,7 +565,10 @@ final class AwsAccountDtos {
           s.awsAccount(),
           s.serverlessClusters(),
           InventoryView.of(s.inventory()),
-          items);
+          items,
+          s.extraMetrics().stream()
+              .map(c -> new ExtraCountView(c.index(), c.found(), c.polled()))
+              .toList());
     }
   }
 
@@ -327,7 +585,12 @@ final class AwsAccountDtos {
           @JsonProperty("secret_set")
           boolean secretSet,
       @JsonProperty("role_arn") @ArgosUntrusted @Nullable String roleArn,
-      @JsonProperty("external_id") @ArgosUntrusted @Nullable String externalId,
+      @Schema(
+              description =
+                  "The external id to put in the trust policy of the role (generated on create)")
+          @JsonProperty("external_id")
+          @ArgosUntrusted
+          @Nullable String externalId,
       List<String> regions,
       List<String> services,
       @JsonProperty("ec2_tag_filters") @ArgosUntrusted Map<String, String> ec2TagFilters,
@@ -338,6 +601,18 @@ final class AwsAccountDtos {
       @JsonProperty("status_interval_seconds") int statusIntervalSeconds,
       @JsonProperty("cloudwatch_interval_seconds") int cloudWatchIntervalSeconds,
       @JsonProperty("monthly_cost_limit_usd") double monthlyCostLimitUsd,
+      @Schema(allowableValues = {"auto", "60", "300"}) String period,
+      @JsonProperty("settle_minutes") int settleMinutes,
+      @Schema(description = "Empty: the CloudWatch agent metrics are off")
+          @JsonProperty("cwagent_namespace")
+          @ArgosUntrusted
+          String cwagentNamespace,
+      @JsonProperty("extra_metrics") List<ExtraMetricView> extraMetrics,
+      @JsonProperty("import_tags") boolean importTags,
+      @JsonProperty("exclude_tag_keys") @ArgosUntrusted List<String> excludeTagKeys,
+      List<EndpointView> endpoints,
+      @Schema(description = "Team ids that see the connection's aws_resource entities")
+          List<String> teams,
       @Schema(
               description =
                   "The monthly CloudWatch estimate in USD of what the runner found (USD 0.01 per"
@@ -372,6 +647,16 @@ final class AwsAccountDtos {
           s.statusIntervalSeconds(),
           s.cloudWatchIntervalSeconds(),
           s.monthlyCostLimitUsd(),
+          s.depth().period(),
+          s.depth().settleMinutes(),
+          s.depth().cwagentNamespace(),
+          s.depth().extraMetrics().stream().map(ExtraMetricView::of).toList(),
+          s.depth().importTags(),
+          s.depth().excludeTagKeys(),
+          s.depth().endpoints().stream()
+              .map(e -> new EndpointView(e.service(), e.region(), e.url()))
+              .toList(),
+          s.depth().teams().stream().map(UUID::toString).toList(),
           v.estimateUsd(),
           CostView.of(v.cost()),
           InventoryView.of(v.inventory()),
@@ -385,7 +670,7 @@ final class AwsAccountDtos {
   @Schema(name = "AwsAccountTestStep")
   record TestStepView(
       String region,
-      @Schema(allowableValues = {"sts", "ec2", "msk"}) String item,
+      @Schema(allowableValues = {"sts", "ec2", "msk", "cwagent", "extra_metrics"}) String item,
       @Schema(allowableValues = {"ok", "warning", "critical"}) String status,
       @Nullable String reason,
       @Nullable String hint,
@@ -394,7 +679,8 @@ final class AwsAccountDtos {
       @Schema(
               description =
                   "What was found: instances, running; clusters, serverless_unsupported, brokers,"
-                      + " consumer_lag_pairs")
+                      + " consumer_lag_pairs; series (cwagent, extra_metrics), without_instance_id"
+                      + " (cwagent), found (extra_metrics, before the caps)")
           Map<String, Integer> found) {}
 
   /** A test result. */

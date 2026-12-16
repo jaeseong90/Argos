@@ -17,6 +17,43 @@
 
 다른 배포판은 경고 후 진행한다.
 
+## 명령 한 줄로 설치 (권장, ADR-0011 C-346)
+
+토큰·패키지·스크립트를 손으로 옮기지 않고 관리 화면에서 복사한 명령 한 줄로 설치한다. 오래 쓰는 호스트 토큰은 명령·셸 기록·`ps`·출력 어디에도 나오지 않는다.
+
+1. 관리자가 관리 > 통합 > 호스트 에이전트 > **호스트 추가**에서 이름·팀·수집 프로필·호스트 수(기본 50)·만료(기본 24시간)를 정하면 **등록 코드**(`argos_e_...`)가 든 명령이 한 번 보인다.
+2. 호스트에서 root 권한으로 실행한다.
+
+```sh
+curl -fsSL https://argos.example.com/install/host.sh | sudo sh -s -- --url https://argos.example.com --code argos_e_...
+```
+
+사설 CA면 스크립트를 받을 때와 설치에 같은 CA를 준다(화면의 "사설 CA" 변형).
+
+```sh
+curl -fsSL --cacert /root/argos-ca.pem https://argos.example.com/install/host.sh \
+  | sudo sh -s -- --url https://argos.example.com --code argos_e_... --ca-file /root/argos-ca.pem
+```
+
+스크립트(`deploy/host-agent/enroll.sh`, 서버가 `/install/host.sh`로 줌)가 하는 일:
+
+1. root·`curl`·`tar`·`gzip`·`systemctl`·`sha256sum`(또는 openssl)·CPU(amd64·arm64)를 확인한다. 없으면 종료 1이고 코드는 쓰이지 않는다.
+2. Argos에서 스크립트 묶음(`/downloads/argos-host-agent.tar.gz`)을 0700 임시 디렉터리에 받는다.
+3. 코드를 이 호스트 전용 호스트 토큰으로 바꾼다(`POST /api/v1/enroll`, 호스트 이름·OS·CPU·패키지 형식을 보냄). 받은 값은 셸로 실행하지 않고 필드마다 형식을 검사한다.
+4. 묶음의 SHA-256을 서버가 말한 값과, 수집기 패키지(Argos가 가진 것, 없으면 GitHub 릴리스)를 `install.sh`의 고정 SHA-256과 비교한다. 다르면 **아무것도 바꾸기 전에** 종료 1.
+5. 토큰을 0600 임시 파일에 두고 원격 모드로 `install.sh --server … --token-file … --api-url … --package …`(사설 CA면 `--ca-file`, 수집기가 평문이면 `--plaintext`)를 실행한 뒤 임시 디렉터리를 지운다.
+6. 1분 안에 인프라 > 호스트에 나타나고 코드의 수집 프로필이 적용된다. 출력의 코드·토큰은 `argos_e_****`·`argos_h_****`로 가린다.
+
+- **이미 설치된 호스트**에서 같은 명령을 실행하면 코드를 쓰지 않고 `install.sh --upgrade`로 업그레이드한다(토큰·정책·원격 설정 유지, 9.3). 코드 없이 `--url`만 줘도 된다.
+- **로컬 정책** 옵션 `--allow-log-root`·`--allow-log-pattern`·`--deny-remote`·`--telemetry-port`·`--ec2`는 `install.sh`로 넘어간다(9.2, 새 설치에만). 수집 옵션(`--log`·`--process` 등)은 거부한다: 무엇을 모을지는 수집 프로필이 정한다.
+- 코드를 명령줄에 두기 싫으면 `--code-file <파일>`(root만 읽는 파일) 또는 환경 변수 `ARGOS_ENROLL_CODE`.
+- 호스트 이름이 이미 다른 토큰에 묶여 있으면 설치는 되지만 보고는 거절된다. 출력의 WARN대로 관리자가 호스트 화면에서 새 토큰으로 다시 묶는다(6장).
+- 패키지는 Argos가 준다: 설치 번들(`argos-install.sh`)이 `deploy/compose/downloads/host-agent/`에 고정 패키지 4종을 둔다. 번들 없이 Compose로 설치했다면 그 디렉터리에 같은 이름의 4개 파일을 두거나(SHA-256이 다르면 서버가 주지 않음) 호스트가 GitHub에 닿게 한다.
+- 수집기 TLS가 꺼진 평가 서버는 WARN 후 `--plaintext`로 설치한다. Argos 주소 자체가 `http://`면 `--plaintext`를 줘야 한다(코드와 토큰이 암호화되지 않고 간다, 평가 전용).
+- 종료 코드: 0 완료, 1 단계 실패(메시지가 말함, 아무것도 바꾸기 전이면 코드도 쓰이지 않음), 2 사용법 오류(무변경), 그 밖은 `install.sh`의 종료 코드. `install.sh`가 실패하면 그 호스트용으로 발급된 토큰은 쓰이지 않은 채 남는다(관리 화면에서 폐기, 같은 명령을 다시 실행하면 새 토큰).
+
+아래 1~2장은 토큰과 패키지를 손으로 다루는 설치다(로컬 모드, 자동화 도구, 코드를 쓸 수 없을 때).
+
 ## 1. 준비
 
 1. **수집기 주소**: 호스트에서 닿는 `<Argos 서버>:9100`.
@@ -261,6 +298,8 @@ Argos 서버는 호스트를 업그레이드하지 않는다. 호스트 목록�
 ```sh
 sh install.sh --upgrade --package ./otelcol-contrib_0.166.0_linux_amd64.rpm
 ```
+
+명령 한 줄 설치를 쓴다면 같은 명령(`curl -fsSL https://<Argos>/install/host.sh | sudo sh -s -- --url https://<Argos>`, 코드 불필요)이 Argos 서버 버전의 스크립트와 패키지로 이 업그레이드를 한다.
 
 토큰·정책(텔레메트리 포트 포함)·설치 정보는 그대로다. 로컬 모드는 저장한 옵션(`/etc/argos-host-agent/options`)으로 다시 렌더하고, 원격 모드는 지금 설정을 두고 다음 확인이 새 템플릿으로 다시 렌더한다.
 

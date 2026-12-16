@@ -266,6 +266,47 @@
       "silentCount_one": "{{formatted}} configured source sends nothing now: check the path, the local policy and the file's permissions.",
       "silentCount_other": "{{formatted}} configured sources send nothing now: check the paths, the local policy and the files' permissions.",
       "truncated": "Only the first sources are shown."
+    },
+    "cw": {
+      "title": "CloudWatch",
+      "secondaryTitle": "CloudWatch (from the AWS account)",
+      "source": "Source: CloudWatch (period {{period}} s, delayed by a few minutes)",
+      "sourceUnknown": "Source: CloudWatch (period 60 s or 300 s, delayed by a few minutes)",
+      "show": "Show CloudWatch charts",
+      "hide": "Hide CloudWatch charts",
+      "secondaryHelp": "The host agent's charts above are the main figures. These are the same instance as CloudWatch reports it, for comparison.",
+      "group": {
+        "compute": "CPU and network",
+        "ebs": "EBS volumes",
+        "credits": "CPU credits (burstable instance)",
+        "agent": "Memory and disk (CloudWatch agent)"
+      },
+      "none": {
+        "compute": "CloudWatch has no CPU or network points for this instance in this range.",
+        "ebs": "CloudWatch has no EBS points for this instance in this range.",
+        "credits": "No CPU credit points in this range.",
+        "agent": "No CloudWatch agent metrics. Install the CloudWatch agent on the instance with InstanceId in its dimensions to see memory and disk here."
+      },
+      "chart": {
+        "cpu": "CPU utilization",
+        "netIn": "Network in",
+        "netOut": "Network out",
+        "packetsIn": "Packets in",
+        "packetsOut": "Packets out",
+        "ebsReadBytes": "EBS read",
+        "ebsWriteBytes": "EBS write",
+        "ebsReadOps": "EBS read operations",
+        "ebsWriteOps": "EBS write operations",
+        "ebsIoBalance": "EBS I/O balance",
+        "ebsByteBalance": "EBS byte balance",
+        "creditBalance": "CPU credit balance",
+        "creditUsage": "CPU credits used",
+        "surplusCredits": "Surplus credit balance",
+        "memory": "Memory used",
+        "swap": "Swap used",
+        "diskUsed": "Disk used by path",
+        "inodesFree": "Free inodes by path"
+      }
     }
   },
   "hosts": {
@@ -487,7 +528,9 @@
       "ec2": "EC2",
       "msk": "MSK",
       "cloudwatch": "CloudWatch",
-      "sts": "Identity"
+      "sts": "Identity",
+      "cwagent": "CloudWatch agent",
+      "extra_metrics": "Extra metrics"
     },
     "status": {
       "ok": "OK",
@@ -506,7 +549,12 @@
       "title": "Health",
       "none": "Not checked yet.",
       "serverless_one": "{{count}} serverless MSK cluster is not monitored.",
-      "serverless_other": "{{count}} serverless MSK clusters are not monitored."
+      "serverless_other": "{{count}} serverless MSK clusters are not monitored.",
+      "lastOk": "Last success",
+      "neverOk": "No success yet",
+      "checked": "Checked",
+      "found": "Found {{instances}} instances, {{clusters}} MSK clusters, {{cwagent}} CloudWatch agent series and {{extra}} extra series: {{metrics}} metrics per poll.",
+      "costLimitReason": "Monthly CloudWatch cost cap reached: some metrics are not read"
     },
     "policy": {
       "title": "Read-only IAM policy",
@@ -538,7 +586,6 @@
       "secretKeep": "A secret is stored. Leave empty to keep it.",
       "roleArn": "Role to assume (optional)",
       "roleArnHelp": "arn:aws:iam::<account>:role/<name>, for an account other than the key's.",
-      "externalId": "External ID (optional)",
       "regions": "Regions",
       "regionsHelp": "Up to 10, separated by commas, for example ap-northeast-2, us-east-1.",
       "services": "Services",
@@ -572,11 +619,164 @@
         "secretRequired": "Enter the secret access key.",
         "secretFormat": "A secret access key has 40 characters.",
         "roleArn": "A role ARN looks like arn:aws:iam::123456789012:role/name.",
-        "externalIdNeedsRole": "An external ID needs a role to assume.",
         "tags": "Write each tag as Key=Value on its own line.",
         "interval": "Enter whole seconds from 60 to 3600.",
         "costLimit": "Enter a cap from 1 to 10000 USD.",
         "server": "The server refused this value ({{reason}})."
+      }
+    },
+    "depth": {
+      "error": {
+        "required": "Required.",
+        "invalid": "Not a valid value.",
+        "tooMany": "Too many values.",
+        "sum_only": "Per second needs the Sum statistic.",
+        "not_in_dimensions": "Must be one of this entry's dimension names.",
+        "name_conflict": "Another entry stores the same metric name; give one of them its own name.",
+        "https_required": "Use an https URL.",
+        "host_not_allowed": "The host must be this service's own AWS endpoint name (see the rule above).",
+        "port_not_allowed": "Only port 443 is allowed.",
+        "path_not_allowed": "Give the host only: no path, query, fragment or user name.",
+        "not_in_regions": "Choose one of the connection's regions, or every region.",
+        "duplicate": "Only one endpoint per service and region.",
+        "not_found": "A chosen team no longer exists; choose again.",
+        "out_of_range": "Out of range."
+      },
+      "collection": {
+        "title": "Collection",
+        "help": "How the CloudWatch points of the EC2 instances and the CloudWatch agent are read.",
+        "period": "Period",
+        "periods": {
+          "auto": "Auto",
+          "60": "60 seconds",
+          "300": "300 seconds"
+        },
+        "periodHelp": {
+          "auto": "60 s for instances with detailed monitoring, 300 s for the others.",
+          "60": "Needs detailed monitoring on the instances (an AWS charge per instance); without it the points stay 5 minutes apart. Each request costs the same as at 300 s.",
+          "300": "Basic monitoring: one point every 5 minutes, no AWS charge for the monitoring itself."
+        },
+        "settle": "Settle time (minutes)",
+        "settleHelp": "CloudWatch fills a period's point late: Argos waits this long after the period ends before writing it (1 to 15, default 3). Shorter alerts sooner but may write a partly filled point.",
+        "settleError": "Enter whole minutes from 1 to 15.",
+        "pollHint": "Read every {{interval}} s (the CloudWatch interval above): a shorter interval alerts sooner and costs in inverse proportion (half the interval, twice the cost).",
+        "pollHintNone": "A shorter CloudWatch interval alerts sooner and costs in inverse proportion (half the interval, twice the cost)."
+      },
+      "cwagent": {
+        "title": "CloudWatch agent",
+        "help": "For EC2 hosts without the Argos host agent: memory used %, swap used %, and disk used % and free inodes per mount path, from the CloudWatch agent on the instance. The agent must add the InstanceId dimension (append_dimensions) so that each series lands on its host.",
+        "namespace": "Namespace",
+        "on": "On: the metrics of this namespace are read (one metric per series and poll).",
+        "off": "Off: no CloudWatch agent metrics are read. Enter a namespace (default CWAgent) to read them.",
+        "error": "Letters, digits and . - _ / # : only (at most 255), for example CWAgent."
+      },
+      "extra": {
+        "title": "Extra metrics",
+        "help": "Any CloudWatch namespace (load balancers, NAT gateways, queues, functions) stored as aws_cw_* metrics of an AWS resource named by the resource dimension's value. Start from a preset or add an entry.",
+        "preset": "Preset",
+        "presetChoose": "Choose a preset",
+        "presetMetrics_one": "{{count}} metric",
+        "presetMetrics_other": "{{count}} metrics",
+        "presetAdd": "Add preset",
+        "presetAdded_one": "Added {{count}} entry.",
+        "presetAdded_other": "Added {{count}} entries.",
+        "presetSkipped_one": "{{count}} left out (already there or over the limit).",
+        "presetSkipped_other": "{{count}} left out (already there or over the limit).",
+        "presetError": "The presets could not be loaded; entries can still be added by hand.",
+        "presets": {
+          "alb": "Application Load Balancer",
+          "nlb": "Network Load Balancer",
+          "nat_gateway": "NAT gateway",
+          "ebs": "EBS volumes",
+          "sqs": "SQS queues",
+          "lambda": "Lambda functions"
+        },
+        "add": "Add entry",
+        "count_one": "{{count}} of {{max}} entries",
+        "count_other": "{{count}} of {{max}} entries",
+        "empty": "No extra metrics.",
+        "column": {
+          "namespace": "Namespace",
+          "metric": "Metric",
+          "stat": "Statistic",
+          "dimensions": "Dimensions",
+          "resource": "Resource dimension",
+          "perSecond": "Per second",
+          "period": "Period",
+          "name": "Stored name",
+          "series": "Series"
+        },
+        "label": {
+          "namespace": "Namespace of entry {{row}}",
+          "metric": "Metric of entry {{row}}",
+          "stat": "Statistic of entry {{row}}",
+          "dimensions": "Dimensions of entry {{row}}",
+          "resource": "Resource dimension of entry {{row}}",
+          "perSecond": "Per second, entry {{row}}",
+          "period": "Period of entry {{row}}",
+          "name": "Stored name of entry {{row}}",
+          "remove": "Remove entry {{row}}"
+        },
+        "series": "{{found}} found, {{polled}} read",
+        "seriesNone": "Not read yet",
+        "rules": "Statistic: Average, Sum, Minimum, Maximum, SampleCount or p50 to p99.9. Dimensions: one Name=value per line, * for any value, at most 10; a series must have exactly these names. Per second divides a Sum by the period. The stored name starts with aws_cw_ (empty: aws_cw_<namespace>_<metric>). At most {{perEntry}} series per entry and region.",
+        "discovered": "Last poll: {{extra}} extra series and {{cwagent}} CloudWatch agent series; {{metrics}} metrics per poll in all.",
+        "costNow": "Monthly CloudWatch cost: {{cost}}.",
+        "trimFirst": "Each series is one metric per poll (USD 0.01 per 1,000). When the monthly cost cap is reached, extra metrics are left out first.",
+        "error": {
+          "namespace": "Letters, digits and . - _ / # : only (at most 255), for example AWS/ApplicationELB.",
+          "stat": "Average, Sum, Minimum, Maximum, SampleCount or p50 to p99.9.",
+          "dimensions": "Write each dimension as Name=value (or Name=*) on its own line.",
+          "dimensionsTooMany": "At most 10 dimensions.",
+          "name": "Starts with aws_cw_, then lower-case letters, digits and underscores (at most 128)."
+        }
+      },
+      "tags": {
+        "title": "Tags",
+        "import": "Import EC2 tags as host tags",
+        "importHelp": "Tags filter and group metrics and alerts. At most 50 per instance; keys starting with aws: are never imported. A tag removed in AWS leaves the host at the next discovery.",
+        "exclude": "Tag keys never imported",
+        "excludeHelp": "One per line, * and ? as wildcards, case ignored, at most 50 (for example kubernetes.io/* or *secret*).",
+        "excludeError": "Each pattern has 1 to 128 characters without control characters, at most 50."
+      },
+      "teams": {
+        "title": "Teams",
+        "help": "Members of these teams see this connection's AWS resources (Infrastructure > AWS resources) and their alerts. None: administrators only. EC2 hosts follow the team tag key above.",
+        "none": "No teams yet (Administration > Teams)."
+      },
+      "endpoints": {
+        "title": "Endpoints (advanced)",
+        "help": "Only for VPC interface endpoints or FIPS endpoints; without overrides the public AWS endpoints of each region are used.",
+        "rule": "The URL uses https, port 443 only and no path. The host must be the service's own AWS endpoint name: [vpce-<id>.]<service>[-fips][.<region>][.vpce] under amazonaws.com, amazonaws.com.cn or api.aws, for example vpce-0123abcd.monitoring.ap-northeast-2.vpce.amazonaws.com. One per service and region; one without a region applies to every region.",
+        "service": "Service",
+        "services": {
+          "monitoring": "CloudWatch (monitoring)",
+          "ec2": "EC2",
+          "sts": "STS (role)",
+          "kafka": "MSK (kafka)"
+        },
+        "region": "Region",
+        "everyRegion": "Every region",
+        "url": "URL",
+        "add": "Add endpoint override",
+        "remove": "Remove endpoint {{row}}"
+      },
+      "role": {
+        "title": "Cross-account role",
+        "help": "To read another AWS account, Argos assumes a read-only role there. The role's trust policy must require this connection's external ID.",
+        "externalId": "External ID",
+        "externalIdAuto": "Made on save",
+        "externalIdCreateHelp": "Leave empty and Argos makes a random ID when the connection is saved, or type the one your role trusts (2 to 1224 characters).",
+        "externalIdHelp": "Put this ID in the role's trust policy (sts:ExternalId). Typing another one changes it on save.",
+        "externalIdError": "2 to 1224 characters of letters, digits and + = , . @ : / _ -.",
+        "regenerate": "Regenerate",
+        "regenerateTitle": "Regenerate the external ID?",
+        "regenerateImpact": "A new random ID is saved at once. Until the role's trust policy has the new ID, Argos cannot assume the role and stops reading this account.",
+        "regenerateWarning": "Other unsaved changes in the form stay in the form; save them separately.",
+        "templateTitle": "CloudFormation template for the role",
+        "templateHelp": "Create the role ArgosReadOnly in each account with this template (as a StackSet for an AWS Organization), then enter its RoleArn output above.",
+        "deploy": "Deploy command",
+        "guide": "The installation guide has the same steps: docs/install/compose.md, chapter 16, \"A role per AWS account\"."
       }
     }
   },
@@ -769,8 +969,8 @@
       "settings": "Settings"
     },
     "install": {
-      "title": "Install",
-      "description": "Choose the options; the command and the configuration follow them.",
+      "title": "Manual install",
+      "description": "Install with a host token you issue above: choose the options, then copy the command and the configuration. Add hosts is simpler.",
       "step1": "Issue a host token above and save it on the host.",
       "step2": "Copy deploy/host-agent/install.sh of this release and the otelcol-contrib RPM to the host.",
       "step3": "Run the command below as root on Rocky Linux 8 or 9 or Amazon Linux 2023.",
@@ -959,6 +1159,84 @@
       "done_one": "{{count}} host changed of {{hosts}}.",
       "done_other": "{{count}} hosts changed of {{hosts}}.",
       "tooMany": "Assign at most {{max}} hosts at once."
+    }
+  },
+  "awsResources": {
+    "title": "AWS resources",
+    "description": "Load balancers, NAT gateways, queues, functions and other resources the extra CloudWatch metrics of your AWS accounts read, and each account's collection.",
+    "count_one": "{{count}} resource",
+    "count_other": "{{count}} resources",
+    "setup": "AWS account settings",
+    "search": "Search name, identity or tag",
+    "filter": {
+      "namespace": "Namespace",
+      "account": "AWS account",
+      "all": "All"
+    },
+    "column": {
+      "name": "Name",
+      "namespace": "Namespace",
+      "dimension": "Resource dimension",
+      "account": "AWS account",
+      "region": "Region",
+      "tags": "Tags",
+      "status": "Status",
+      "seen": "Last seen"
+    },
+    "collection": "Collection of the account and region",
+    "moreTags_one": "+{{count}} more",
+    "moreTags_other": "+{{count}} more",
+    "status": {
+      "alerts_one": "{{count}} open alert",
+      "alerts_other": "{{count}} open alerts",
+      "stale": "Not seen for an hour",
+      "ok": "OK"
+    },
+    "truncated": "Only the first {{count}} resources are listed. Search to narrow the list.",
+    "empty": {
+      "title": "No AWS resources yet",
+      "description": "Add extra CloudWatch metrics (for example the load balancer preset) to an AWS account. The resources they read appear here after the next poll.",
+      "descriptionViewer": "An administrator adds extra CloudWatch metrics to an AWS account. The resources they read appear here."
+    },
+    "none": {
+      "title": "No resource matches these filters"
+    }
+  },
+  "awsResource": {
+    "back": "AWS resources",
+    "notFound": {
+      "title": "AWS resource not found",
+      "description": "There is no AWS resource with this ID, or your teams do not see it."
+    },
+    "fact": {
+      "namespace": "Namespace",
+      "dimension": "Resource dimension",
+      "account": "AWS account",
+      "region": "Region",
+      "identity": "Identity",
+      "seen": "Last seen"
+    },
+    "openAccount": "Account settings",
+    "tags": "Tags",
+    "noTags": "No tags. Tags come from the AWS resource tags when tag import is on for the account.",
+    "alerts": {
+      "title": "Open alerts",
+      "none": "No open alerts.",
+      "value": "Value {{value}}"
+    },
+    "charts": {
+      "title": "Metrics",
+      "source": "Source: CloudWatch (each metric's period, delayed by a few minutes)",
+      "capped_one": "Only the first {{count}} metric is charted.",
+      "capped_other": "Only the first {{count}} metrics are charted."
+    },
+    "latest": {
+      "title": "Latest values (last 3 hours)",
+      "none": "No points in the last 3 hours.",
+      "metric": "Metric",
+      "labels": "Labels",
+      "value": "Value",
+      "time": "Time"
     }
   }
 }

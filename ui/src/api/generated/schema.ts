@@ -17,7 +17,7 @@ export interface paths {
     };
     /**
      * Server version, protocol version, agent versions in use and uptime
-     * @description version and commit of the server build (the UI has the server's version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started, the repository document of the support policy and agent_download: the version and SHA-256 of /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a downloaded file before installing it (ADR-0011 C-339 (7); null for a build without them).
+     * @description version and commit of the server build (the UI has the server's version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started, the repository document of the support policy and agent_download: the version and SHA-256 of /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a downloaded file before installing it (ADR-0011 C-339 (7); null for a build without them), and host_agent_download: the SHA-256 of /downloads/argos-host-agent.tar.gz and the pinned collector version (ADR-0011 C-346; null for a build without them).
      */
     get: operations['about_get'];
     put?: never;
@@ -232,6 +232,22 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/admin/aws-accounts/presets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_accounts_presets'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/admin/aws-accounts/test': {
     parameters: {
       query?: never;
@@ -374,6 +390,70 @@ export interface paths {
      * @description Creates the server alert rules of the given db_* templates (absent: every recommended one, not the plan cost change and new recommendation templates), one rule per template part. A template whose rules exist or existed is skipped (exists); a key that is not a database template is skipped (unknown_template).
      */
     post: operations['databases_admin_recommended_rules_apply'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/enrollment-codes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List enrollment codes
+     * @description Codes newest first (at most 500), never the code itself.
+     */
+    get: operations['enrollment_codes_list'];
+    put?: never;
+    /**
+     * Create an enrollment code
+     * @description Creates a short-lived enrollment code for the one-command installation (kind host: a new host token per installed host, with the code's teams and default profile; kind java: one agent token of the application issued now, counted towards its 5 active tokens). The code and the commands are in this response once. 409 secret_unavailable: a java code needs the master key; 409 token_limit: the application has 5 active agent tokens; 409 invalid_state: 100 codes are active.
+     */
+    post: operations['enrollment_codes_create'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/enrollment-codes/{codeId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Revoke an enrollment code
+     * @description Revokes the code: later exchanges are refused. Tokens it issued stay valid. Revoking a revoked code changes nothing.
+     */
+    delete: operations['enrollment_codes_revoke'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/admin/enrollment-codes/{codeId}/uses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List the uses of an enrollment code
+     * @description The latest 200 exchanges of the code, newest first.
+     */
+    get: operations['enrollment_code_uses_list'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3217,6 +3297,38 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/aws/resources': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_resources_list'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/aws/resources/{entityId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get: operations['aws_resources_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/commands/{commandId}': {
     parameters: {
       query?: never;
@@ -4121,6 +4233,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/enroll': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Exchange an enrollment code
+     * @description Used by /install/host.sh and /install/java.sh, without a session. 401 enroll_code_invalid (detail code: unknown, expired, exhausted, revoked), 400 enroll_kind_mismatch, 429 rate_limited after 10 refusals a minute from an address (for 10 minutes), 409 secret_unavailable, 404 when this server build has no download for the installation.
+     */
+    post: operations['enroll_exchange'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/entities': {
     parameters: {
       query?: never;
@@ -4130,7 +4262,7 @@ export interface paths {
     };
     /**
      * Entities
-     * @description The entities the user may see (C-289) in (kind, name, id) order. kind: service, instance, host or database. q: part of the name or identity, ignoring case (at most 128 characters). tag=key:value, repeated (at most 10): every key must match, values of one key are alternatives; tag=key: (empty value) asks for the key with any value; tag=team:NAME matches any team of an entity. team: a team id or mine (the teams of the caller). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.
+     * @description The entities the user may see (C-289) in (kind, name, id) order. kind: service, instance, host, database, network_device, network_interface or aws_resource (C-347: an AWS resource of an account connection's extra CloudWatch metrics or the account and region that carries aws_collection_ok). q: part of the name or identity, ignoring case (at most 128 characters). tag=key:value, repeated (at most 10): every key must match, values of one key are alternatives; tag=key: (empty value) asks for the key with any value; tag=team:NAME matches any team of an entity. team: a team id or mine (the teams of the caller). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.
      */
     get: operations['entities_list'];
     put?: never;
@@ -6639,6 +6771,7 @@ export interface components {
       agent_download: components['schemas']['AboutAgentDownload'] | null;
       agent_versions: components['schemas']['AboutAgentVersion'][];
       commit: string;
+      host_agent_download: components['schemas']['AboutHostAgentDownload'] | null;
       /** Format: int32 */
       protocol_version: number;
       support_policy_url: string | null;
@@ -6655,6 +6788,10 @@ export interface components {
       /** Format: int64 */
       count: number;
       version: Untrusted | null;
+    };
+    AboutHostAgentDownload: {
+      otelcol_version: string | null;
+      tarball_sha256: string;
     };
     AboutLicenseComponent: {
       license: Untrusted | null;
@@ -6696,18 +6833,28 @@ export interface components {
        * @description CloudWatch interval, 60 to 3600 (default 300)
        */
       cloudwatch_interval_seconds?: number;
+      /** @description The CloudWatch agent namespace (default CWAgent); an empty string turns the agent metrics off */
+      cwagent_namespace?: string;
       /** @description EC2 discovery: instances whose tags match every key=value (at most 10; keys starting aws: are refused) */
       ec2_tag_filters?: {
         [key: string]: string;
       };
       /** @description Poll this account (default true) */
       enabled?: boolean;
+      /** @description Endpoint overrides (VPC interface endpoints), one per service and region */
+      endpoints?: components['schemas']['AwsEndpointRequest'][];
       /** @description The EC2 tag key whose value becomes the host's env tag */
       env_tag?: string;
-      /** @description The external id of the role (needs role_arn) */
+      /** @description Tag key globs never imported (* and ?, case ignored), at most 50 */
+      exclude_tag_keys?: string[];
+      /** @description The external id the role trusts (2 to 1224 characters of [\w+=,.@:/-]). Absent on create: a random UUID; absent on update: the stored one is kept */
       external_id?: string;
+      /** @description Extra CloudWatch metrics, at most 50 entries */
+      extra_metrics?: components['schemas']['AwsExtraMetricRequest'][];
       /** @description MSK cluster names whose total inflow is watched (msk_inflow_stopped), at most 50 */
       flow_watch_clusters?: string[];
+      /** @description Import the EC2 tags as host tags (default true; at most 50 per instance, aws: keys never) */
+      import_tags?: boolean;
       /**
        * Format: double
        * @description The monthly CloudWatch cost cap in USD, 1 to 10000 (default 50); a save whose estimate exceeds it is refused (422 cost_limit), and a connection that grows past it requests only the metrics it pays for (cost_limited)
@@ -6717,6 +6864,13 @@ export interface components {
       name: string;
       /** @description The EC2 tag key whose value names the host (default: private DNS) */
       name_tag?: string;
+      /**
+       * @description CloudWatch period of the EC2 and CloudWatch agent metrics: auto (60 s for instances with detailed monitoring, else 300 s), 60 or 300 (default auto)
+       * @enum {string}
+       */
+      period?: 'auto' | '60' | '300';
+      /** @description Update only: replace the external id with a new random UUID */
+      regenerate_external_id?: boolean;
       /** @description 1 to 10 regions of one partition, e.g. ap-northeast-2 */
       regions: string[];
       /** @description A role to assume with these credentials (same partition) */
@@ -6727,11 +6881,18 @@ export interface components {
       services: ('ec2' | 'msk')[];
       /**
        * Format: int32
+       * @description Minutes after the end of its period before a CloudWatch point is written, 1 to 15 (default 3)
+       */
+      settle_minutes?: number;
+      /**
+       * Format: int32
        * @description EC2 status and discovery interval, 60 to 3600 (default 60)
        */
       status_interval_seconds?: number;
       /** @description The EC2 tag key whose value names the Argos team of a new host (unknown team names are ignored) */
       team_tag?: string;
+      /** @description Team ids whose members see this connection's aws_resource entities (at most 20; none: administrators only) */
+      teams?: string[];
     };
     AccountView: {
       /** @description The last four characters, the rest masked */
@@ -6743,24 +6904,33 @@ export interface components {
       cost: components['schemas']['CostView'];
       /** Format: date-time */
       created_at: string;
+      /** @description Empty: the CloudWatch agent metrics are off */
+      cwagent_namespace: Untrusted;
       ec2_tag_filters: {
         [key: string]: Untrusted;
       };
       enabled: boolean;
+      endpoints: components['schemas']['AwsEndpoint'][];
       env_tag: Untrusted | null;
       /**
        * Format: double
        * @description The monthly CloudWatch estimate in USD of what the runner found (USD 0.01 per 1,000 metrics requested)
        */
       estimate_usd: number;
+      exclude_tag_keys: Untrusted[];
+      /** @description The external id to put in the trust policy of the role (generated on create) */
       external_id: Untrusted | null;
+      extra_metrics: components['schemas']['AwsExtraMetric'][];
       flow_watch_clusters: Untrusted[];
       id: string;
+      import_tags: boolean;
       inventory: components['schemas']['InventoryView'];
       /** Format: double */
       monthly_cost_limit_usd: number;
       name: Untrusted;
       name_tag: Untrusted | null;
+      /** @enum {string} */
+      period: 'auto' | '60' | '300';
       region_status: components['schemas']['RegionView'][];
       regions: string[];
       role_arn: Untrusted | null;
@@ -6768,8 +6938,12 @@ export interface components {
       secret_set: boolean;
       services: string[];
       /** Format: int32 */
+      settle_minutes: number;
+      /** Format: int32 */
       status_interval_seconds: number;
       team_tag: Untrusted | null;
+      /** @description Team ids that see the connection's aws_resource entities */
+      teams: string[];
       /** Format: date-time */
       updated_at: string;
     };
@@ -8356,7 +8530,7 @@ export interface components {
       detail: Untrusted | null;
       hint: string | null;
       /** @enum {string} */
-      item: 'ec2' | 'msk' | 'cloudwatch';
+      item: 'ec2' | 'msk' | 'cloudwatch' | 'cwagent' | 'extra_metrics';
       /** Format: date-time */
       last_ok_at: string | null;
       /** @description The IAM action of the failed call, e.g. ec2:DescribeInstances */
@@ -8373,13 +8547,18 @@ export interface components {
       auth: 'access_key' | 'instance_role';
       /** Format: int32 */
       cloudwatch_interval_seconds?: number;
+      cwagent_namespace?: string;
       ec2_tag_filters?: {
         [key: string]: string;
       };
+      endpoints?: components['schemas']['AwsEndpointRequest'][];
       external_id?: string;
+      extra_metrics?: components['schemas']['AwsExtraMetricRequest'][];
       /** Format: double */
       monthly_cost_limit_usd?: number;
       name: string;
+      /** @enum {string} */
+      period?: 'auto' | '60' | '300';
       regions: string[];
       role_arn?: string;
       /** @description Write-only */
@@ -8398,18 +8577,157 @@ export interface components {
     };
     AwsAccountTestStep: {
       detail: Untrusted | null;
-      /** @description What was found: instances, running; clusters, serverless_unsupported, brokers, consumer_lag_pairs */
+      /** @description What was found: instances, running; clusters, serverless_unsupported, brokers, consumer_lag_pairs; series (cwagent, extra_metrics), without_instance_id (cwagent), found (extra_metrics, before the caps) */
       found: {
         [key: string]: number;
       };
       hint: string | null;
       /** @enum {string} */
-      item: 'sts' | 'ec2' | 'msk';
+      item: 'sts' | 'ec2' | 'msk' | 'cwagent' | 'extra_metrics';
       permission: string | null;
       reason: string | null;
       region: string;
       /** @enum {string} */
       status: 'ok' | 'warning' | 'critical';
+    };
+    AwsEndpoint: {
+      /** @description One of the connection's regions; null: every region */
+      region: string | null;
+      /** @enum {string} */
+      service: 'monitoring' | 'ec2' | 'sts' | 'kafka';
+      url: Untrusted;
+    };
+    AwsEndpointRequest: {
+      /** @description One of the connection's regions; absent: every region */
+      region?: string;
+      /** @enum {string} */
+      service: 'monitoring' | 'ec2' | 'sts' | 'kafka';
+      /** @description https://<host> (port 443 only, no path, query or user info); the host is the service's own AWS endpoint name: [vpce-<id>.]<service>[-fips][.<region>][.vpce] under amazonaws.com, amazonaws.com.cn or api.aws */
+      url: string;
+    };
+    AwsExtraMetric: {
+      dimensions: {
+        [key: string]: Untrusted;
+      };
+      metric: Untrusted;
+      /** @description The name given, or null for the derived one */
+      name: string | null;
+      namespace: Untrusted;
+      per_second: boolean;
+      /** Format: int32 */
+      period: number;
+      resource_dimension: Untrusted | null;
+      stat: string;
+      /** @description The stored metric name */
+      stored_name: string;
+    };
+    AwsExtraMetricCount: {
+      /**
+       * Format: int32
+       * @description Series ListMetrics found that match
+       */
+      found: number;
+      /**
+       * Format: int32
+       * @description The entry's index in extra_metrics
+       */
+      index: number;
+      /**
+       * Format: int32
+       * @description Series polled (at most 500 per entry)
+       */
+      polled: number;
+    };
+    AwsExtraMetricPreset: {
+      /** @enum {string} */
+      key: 'alb' | 'nlb' | 'nat_gateway' | 'ebs' | 'sqs' | 'lambda';
+      metrics: components['schemas']['AwsExtraMetricPresetMetric'][];
+      name: string;
+      namespace: string;
+      resource_dimension: string;
+    };
+    AwsExtraMetricPresetMetric: {
+      dimensions: {
+        [key: string]: string;
+      };
+      metric: string;
+      stat: string;
+    };
+    AwsExtraMetricRequest: {
+      /** @description Dimension conditions name=value, at most 10; * matches any value. A series must have exactly these dimension names */
+      dimensions?: {
+        [key: string]: string;
+      };
+      metric: string;
+      /** @description The stored metric name (default aws_cw_<namespace>_<metric>); a given name starts with aws_cw_ */
+      name?: string;
+      /** @description The CloudWatch namespace, e.g. AWS/ApplicationELB */
+      namespace: string;
+      /** @description Divide a Sum by the period (per second) */
+      per_second?: boolean;
+      /**
+       * Format: int32
+       * @description 60 or 300 (default 300)
+       * @enum {integer}
+       */
+      period?: '60' | '300';
+      /** @description The dimension whose value names the aws_resource entity */
+      resource_dimension?: string;
+      /** @description Average, Sum, Minimum, Maximum, SampleCount or p50 to p99.9 */
+      stat: string;
+    };
+    AwsResourceAlertView: {
+      event_id: string;
+      group: {
+        [key: string]: Untrusted;
+      };
+      rule_id: string;
+      rule_name: Untrusted;
+      /** @enum {string} */
+      severity: 'warning' | 'critical';
+      /** Format: date-time */
+      since: string;
+      state: string;
+      /** Format: double */
+      value: number | null;
+    };
+    AwsResourceDetailView: {
+      alerts: components['schemas']['AwsResourceAlertView'][];
+      /** @description The newest point of every series of the last 3 hours, by name */
+      metrics: components['schemas']['AwsResourceMetricView'][];
+      resource: components['schemas']['AwsResourceView'];
+    };
+    AwsResourceMetricView: {
+      labels: {
+        [key: string]: Untrusted;
+      };
+      name: string;
+      /** Format: date-time */
+      ts: string | null;
+      /** Format: double */
+      value: number | null;
+    };
+    AwsResourceView: {
+      /** @description The 12-digit AWS account id */
+      aws_account: string | null;
+      entity_id: string;
+      /** @description aws:<account>:<region>:<namespace>:<dimension>=<value>, aws:<account>:<region>:<namespace> or aws:<account>:<region> (the collection entity) */
+      identity_key: Untrusted;
+      /** Format: date-time */
+      last_seen: string;
+      /** @description The resource dimension's value (e.g. app/web/50dc6c495c0c9188), the namespace and region, or the connection name and region of the collection entity */
+      name: Untrusted;
+      /** @description The CloudWatch namespace; null for the collection entity */
+      namespace: Untrusted | null;
+      /**
+       * Format: int32
+       * @description Open alerts that name the resource
+       */
+      open_alerts: number;
+      region: string | null;
+      tags: {
+        [key: string]: Untrusted;
+      };
     };
     BrokerRow: {
       broker_id: Untrusted;
@@ -11034,6 +11352,12 @@ export interface components {
       /** Format: date-time */
       launch_time: string | null;
       name: Untrusted;
+      /**
+       * Format: int32
+       * @description The CloudWatch period of the instance's metrics in seconds: 60 with detailed monitoring (period auto) or the account's fixed period, else 300
+       * @enum {integer}
+       */
+      period_seconds: '60' | '300';
       private_dns_name: Untrusted | null;
       region: string;
       scheduled_events: components['schemas']['ScheduledEventView'][];
@@ -11042,7 +11366,7 @@ export interface components {
       /** @description pending, running, stopping, stopped, shutting-down, terminated; archived 24 hours after it terminated */
       state: string;
       status_checks: components['schemas']['StatusChecksView'];
-      /** @description The account's mapped tags only (env, team and name tag keys) */
+      /** @description The instance's tags as imported (at most 50, aws: and excluded keys never), or the account's mapped tags only (env, team and name tag keys) when tag import is off */
       tags: {
         [key: string]: Untrusted;
       };
@@ -11054,6 +11378,138 @@ export interface components {
       server_value: Untrusted | null;
       source: string | null;
       value: Untrusted | null;
+    };
+    EnrollRequest: {
+      /** @enum {string} */
+      arch?: 'amd64' | 'arm64';
+      code: string;
+      /** @description Required for host codes */
+      host_name?: string;
+      /** @enum {string} */
+      kind: 'host' | 'java';
+      os?: string;
+      /**
+       * @description Host codes: the collector package format
+       * @enum {string}
+       */
+      package?: 'rpm' | 'tar.gz';
+    };
+    EnrollResponse: {
+      /** @description java: SHA-256 of the agent jar */
+      agent_jar_sha256?: string;
+      /** @description java: SHA-256 of /downloads/argos-agent.tar.gz */
+      agent_tarball_sha256?: string;
+      /** @description java: the agent version */
+      agent_version?: string;
+      /** @description java: the application name */
+      app?: Untrusted;
+      /** @description host: the host name is bound to another host token already */
+      bound_to_other_token?: boolean;
+      /** @description host:port of the collector */
+      collector_address: string;
+      /** @description The TLS server name to check when it differs from the host, else empty */
+      collector_server_name: string;
+      collector_tls: boolean;
+      /** @description java: the environment */
+      env?: Untrusted;
+      /** @description host: SHA-256 of /downloads/argos-host-agent.tar.gz */
+      host_agent_tarball_sha256?: string;
+      /** @enum {string} */
+      kind: 'host' | 'java';
+      /** @description host: the pinned collector version */
+      otelcol_version?: string;
+      /** @description host: the collector package file of the host */
+      package_file?: string;
+      /** @description host: whether /downloads/host-agent/<package_file> serves it */
+      package_on_server?: boolean;
+      /** @description host: its pinned SHA-256 */
+      package_sha256?: string;
+      /** @description host: a new host token; java: the agent token of the code */
+      token: string;
+    };
+    EnrollmentCodeCreateRequest: {
+      /** @description The URL of this server that the installing host reaches */
+      api_url: string;
+      /**
+       * Format: int32
+       * @description Java codes: the application
+       */
+      app_id?: number;
+      /** @description Java codes: the environment, default the application's */
+      env?: string;
+      /**
+       * Format: int32
+       * @description 1 to 168, default 24
+       */
+      expires_in_hours?: number;
+      /** @enum {string} */
+      kind: 'host' | 'java';
+      /**
+       * Format: int32
+       * @description 1 to 1000, default 50
+       */
+      max_uses?: number;
+      name: string;
+      /** @description Host codes: the default profile of the issued host tokens */
+      profile_id?: string;
+      /** @description Java codes: the user that runs the application (--user) */
+      run_as_user?: string;
+      /** @description Host codes: team ids, at most 20 */
+      teams?: string[];
+    };
+    EnrollmentCodeCreated: {
+      /** @description Shown once, never again */
+      code: string;
+      enrollment: components['schemas']['EnrollmentCodeView'];
+      /** @description The one-line command */
+      install_command: string;
+      /** @description The command for a server certificate of a private CA */
+      install_command_private_ca: string;
+    };
+    EnrollmentCodeView: {
+      app: Untrusted | null;
+      /** Format: int32 */
+      app_id: number | null;
+      /** @description Java codes: the agent token issued with the code */
+      app_token_id: string | null;
+      /** @description argos_e_ and 4 characters */
+      code_prefix: string;
+      /** Format: date-time */
+      created_at: string;
+      created_by_name: Untrusted | null;
+      env: Untrusted | null;
+      /** Format: date-time */
+      expires_at: string;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'host' | 'java';
+      /** Format: int32 */
+      max_uses: number;
+      name: Untrusted;
+      profile_id: string | null;
+      /** Format: date-time */
+      revoked_at: string | null;
+      /** @enum {string} */
+      state: 'active' | 'expired' | 'exhausted' | 'revoked';
+      teams: string[];
+      /** Format: int32 */
+      uses: number;
+    };
+    EnrollmentUseView: {
+      address: string | null;
+      arch: string | null;
+      /** @description Host codes: the host entity */
+      entity_id: string | null;
+      host_name: Untrusted | null;
+      host_token_id: string | null;
+      /** Format: uuid */
+      id: string;
+      os: Untrusted | null;
+      /** @enum {string} */
+      result: 'issued' | 'bound_to_other_token';
+      /** Format: date-time */
+      used_at: string;
     };
     Entity: {
       /** @description Other identities that count as this entity (C-301): a second host name, an Aurora/RDS cluster or reader endpoint */
@@ -11075,7 +11531,14 @@ export interface components {
        */
       instance_id: number | null;
       /** @enum {string} */
-      kind: 'service' | 'instance' | 'host' | 'database' | 'network_device' | 'network_interface';
+      kind:
+        | 'service'
+        | 'instance'
+        | 'host'
+        | 'database'
+        | 'network_device'
+        | 'network_interface'
+        | 'aws_resource';
       /** Format: date-time */
       last_seen: string;
       /**
@@ -11131,7 +11594,14 @@ export interface components {
       /** Format: int32 */
       instance_id: number | null;
       /** @enum {string} */
-      kind: 'service' | 'instance' | 'host' | 'database' | 'network_device' | 'network_interface';
+      kind:
+        | 'service'
+        | 'instance'
+        | 'host'
+        | 'database'
+        | 'network_device'
+        | 'network_interface'
+        | 'aws_resource';
       /** Format: date-time */
       last_seen: string;
       /** Format: int32 */
@@ -11291,6 +11761,10 @@ export interface components {
       data: components['schemas']['AwsAccountTestResult'];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeAwsResourceDetailView: {
+      data: components['schemas']['AwsResourceDetailView'];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeChannelView: {
       data: components['schemas']['ChannelView'];
       meta: components['schemas']['QueryMeta'];
@@ -11393,6 +11867,18 @@ export interface components {
     };
     EnvelopeEc2InstanceView: {
       data: components['schemas']['Ec2InstanceView'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeEnrollResponse: {
+      data: components['schemas']['EnrollResponse'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeEnrollmentCodeCreated: {
+      data: components['schemas']['EnrollmentCodeCreated'];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeEnrollmentCodeView: {
+      data: components['schemas']['EnrollmentCodeView'];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeErrorIssueStatus: {
@@ -11559,6 +12045,14 @@ export interface components {
       data: components['schemas']['AlertTemplate'][];
       meta: components['schemas']['QueryMeta'];
     };
+    EnvelopeListAwsExtraMetricPreset: {
+      data: components['schemas']['AwsExtraMetricPreset'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListAwsResourceView: {
+      data: components['schemas']['AwsResourceView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
     EnvelopeListChannelView: {
       data: components['schemas']['ChannelView'][];
       meta: components['schemas']['QueryMeta'];
@@ -11601,6 +12095,14 @@ export interface components {
     };
     EnvelopeListEffectiveConfigEntry: {
       data: components['schemas']['EffectiveConfigEntry'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListEnrollmentCodeView: {
+      data: components['schemas']['EnrollmentCodeView'][];
+      meta: components['schemas']['QueryMeta'];
+    };
+    EnvelopeListEnrollmentUseView: {
+      data: components['schemas']['EnrollmentUseView'][];
       meta: components['schemas']['QueryMeta'];
     };
     EnvelopeListFacilityLocation: {
@@ -13692,6 +14194,16 @@ export interface components {
       clusters: number;
       /** Format: int32 */
       consumer_lag_pairs: number;
+      /**
+       * Format: int32
+       * @description CloudWatch agent series of running instances (one metric each)
+       */
+      cwagent_series: number;
+      /**
+       * Format: int32
+       * @description Extra metric series polled (one metric each)
+       */
+      extra_series: number;
       /** Format: int32 */
       instances: number;
       /** Format: int64 */
@@ -16140,6 +16652,8 @@ export interface components {
     RegionView: {
       /** @description The 12-digit AWS account id the credentials belong to */
       aws_account: string | null;
+      /** @description The series of every extra metric entry in this region */
+      extra_metrics: components['schemas']['AwsExtraMetricCount'][];
       inventory: components['schemas']['InventoryView'];
       items: components['schemas']['AwsAccountItemHealth'][];
       region: string;
@@ -19328,6 +19842,26 @@ export interface operations {
       };
     };
   };
+  aws_accounts_presets: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAwsExtraMetricPreset'];
+        };
+      };
+    };
+  };
   aws_accounts_test: {
     parameters: {
       query?: never;
@@ -19552,6 +20086,97 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['EnvelopeDatabaseRecommendedRulesApplied'];
+        };
+      };
+    };
+  };
+  enrollment_codes_list: {
+    parameters: {
+      query?: {
+        /** @description host or java; both when absent */
+        kind?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListEnrollmentCodeView'];
+        };
+      };
+    };
+  };
+  enrollment_codes_create: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['EnrollmentCodeCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Created */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeEnrollmentCodeCreated'];
+        };
+      };
+    };
+  };
+  enrollment_codes_revoke: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        codeId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeEnrollmentCodeView'];
+        };
+      };
+    };
+  };
+  enrollment_code_uses_list: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        codeId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListEnrollmentUseView'];
         };
       };
     };
@@ -24261,6 +24886,53 @@ export interface operations {
       };
     };
   };
+  aws_resources_list: {
+    parameters: {
+      query?: {
+        aws_account?: string | null;
+        region?: string | null;
+        namespace?: string | null;
+        q?: string | null;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeListAwsResourceView'];
+        };
+      };
+    };
+  };
+  aws_resources_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        entityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeAwsResourceDetailView'];
+        };
+      };
+    };
+  };
   commands_get: {
     parameters: {
       query?: never;
@@ -25566,12 +26238,42 @@ export interface operations {
       };
     };
   };
+  enroll_exchange: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['EnrollRequest'];
+      };
+    };
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EnvelopeEnrollResponse'];
+        };
+      };
+    };
+  };
   entities_list: {
     parameters: {
       query?: {
         /** @description service, instance, host or database */
         kind?:
-          'service' | 'instance' | 'host' | 'database' | 'network_device' | 'network_interface';
+          | 'service'
+          | 'instance'
+          | 'host'
+          | 'database'
+          | 'network_device'
+          | 'network_interface'
+          | 'aws_resource';
         /** @description Part of the name or identity, ignoring case */
         q?: string;
         /** @description key:value, repeated */

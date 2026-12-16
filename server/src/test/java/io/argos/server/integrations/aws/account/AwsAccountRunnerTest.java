@@ -115,7 +115,8 @@ class AwsAccountRunnerTest {
     assertThat(runner.instance(id))
         .get()
         .extracting(Ec2Fact::tags)
-        .isEqualTo(Map.of("env", "prod", "team", "payments"));
+        // The mapped tags and, with import_tags on (the default, C-347), the instance's others.
+        .isEqualTo(Map.of("Name", "web-1", "env", "prod", "team", "payments"));
     assertThat(health(a, "ec2").status()).isEqualTo("ok");
 
     // A host that already exists under the alias keeps its identity (a Java agent host name).
@@ -339,7 +340,7 @@ class AwsAccountRunnerTest {
     gateway.dimensionValues.put(
         "MessagesInPerSec|" + new TreeMap<>(Map.of("Cluster Name", "orders", "Broker ID", "2")),
         5.0);
-    gateway.pointAt = T0.minus(Duration.ofMinutes(2));
+    gateway.pointAt = T0.minus(Duration.ofMinutes(10));
     poll(a);
 
     long i1 = EntityIds.of(EntityKind.HOST, host("i-1"));
@@ -362,7 +363,8 @@ class AwsAccountRunnerTest {
 
     // Every query names a metric of the AWS namespaces with the documented statistic.
     List<MetricQuery> sent = gateway.metricCalls.get(0);
-    assertThat(sent).hasSize(8 + 7 + 4 + 2 * 12);
+    // EC2 11 a running instance and 3 more for t-family (C-347), MSK 4 + 12 a broker.
+    assertThat(sent).hasSize((11 + 3) + 11 + 4 + 2 * 12);
     assertThat(requested.get()).isEqualTo(sent.size());
     assertThat(sent)
         .filteredOn(q -> q.metricName().equals("CPUUtilization"))
@@ -380,7 +382,7 @@ class AwsAccountRunnerTest {
     assertThat(sink.of(i1, "aws_ec2_cpu_utilization")).hasSize(1);
     assertThat(requested.get()).isEqualTo(2L * sent.size());
     // A newer point is written.
-    gateway.pointAt = T0.plus(Duration.ofMinutes(4));
+    gateway.pointAt = T0.minus(Duration.ofMinutes(5));
     gateway.values.put("CPUUtilization", 43.0);
     clock.advance(Duration.ofSeconds(301));
     poll(a);
@@ -440,10 +442,12 @@ class AwsAccountRunnerTest {
     for (int i = 10; i < 40; i++) {
       gateway.ec2("i-" + i, "running", "m6i.large", Map.of());
     }
+    // CloudWatch answers with points (a poll whose metrics all come back empty warns aws_no_data).
+    gateway.values.put("CPUUtilization", 12.0);
     List<AwsAccountRunner.CostPlan> changes = new CopyOnWriteArrayList<>();
     runner.costListener((id, plan) -> changes.add(plan));
     poll(a);
-    // 30 instances x 7 metrics x 8,640 polls x USD 0.00001 = USD 18.14 > USD 1, which pays for
+    // 30 instances x 11 metrics x 8,640 polls x USD 0.00001 = USD 28.51 > USD 1, which pays for
     // 11 metrics a poll (11 x USD 0.0864 = USD 0.95): the CPU series of i-10 to i-20.
     assertThat(gateway.metricCalls).hasSize(1);
     List<MetricQuery> sent = gateway.metricCalls.get(0);
@@ -455,22 +459,22 @@ class AwsAccountRunnerTest {
     assertThat(requested.get()).isEqualTo(11);
     AwsAccountRunner.CostPlan plan = runner.costPlan(a.id());
     assertThat(plan.status()).isEqualTo(AwsAccountRunner.COST_LIMITED);
-    assertThat(plan.estimateUsd()).isEqualTo(18.14);
+    assertThat(plan.estimateUsd()).isEqualTo(28.51);
     assertThat(plan.plannedUsd()).isEqualTo(0.95);
     assertThat(plan.limitUsd()).isEqualTo(1.0);
-    assertThat(plan.metricsPerPoll()).isEqualTo(210);
+    assertThat(plan.metricsPerPoll()).isEqualTo(330);
     assertThat(plan.requestedPerPoll()).isEqualTo(11);
-    assertThat(plan.droppedPerPoll()).isEqualTo(199);
+    assertThat(plan.droppedPerPoll()).isEqualTo(319);
     assertThat(plan.droppedTargets()).isEqualTo(30);
     Health cw = health(a, AwsAccountRunner.CLOUDWATCH);
     assertThat(cw.status()).isEqualTo("warning");
     assertThat(cw.reason()).isEqualTo(AwsReasons.COST_LIMIT);
-    assertThat(cw.detail()).contains("18.14").contains("11 of 210");
+    assertThat(cw.detail()).contains("28.51").contains("11 of 330");
     assertThat(AwsAccountRules.hint(cw.reason(), null))
         .contains("cap pays for")
         .doesNotContain("max-metrics-per-day");
     assertThat(sink.named("aws_ec2_running")).hasSize(30);
-    assertThat(AwsCost.monthlyUsd(runner.inventory(a.id()), 300)).isEqualTo(18.14);
+    assertThat(AwsCost.monthlyUsd(runner.inventory(a.id()), 300)).isEqualTo(28.51);
     assertThat(changes)
         .extracting(AwsAccountRunner.CostPlan::status)
         .containsExactly("cost_limited");
@@ -487,8 +491,8 @@ class AwsAccountRunnerTest {
         .containsExactlyInAnyOrderElementsOf(
             sent.stream().map(q -> q.dimensions().get("InstanceId")).toList());
     assertThat(requested.get()).isEqualTo(22);
-    assertThat(runner.costPlan(a.id()).metricsPerPoll()).isEqualTo(280);
-    assertThat(runner.costPlan(a.id()).estimateUsd()).isEqualTo(24.19);
+    assertThat(runner.costPlan(a.id()).metricsPerPoll()).isEqualTo(440);
+    assertThat(runner.costPlan(a.id()).estimateUsd()).isEqualTo(38.02);
     assertThat(sink.named("aws_ec2_running")).hasSize(70);
     assertThat(changes).hasSize(1);
 
@@ -496,7 +500,7 @@ class AwsAccountRunnerTest {
     source.accounts.set(0, AccountFakes.withCap(a, 50));
     runner.refresh(a.id());
     poll(a);
-    assertThat(gateway.metricCalls.get(2)).hasSize(280);
+    assertThat(gateway.metricCalls.get(2)).hasSize(440);
     assertThat(runner.costPlan(a.id()).status()).isEqualTo(AwsAccountRunner.COST_OK);
     assertThat(health(a, AwsAccountRunner.CLOUDWATCH).status()).isEqualTo("ok");
     assertThat(changes).extracting(AwsAccountRunner.CostPlan::status).endsWith("ok");
@@ -527,13 +531,13 @@ class AwsAccountRunnerTest {
     gateway.dimensionValues.put(
         "MessagesInPerSec|" + new TreeMap<>(Map.of("Cluster Name", "orders", "Broker ID", "2")),
         5.0);
-    gateway.pointAt = T0.minus(Duration.ofMinutes(2));
+    gateway.pointAt = T0.minus(Duration.ofMinutes(10));
     poll(a);
 
-    // 46 metrics a poll (EC2 8 + 7, MSK 4 + 2 x 12, one lag pair 3); USD 1 pays for 11: the six
+    // 56 metrics a poll (EC2 14 + 11, MSK 4 + 2 x 12, one lag pair 3); USD 1 pays for 11: the six
     // outage series, then five of the ten alert series in key order (ec2/i-1, ec2/i-2, broker 1).
     AwsAccountRunner.CostPlan plan = runner.costPlan(a.id());
-    assertThat(plan.metricsPerPoll()).isEqualTo(46);
+    assertThat(plan.metricsPerPoll()).isEqualTo(56);
     assertThat(plan.requestedPerPoll()).isEqualTo(11);
     assertThat(plan.droppedTargets()).isEqualTo(6);
     List<String> sent =
@@ -573,7 +577,7 @@ class AwsAccountRunnerTest {
     AwsAccount small = AccountFakes.withCap(a, 0.4);
     source.accounts.set(0, small);
     runner.refresh(a.id());
-    gateway.pointAt = T0.plus(Duration.ofMinutes(3));
+    gateway.pointAt = T0.minus(Duration.ofMinutes(5));
     gateway.dimensionValues.replaceAll((k, v) -> v + 100);
     poll(a);
     assertThat(gateway.metricCalls.get(1)).hasSize(4);
@@ -606,7 +610,7 @@ class AwsAccountRunnerTest {
     poll(a);
     assertThat(runner.costPlan(a.id()).status()).isEqualTo(AwsAccountRunner.COST_OK);
     assertThat(gateway.metricCalls).hasSize(1);
-    assertThat(gateway.metricCalls.get(0)).hasSize(7);
+    assertThat(gateway.metricCalls.get(0)).hasSize(11);
     assertThat(runner.discovered(a.id(), a.settings()))
         .get()
         .extracting(AwsCost.Inventory::instances)

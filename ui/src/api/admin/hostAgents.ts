@@ -456,12 +456,19 @@ export function useHostTokens(enabled = true): UseQueryResult<Enveloped<HostToke
   });
 }
 
-export function useHostAgents(enabled = true): UseQueryResult<Enveloped<HostAgent[]>> {
+/**
+ * The hosts reporting through a host agent, asked again every `refetchMs` (30 s; the "Add hosts"
+ * view asks every few seconds while it waits for new hosts).
+ */
+export function useHostAgents(
+  enabled = true,
+  refetchMs = 30_000,
+): UseQueryResult<Enveloped<HostAgent[]>> {
   return useQuery({
     queryKey: hostAgentKeys.agents(),
     queryFn: ({ signal }) => listHostAgents(signal),
     enabled,
-    refetchInterval: 30_000,
+    refetchInterval: refetchMs,
     refetchIntervalInBackground: false,
   });
 }

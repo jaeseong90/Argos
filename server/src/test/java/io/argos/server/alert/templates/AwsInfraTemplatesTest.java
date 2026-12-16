@@ -38,6 +38,9 @@ class AwsInfraTemplatesTest {
           "aws_ec2_scheduled_events",
           "aws_ec2_cpu_utilization",
           "aws_ec2_cpu_credit_balance",
+          "aws_ec2_disk_used_percent",
+          "aws_ec2_mem_used_percent",
+          "aws_collection_ok",
           "aws_msk_cluster_active",
           "aws_msk_active_controller_count",
           "aws_msk_offline_partitions",
@@ -51,6 +54,7 @@ class AwsInfraTemplatesTest {
   private static final Set<String> DECLARING =
       Set.of(
           AwsTemplates.EC2_STATUS_CHECK_FAILED,
+          AwsTemplates.EC2_DISK_FULL,
           AwsTemplates.MSK_CLUSTER_NOT_ACTIVE,
           AwsTemplates.MSK_NO_ACTIVE_CONTROLLER,
           AwsTemplates.MSK_OFFLINE_PARTITIONS,
@@ -76,9 +80,11 @@ class AwsInfraTemplatesTest {
   @Test
   @DisplayName(
       "T-SV-656a every EC2 and MSK template is a manual server rule over a docs/27 2.2 series;"
-          + " the six outage templates declare incidents and the others do not")
+          + " the seven outage templates (ec2_disk_full of C-347 with them) declare incidents and"
+          + " the others do not")
   void templates() {
-    assertThat(AwsTemplates.all()).hasSize(14);
+    // 14 of C-334 and the three of C-347: ec2_disk_full, ec2_memory_high, aws_collection_failing.
+    assertThat(AwsTemplates.all()).hasSize(17);
     for (Template t : AwsTemplates.all()) {
       RuleSpec r = spec(t.key());
       assertThat(SERIES).as(t.key()).contains(r.query().name());

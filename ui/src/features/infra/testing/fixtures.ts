@@ -112,6 +112,8 @@ export function ec2Instance(entityId: string, name: string, patch: Body = {}): B
     private_dns_name: 'ip-10-0-0-1.ec2.internal',
     seen_at: '2026-12-13T09:59:00.000Z',
     tags: { Name: name },
+    // C-347: the CloudWatch period of the instance (an integer on the wire).
+    period_seconds: 300,
     ...patch,
   };
 }
@@ -313,6 +315,8 @@ export function inventory(patch: Body = {}): Body {
     burstable: 2,
     consumer_lag_pairs: 4,
     metrics_per_poll: 145,
+    cwagent_series: 0,
+    extra_series: 0,
     ...patch,
   };
 }
@@ -340,12 +344,22 @@ export function awsAccount(patch: Body = {}): Body {
     estimate_usd: 12.5,
     cost: costView(),
     inventory: inventory(),
+    // C-347 CloudWatch depth (defaults of a connection saved before it).
+    period: 'auto',
+    settle_minutes: 3,
+    cwagent_namespace: 'CWAgent',
+    extra_metrics: [],
+    import_tags: true,
+    exclude_tag_keys: [],
+    endpoints: [],
+    teams: [],
     region_status: [
       {
         region: 'ap-northeast-2',
         aws_account: '123456789012',
         inventory: inventory(),
         serverless_clusters: 0,
+        extra_metrics: [],
         items: [
           {
             item: 'ec2',

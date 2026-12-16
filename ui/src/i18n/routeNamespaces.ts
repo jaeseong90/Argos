@@ -142,6 +142,9 @@ export const ROUTE_NAMESPACES: Readonly<Record<string, readonly LazyNamespace[]>
   kafka: ['infra'],
   'kafka-cluster': ['infra'],
   'kafka-group': ['infra'],
+  // AWS resources (ADR-0011 C-347) use the infrastructure texts.
+  'aws-resources': ['infra'],
+  'aws-resource': ['infra'],
   // Global search (WO-39 lane B).
   search: ['search'],
   // /tx/:txId deep-link alias (routeTree.tsx), before it redirects to the transaction screen.

@@ -184,7 +184,9 @@ class AuditCatalogTest {
     // 137: HOST_AGENT_BINDING_REFUSED and HOST_AGENT_REBOUND (host-to-token binding, C-339 (2)).
     // 140: HOST_AGENT_PROFILE_CHANGED, HOST_AGENT_PROFILE_ASSIGNED and
     // HOST_AGENT_SETTINGS_REJECTED (remote collection settings of the host agent, C-342).
-    assertThat(names).hasSize(140).doesNotHaveDuplicates();
+    // 144: ENROLLMENT_CODE_CREATED, ENROLLMENT_CODE_REVOKED, ENROLLMENT_USED and ENROLLMENT_REFUSED
+    // (one-command installation with enrollment codes, ADR-0011 C-346).
+    assertThat(names).hasSize(144).doesNotHaveDuplicates();
   }
 
   @Test

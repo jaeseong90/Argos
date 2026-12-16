@@ -74,9 +74,15 @@ export const AREA_MENU = [
 
 /**
  * Every menu screen of the infrastructure area, in their order: the network area's seven, then
- * the host and Kafka lists (docs/27 §4, ADR-0011 C-336, C-335).
+ * the host and Kafka lists (docs/27 §4, ADR-0011 C-336, C-335) and AWS resources (C-347).
  */
-export const INFRA_AREA_MENU = [...AREA_MENU, 'hosts', 'kafka'] as const;
+export const INFRA_AREA_MENU = [...AREA_MENU, 'hosts', 'kafka', 'aws-resources'] as const;
+
+/**
+ * Menu screens listed only while a condition holds (screens.ts `menuWhen`): AWS resources shows
+ * to a user who sees one, and the stack seeds no AWS account.
+ */
+export const INFRA_AREA_CONDITIONAL: ReadonlySet<string> = new Set(['aws-resources']);
 
 function roleOf(ctx: Pick<NetworkAreaCheckContext, 'role'>): Role {
   return ctx.role ?? 'viewer';
@@ -348,6 +354,9 @@ export const netAreaMenuFits: NetworkAreaCheck = async ({ page }) => {
   await expectShell(page);
   const menu = page.getByTestId('side-menu');
   for (const id of INFRA_AREA_MENU) {
+    if (INFRA_AREA_CONDITIONAL.has(id)) {
+      continue;
+    }
     await expect(menu.getByTestId(`side-menu-${id}`)).toBeVisible();
   }
   await expect(menu.getByTestId('side-menu-network')).toHaveAttribute('aria-current', 'page');

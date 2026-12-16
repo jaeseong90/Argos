@@ -9,6 +9,12 @@
 // CPU, network, EBS and status checks), the filesystems (size, used, inodes), the watched
 // processes (count, CPU, RSS), nginx status pages and the Java instances on the host (links to
 // their APM pages). Every collected string renders as text (SafeText).
+// ADR-0011 C-347 (docs/27 §3.1.8): an EC2 host without the host agent charts its CloudWatch
+// metrics in depth (CloudWatchCharts: CPU, network bytes and packets, EBS operations, bytes and
+// balances, CPU credits of the t family, and the CloudWatch agent's memory, swap and disk per path
+// when present) under the source label "CloudWatch (period 60 s / 300 s, delayed by a few
+// minutes)"; a host agent host that is also an EC2 instance keeps its agent charts first and
+// opens the CloudWatch charts as a secondary section.
 // ADR-0011 C-342~C-344: a host agent host also shows its settings (profile, desired and applied
 // version, last sync, local policy), the agent's own health, top processes at a chosen time, HTTP
 // checks and log sources configured against seen (HostAgentSections); the agent version carries
@@ -58,6 +64,7 @@ import {
 import { HOSTS_PATH } from '../infra/paths';
 import { hostLogsHref } from '../logs/links';
 
+import { CloudWatchCharts, periodSeconds } from './CloudWatchCharts';
 import { HostAgentSections } from './HostAgentSections';
 
 import '../../components/controls.css';
@@ -261,7 +268,7 @@ function HostBody({ detail }: { readonly detail: HostDetail }) {
       <Card compact title={t('infra:alerts.title')} data-testid="infra-host-alerts">
         <OpenAlerts alerts={openAlerts} now={now} />
       </Card>
-      <HostCharts detail={detail} />
+      <HostCharts detail={detail} ec2={fromEc2 ? (ec2 ?? null) : null} fromEc2={fromEc2} />
       <Filesystems detail={detail} />
       <Processes detail={detail} />
       {detail.agent === null ? null : (
@@ -363,7 +370,16 @@ function Ec2Facts({
   );
 }
 
-function HostCharts({ detail }: { readonly detail: HostDetail }) {
+function HostCharts({
+  detail,
+  ec2,
+  fromEc2,
+}: {
+  readonly detail: HostDetail;
+  /** The EC2 facts (null while unknown or not an instance). */
+  readonly ec2: Ec2Instance | null;
+  readonly fromEc2: boolean;
+}) {
   const { t } = useTranslation(['common', 'infra']);
   const time = useTimeRange();
   const range = useMemo(
@@ -373,159 +389,125 @@ function HostCharts({ detail }: { readonly detail: HostDetail }) {
   const name = String(detail.host.name);
   const filters = useMemo(() => ({ host: [name] }), [name]);
   const agent = detail.host.sources.includes('host_agent') || detail.agent !== null;
-  const specs = useMemo((): InfraChartSpec[] => {
-    if (agent) {
-      return [
-        {
-          id: 'cpu',
-          title: t('infra:host.chart.cpu'),
-          metric: 'host_cpu_state_percent',
-          unit: 'percent',
-          groupBy: 'state',
-          hide: ['idle'],
-          time: 'avg',
-          space: 'avg',
-        },
-        {
-          id: 'load',
-          title: t('infra:host.chart.load'),
-          metric: 'host_load_5m_per_cpu',
-          unit: 'none',
-          time: 'avg',
-          space: 'max',
-        },
-        {
-          id: 'memory',
-          title: t('infra:host.chart.memory'),
-          metric: 'host_memory_utilization',
-          unit: 'percent',
-          time: 'avg',
-          space: 'max',
-        },
-        {
-          id: 'swap',
-          title: t('infra:host.chart.swap'),
-          metric: 'host_swap_utilization',
-          unit: 'percent',
-          time: 'avg',
-          space: 'max',
-        },
-        {
-          id: 'disk_busy',
-          title: t('infra:host.chart.diskBusy'),
-          metric: 'host_disk_busy_percent',
-          unit: 'percent',
-          groupBy: 'disk_device',
-          time: 'avg',
-          space: 'max',
-        },
-        {
-          id: 'disk_read',
-          title: t('infra:host.chart.diskRead'),
-          metric: 'host_disk_read_bytes',
-          unit: 'bytes',
-          groupBy: 'disk_device',
-          time: 'sum',
-          space: 'sum',
-        },
-        {
-          id: 'disk_write',
-          title: t('infra:host.chart.diskWrite'),
-          metric: 'host_disk_write_bytes',
-          unit: 'bytes',
-          groupBy: 'disk_device',
-          time: 'sum',
-          space: 'sum',
-        },
-        {
-          id: 'net_in',
-          title: t('infra:host.chart.netIn'),
-          metric: 'host_network_receive_bytes',
-          unit: 'bytes',
-          groupBy: 'net_interface',
-          time: 'sum',
-          space: 'sum',
-        },
-        {
-          id: 'net_out',
-          title: t('infra:host.chart.netOut'),
-          metric: 'host_network_transmit_bytes',
-          unit: 'bytes',
-          groupBy: 'net_interface',
-          time: 'sum',
-          space: 'sum',
-        },
-        {
-          id: 'tcp',
-          title: t('infra:host.chart.tcp'),
-          metric: 'host_tcp_connections',
-          unit: 'count',
-          groupBy: 'state',
-          time: 'avg',
-          space: 'sum',
-        },
-      ];
-    }
-    return [
+  const specs = useMemo(
+    (): InfraChartSpec[] => [
       {
-        id: 'ec2_cpu',
+        id: 'cpu',
         title: t('infra:host.chart.cpu'),
-        metric: 'aws_ec2_cpu_utilization',
+        metric: 'host_cpu_state_percent',
         unit: 'percent',
+        groupBy: 'state',
+        hide: ['idle'],
         time: 'avg',
         space: 'avg',
       },
       {
-        id: 'ec2_status',
-        title: t('infra:host.chart.statusCheck'),
-        metric: 'aws_ec2_status_check_failed',
-        unit: 'count',
-        time: 'max',
+        id: 'load',
+        title: t('infra:host.chart.load'),
+        metric: 'host_load_5m_per_cpu',
+        unit: 'none',
+        time: 'avg',
         space: 'max',
       },
       {
-        id: 'ec2_net_in',
-        title: t('infra:host.chart.netIn'),
-        metric: 'aws_ec2_network_in_bytes',
-        unit: 'bytesPerSecond',
+        id: 'memory',
+        title: t('infra:host.chart.memory'),
+        metric: 'host_memory_utilization',
+        unit: 'percent',
         time: 'avg',
-        space: 'sum',
+        space: 'max',
       },
       {
-        id: 'ec2_net_out',
-        title: t('infra:host.chart.netOut'),
-        metric: 'aws_ec2_network_out_bytes',
-        unit: 'bytesPerSecond',
+        id: 'swap',
+        title: t('infra:host.chart.swap'),
+        metric: 'host_swap_utilization',
+        unit: 'percent',
         time: 'avg',
-        space: 'sum',
+        space: 'max',
       },
       {
-        id: 'ec2_ebs_read',
+        id: 'disk_busy',
+        title: t('infra:host.chart.diskBusy'),
+        metric: 'host_disk_busy_percent',
+        unit: 'percent',
+        groupBy: 'disk_device',
+        time: 'avg',
+        space: 'max',
+      },
+      {
+        id: 'disk_read',
         title: t('infra:host.chart.diskRead'),
-        metric: 'aws_ec2_ebs_read_bytes',
-        unit: 'bytesPerSecond',
-        time: 'avg',
+        metric: 'host_disk_read_bytes',
+        unit: 'bytes',
+        groupBy: 'disk_device',
+        time: 'sum',
         space: 'sum',
       },
       {
-        id: 'ec2_ebs_write',
+        id: 'disk_write',
         title: t('infra:host.chart.diskWrite'),
-        metric: 'aws_ec2_ebs_write_bytes',
-        unit: 'bytesPerSecond',
+        metric: 'host_disk_write_bytes',
+        unit: 'bytes',
+        groupBy: 'disk_device',
+        time: 'sum',
+        space: 'sum',
+      },
+      {
+        id: 'net_in',
+        title: t('infra:host.chart.netIn'),
+        metric: 'host_network_receive_bytes',
+        unit: 'bytes',
+        groupBy: 'net_interface',
+        time: 'sum',
+        space: 'sum',
+      },
+      {
+        id: 'net_out',
+        title: t('infra:host.chart.netOut'),
+        metric: 'host_network_transmit_bytes',
+        unit: 'bytes',
+        groupBy: 'net_interface',
+        time: 'sum',
+        space: 'sum',
+      },
+      {
+        id: 'tcp',
+        title: t('infra:host.chart.tcp'),
+        metric: 'host_tcp_connections',
+        unit: 'count',
+        groupBy: 'state',
         time: 'avg',
         space: 'sum',
       },
-    ];
-  }, [agent, t]);
-  return (
-    <InfraCharts
-      specs={specs}
-      filters={filters}
+    ],
+    [t],
+  );
+  const cloudWatch = fromEc2 ? (
+    <CloudWatchCharts
+      hostName={name}
+      entityId={detail.host.entity_id}
       range={range}
       {...(time.live ? { refetchMs: HOSTS_REFRESH_MS } : {})}
-      syncKey={`infra-host-${detail.host.entity_id}`}
-      data-testid="infra-host-charts"
+      period={ec2 === null ? null : periodSeconds(ec2.period_seconds)}
+      instanceType={ec2 === null ? null : ec2.instance_type}
+      secondary={agent}
     />
+  ) : null;
+  if (!agent) {
+    return cloudWatch;
+  }
+  return (
+    <>
+      <InfraCharts
+        specs={specs}
+        filters={filters}
+        range={range}
+        {...(time.live ? { refetchMs: HOSTS_REFRESH_MS } : {})}
+        syncKey={`infra-host-${detail.host.entity_id}`}
+        data-testid="infra-host-charts"
+      />
+      {cloudWatch}
+    </>
   );
 }
 

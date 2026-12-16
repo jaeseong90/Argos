@@ -12,7 +12,7 @@ servers:
 paths:
   /api/v1/about:
     get:
-      description: 'version and commit of the server build (the UI has the server''s version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started, the repository document of the support policy and agent_download: the version and SHA-256 of /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a downloaded file before installing it (ADR-0011 C-339 (7); null for a build without them).'
+      description: 'version and commit of the server build (the UI has the server''s version), the agent protocol version, the agent versions of the instances that are not archived with their counts (most common first, at most 1,000; a null version is an agent that reported none), whole seconds since the server started, the repository document of the support policy and agent_download: the version and SHA-256 of /downloads/argos-agent.tar.gz and /downloads/argos-agent.jar, to check a downloaded file before installing it (ADR-0011 C-339 (7); null for a build without them), and host_agent_download: the SHA-256 of /downloads/argos-host-agent.tar.gz and the pinned collector version (ADR-0011 C-346; null for a build without them).'
       operationId: about_get
       responses:
         '200':
@@ -476,6 +476,19 @@ paths:
       - aws-accounts-controller
       x-argos-audit: AWS_ACCOUNT_CREATED
       x-argos-role: admin
+  /api/v1/admin/aws-accounts/presets:
+    get:
+      operationId: aws_accounts_presets
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAwsExtraMetricPreset'
+          description: OK
+      tags:
+      - aws-accounts-controller
+      x-argos-role: admin
   /api/v1/admin/aws-accounts/test:
     post:
       operationId: aws_accounts_test
@@ -696,6 +709,93 @@ paths:
       tags:
       - database-recommended-rules-controller
       x-argos-audit: RULE_CREATED
+      x-argos-role: admin
+  /api/v1/admin/enrollment-codes:
+    get:
+      description: Codes newest first (at most 500), never the code itself.
+      operationId: enrollment_codes_list
+      parameters:
+      - description: host or java; both when absent
+        in: query
+        name: kind
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListEnrollmentCodeView'
+          description: OK
+      summary: List enrollment codes
+      tags:
+      - enrollment-codes-controller
+      x-argos-role: admin
+    post:
+      description: 'Creates a short-lived enrollment code for the one-command installation (kind host: a new host token per installed host, with the code''s teams and default profile; kind java: one agent token of the application issued now, counted towards its 5 active tokens). The code and the commands are in this response once. 409 secret_unavailable: a java code needs the master key; 409 token_limit: the application has 5 active agent tokens; 409 invalid_state: 100 codes are active.'
+      operationId: enrollment_codes_create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollmentCodeCreateRequest'
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeEnrollmentCodeCreated'
+          description: Created
+      summary: Create an enrollment code
+      tags:
+      - enrollment-codes-controller
+      x-argos-audit: ENROLLMENT_CODE_CREATED,TOKEN_ISSUED
+      x-argos-role: admin
+  /api/v1/admin/enrollment-codes/{codeId}:
+    delete:
+      description: 'Revokes the code: later exchanges are refused. Tokens it issued stay valid. Revoking a revoked code changes nothing.'
+      operationId: enrollment_codes_revoke
+      parameters:
+      - in: path
+        name: codeId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeEnrollmentCodeView'
+          description: OK
+      summary: Revoke an enrollment code
+      tags:
+      - enrollment-codes-controller
+      x-argos-audit: ENROLLMENT_CODE_REVOKED
+      x-argos-role: admin
+  /api/v1/admin/enrollment-codes/{codeId}/uses:
+    get:
+      description: The latest 200 exchanges of the code, newest first.
+      operationId: enrollment_code_uses_list
+      parameters:
+      - in: path
+        name: codeId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListEnrollmentUseView'
+          description: OK
+      summary: List the uses of an enrollment code
+      tags:
+      - enrollment-codes-controller
       x-argos-role: admin
   /api/v1/admin/entities/{entityId}/aliases:
     delete:
@@ -6260,6 +6360,78 @@ paths:
       tags:
       - aws-inventory-controller
       x-argos-role: viewer
+  /api/v1/aws/resources:
+    get:
+      operationId: aws_resources_list
+      parameters:
+      - in: query
+        name: aws_account
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: region
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: namespace
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      - in: query
+        name: q
+        required: false
+        schema:
+          type:
+          - string
+          - 'null'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeListAwsResourceView'
+          description: OK
+      tags:
+      - aws-resources-controller
+      x-argos-limits:
+        rows_max: 500
+      x-argos-role: viewer
+      x-argos-source:
+      - memory:entity_catalog
+      - memory:active_alerts
+  /api/v1/aws/resources/{entityId}:
+    get:
+      operationId: aws_resources_get
+      parameters:
+      - in: path
+        name: entityId
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeAwsResourceDetailView'
+          description: OK
+      tags:
+      - aws-resources-controller
+      x-argos-limits:
+        rows_max: 1000
+      x-argos-role: viewer
+      x-argos-source:
+      - memory:entity_catalog
+      - postgres:metric_series
+      - metric_point
   /api/v1/commands/{commandId}:
     get:
       description: 'The requester''s own command, or any command for an administrator (403 not_owner otherwise, 404 when it does not exist). status: queued, sent, done, failed, expired.'
@@ -8642,9 +8814,30 @@ paths:
       tags:
       - database-monitoring-controller
       x-argos-role: viewer
+  /api/v1/enroll:
+    post:
+      description: 'Used by /install/host.sh and /install/java.sh, without a session. 401 enroll_code_invalid (detail code: unknown, expired, exhausted, revoked), 400 enroll_kind_mismatch, 429 rate_limited after 10 refusals a minute from an address (for 10 minutes), 409 secret_unavailable, 404 when this server build has no download for the installation.'
+      operationId: enroll_exchange
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrollRequest'
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnvelopeEnrollResponse'
+          description: OK
+      summary: Exchange an enrollment code
+      tags:
+      - enroll-controller
+      x-argos-audit: ENROLLMENT_USED,ENROLLMENT_REFUSED,HOST_TOKEN_ISSUED,HOST_AGENT_PROFILE_ASSIGNED
+      x-argos-role: public
   /api/v1/entities:
     get:
-      description: 'The entities the user may see (C-289) in (kind, name, id) order. kind: service, instance, host or database. q: part of the name or identity, ignoring case (at most 128 characters). tag=key:value, repeated (at most 10): every key must match, values of one key are alternatives; tag=key: (empty value) asks for the key with any value; tag=team:NAME matches any team of an entity. team: a team id or mine (the teams of the caller). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.'
+      description: 'The entities the user may see (C-289) in (kind, name, id) order. kind: service, instance, host, database, network_device, network_interface or aws_resource (C-347: an AWS resource of an account connection''s extra CloudWatch metrics or the account and region that carries aws_collection_ok). q: part of the name or identity, ignoring case (at most 128 characters). tag=key:value, repeated (at most 10): every key must match, values of one key are alternatives; tag=key: (empty value) asks for the key with any value; tag=team:NAME matches any team of an entity. team: a team id or mine (the teams of the caller). Pages of limit (default 50, at most 200) continue with cursor = meta.next_cursor.'
       operationId: entities_list
       parameters:
       - description: service, instance, host or database
@@ -8659,6 +8852,7 @@ paths:
           - database
           - network_device
           - network_interface
+          - aws_resource
           type: string
       - description: Part of the name or identity, ignoring case
         in: query
@@ -13576,6 +13770,10 @@ components:
           type: array
         commit:
           type: string
+        host_agent_download:
+          anyOf:
+          - $ref: '#/components/schemas/AboutHostAgentDownload'
+          - type: 'null'
         protocol_version:
           format: int32
           type: integer
@@ -13593,6 +13791,7 @@ components:
       - agent_download
       - agent_versions
       - commit
+      - host_agent_download
       - protocol_version
       - support_policy_url
       - uptime_s
@@ -13625,6 +13824,18 @@ components:
       required:
       - count
       - version
+      type: object
+    AboutHostAgentDownload:
+      properties:
+        otelcol_version:
+          type:
+          - string
+          - 'null'
+        tarball_sha256:
+          type: string
+      required:
+      - otelcol_version
+      - tarball_sha256
       type: object
     AboutLicenseComponent:
       properties:
@@ -13721,6 +13932,10 @@ components:
           description: CloudWatch interval, 60 to 3600 (default 300)
           format: int32
           type: integer
+        cwagent_namespace:
+          description: The CloudWatch agent namespace (default CWAgent); an empty string turns the agent metrics off
+          maxLength: 255
+          type: string
         ec2_tag_filters:
           additionalProperties:
             type: string
@@ -13729,17 +13944,38 @@ components:
         enabled:
           description: Poll this account (default true)
           type: boolean
+        endpoints:
+          description: Endpoint overrides (VPC interface endpoints), one per service and region
+          items:
+            $ref: '#/components/schemas/AwsEndpointRequest'
+          type: array
         env_tag:
           description: The EC2 tag key whose value becomes the host's env tag
           type: string
+        exclude_tag_keys:
+          description: Tag key globs never imported (* and ?, case ignored), at most 50
+          items:
+            type: string
+          maxItems: 50
+          type: array
         external_id:
-          description: The external id of the role (needs role_arn)
+          description: 'The external id the role trusts (2 to 1224 characters of [\w+=,.@:/-]). Absent on create: a random UUID; absent on update: the stored one is kept'
+          maxLength: 1224
           type: string
+        extra_metrics:
+          description: Extra CloudWatch metrics, at most 50 entries
+          items:
+            $ref: '#/components/schemas/AwsExtraMetricRequest'
+          maxItems: 50
+          type: array
         flow_watch_clusters:
           description: MSK cluster names whose total inflow is watched (msk_inflow_stopped), at most 50
           items:
             type: string
           type: array
+        import_tags:
+          description: 'Import the EC2 tags as host tags (default true; at most 50 per instance, aws: keys never)'
+          type: boolean
         monthly_cost_limit_usd:
           description: The monthly CloudWatch cost cap in USD, 1 to 10000 (default 50); a save whose estimate exceeds it is refused (422 cost_limit), and a connection that grows past it requests only the metrics it pays for (cost_limited)
           format: double
@@ -13750,6 +13986,16 @@ components:
         name_tag:
           description: 'The EC2 tag key whose value names the host (default: private DNS)'
           type: string
+        period:
+          description: 'CloudWatch period of the EC2 and CloudWatch agent metrics: auto (60 s for instances with detailed monitoring, else 300 s), 60 or 300 (default auto)'
+          enum:
+          - auto
+          - '60'
+          - '300'
+          type: string
+        regenerate_external_id:
+          description: 'Update only: replace the external id with a new random UUID'
+          type: boolean
         regions:
           description: 1 to 10 regions of one partition, e.g. ap-northeast-2
           items:
@@ -13770,6 +14016,12 @@ components:
             - msk
             type: string
           type: array
+        settle_minutes:
+          description: Minutes after the end of its period before a CloudWatch point is written, 1 to 15 (default 3)
+          format: int32
+          maximum: 15
+          minimum: 1
+          type: integer
         status_interval_seconds:
           description: EC2 status and discovery interval, 60 to 3600 (default 60)
           format: int32
@@ -13777,6 +14029,12 @@ components:
         team_tag:
           description: The EC2 tag key whose value names the Argos team of a new host (unknown team names are ignored)
           type: string
+        teams:
+          description: 'Team ids whose members see this connection''s aws_resource entities (at most 20; none: administrators only)'
+          items:
+            type: string
+          maxItems: 20
+          type: array
       required:
       - auth
       - name
@@ -13803,6 +14061,10 @@ components:
         created_at:
           format: date-time
           type: string
+        cwagent_namespace:
+          description: 'Empty: the CloudWatch agent metrics are off'
+          type: string
+          x-argos-untrusted: true
         ec2_tag_filters:
           additionalProperties:
             type: string
@@ -13811,6 +14073,10 @@ components:
           x-argos-untrusted: true
         enabled:
           type: boolean
+        endpoints:
+          items:
+            $ref: '#/components/schemas/AwsEndpoint'
+          type: array
         env_tag:
           type:
           - string
@@ -13820,11 +14086,22 @@ components:
           description: The monthly CloudWatch estimate in USD of what the runner found (USD 0.01 per 1,000 metrics requested)
           format: double
           type: number
+        exclude_tag_keys:
+          items:
+            type: string
+            x-argos-untrusted: true
+          type: array
+          x-argos-untrusted: true
         external_id:
+          description: The external id to put in the trust policy of the role (generated on create)
           type:
           - string
           - 'null'
           x-argos-untrusted: true
+        extra_metrics:
+          items:
+            $ref: '#/components/schemas/AwsExtraMetric'
+          type: array
         flow_watch_clusters:
           items:
             type: string
@@ -13833,6 +14110,8 @@ components:
           x-argos-untrusted: true
         id:
           type: string
+        import_tags:
+          type: boolean
         inventory:
           $ref: '#/components/schemas/InventoryView'
         monthly_cost_limit_usd:
@@ -13846,6 +14125,12 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        period:
+          enum:
+          - auto
+          - '60'
+          - '300'
+          type: string
         region_status:
           items:
             $ref: '#/components/schemas/RegionView'
@@ -13866,6 +14151,9 @@ components:
           items:
             type: string
           type: array
+        settle_minutes:
+          format: int32
+          type: integer
         status_interval_seconds:
           format: int32
           type: integer
@@ -13874,6 +14162,11 @@ components:
           - string
           - 'null'
           x-argos-untrusted: true
+        teams:
+          description: Team ids that see the connection's aws_resource entities
+          items:
+            type: string
+          type: array
         updated_at:
           format: date-time
           type: string
@@ -13883,24 +14176,32 @@ components:
       - cloudwatch_interval_seconds
       - cost
       - created_at
+      - cwagent_namespace
       - ec2_tag_filters
       - enabled
+      - endpoints
       - env_tag
       - estimate_usd
+      - exclude_tag_keys
       - external_id
+      - extra_metrics
       - flow_watch_clusters
       - id
+      - import_tags
       - inventory
       - monthly_cost_limit_usd
       - name
       - name_tag
+      - period
       - region_status
       - regions
       - role_arn
       - secret_set
       - services
+      - settle_minutes
       - status_interval_seconds
       - team_tag
+      - teams
       - updated_at
       type: object
     ActiveInstance:
@@ -17914,6 +18215,8 @@ components:
           - ec2
           - msk
           - cloudwatch
+          - cwagent
+          - extra_metrics
           type: string
         last_ok_at:
           format: date-time
@@ -17961,16 +18264,32 @@ components:
         cloudwatch_interval_seconds:
           format: int32
           type: integer
+        cwagent_namespace:
+          type: string
         ec2_tag_filters:
           additionalProperties:
             type: string
           type: object
+        endpoints:
+          items:
+            $ref: '#/components/schemas/AwsEndpointRequest'
+          type: array
         external_id:
           type: string
+        extra_metrics:
+          items:
+            $ref: '#/components/schemas/AwsExtraMetricRequest'
+          type: array
         monthly_cost_limit_usd:
           format: double
           type: number
         name:
+          type: string
+        period:
+          enum:
+          - auto
+          - '60'
+          - '300'
           type: string
         regions:
           items:
@@ -18033,7 +18352,7 @@ components:
           additionalProperties:
             format: int32
             type: integer
-          description: 'What was found: instances, running; clusters, serverless_unsupported, brokers, consumer_lag_pairs'
+          description: 'What was found: instances, running; clusters, serverless_unsupported, brokers, consumer_lag_pairs; series (cwagent, extra_metrics), without_instance_id (cwagent), found (extra_metrics, before the caps)'
           type: object
         hint:
           type:
@@ -18044,6 +18363,8 @@ components:
           - sts
           - ec2
           - msk
+          - cwagent
+          - extra_metrics
           type: string
         permission:
           type:
@@ -18070,6 +18391,328 @@ components:
       - reason
       - region
       - status
+      type: object
+    AwsEndpoint:
+      properties:
+        region:
+          description: 'One of the connection''s regions; null: every region'
+          type:
+          - string
+          - 'null'
+        service:
+          enum:
+          - monitoring
+          - ec2
+          - sts
+          - kafka
+          type: string
+          x-argos-untrusted: true
+        url:
+          type: string
+          x-argos-untrusted: true
+      required:
+      - region
+      - service
+      - url
+      type: object
+    AwsEndpointRequest:
+      properties:
+        region:
+          description: 'One of the connection''s regions; absent: every region'
+          type: string
+        service:
+          enum:
+          - monitoring
+          - ec2
+          - sts
+          - kafka
+          type: string
+        url:
+          description: 'https://<host> (port 443 only, no path, query or user info); the host is the service''s own AWS endpoint name: [vpce-<id>.]<service>[-fips][.<region>][.vpce] under amazonaws.com, amazonaws.com.cn or api.aws'
+          type: string
+      required:
+      - service
+      - url
+      type: object
+    AwsExtraMetric:
+      properties:
+        dimensions:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        metric:
+          type: string
+          x-argos-untrusted: true
+        name:
+          description: The name given, or null for the derived one
+          type:
+          - string
+          - 'null'
+        namespace:
+          type: string
+          x-argos-untrusted: true
+        per_second:
+          type: boolean
+        period:
+          format: int32
+          type: integer
+        resource_dimension:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        stat:
+          type: string
+        stored_name:
+          description: The stored metric name
+          type: string
+      required:
+      - dimensions
+      - metric
+      - name
+      - namespace
+      - per_second
+      - period
+      - resource_dimension
+      - stat
+      - stored_name
+      type: object
+    AwsExtraMetricCount:
+      properties:
+        found:
+          description: Series ListMetrics found that match
+          format: int32
+          type: integer
+        index:
+          description: The entry's index in extra_metrics
+          format: int32
+          type: integer
+        polled:
+          description: Series polled (at most 500 per entry)
+          format: int32
+          type: integer
+      required:
+      - found
+      - index
+      - polled
+      type: object
+    AwsExtraMetricPreset:
+      properties:
+        key:
+          enum:
+          - alb
+          - nlb
+          - nat_gateway
+          - ebs
+          - sqs
+          - lambda
+          type: string
+        metrics:
+          items:
+            $ref: '#/components/schemas/AwsExtraMetricPresetMetric'
+          type: array
+        name:
+          type: string
+        namespace:
+          type: string
+        resource_dimension:
+          type: string
+      required:
+      - key
+      - metrics
+      - name
+      - namespace
+      - resource_dimension
+      type: object
+    AwsExtraMetricPresetMetric:
+      properties:
+        dimensions:
+          additionalProperties:
+            type: string
+          type: object
+        metric:
+          type: string
+        stat:
+          type: string
+      required:
+      - dimensions
+      - metric
+      - stat
+      type: object
+    AwsExtraMetricRequest:
+      properties:
+        dimensions:
+          additionalProperties:
+            type: string
+          description: Dimension conditions name=value, at most 10; * matches any value. A series must have exactly these dimension names
+          type: object
+        metric:
+          maxLength: 255
+          type: string
+        name:
+          description: The stored metric name (default aws_cw_<namespace>_<metric>); a given name starts with aws_cw_
+          type: string
+        namespace:
+          description: The CloudWatch namespace, e.g. AWS/ApplicationELB
+          maxLength: 255
+          type: string
+        per_second:
+          description: Divide a Sum by the period (per second)
+          type: boolean
+        period:
+          description: 60 or 300 (default 300)
+          enum:
+          - '60'
+          - '300'
+          format: int32
+          type: integer
+        resource_dimension:
+          description: The dimension whose value names the aws_resource entity
+          type: string
+        stat:
+          description: Average, Sum, Minimum, Maximum, SampleCount or p50 to p99.9
+          type: string
+      required:
+      - metric
+      - namespace
+      - stat
+      type: object
+    AwsResourceAlertView:
+      properties:
+        event_id:
+          type: string
+        group:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        rule_id:
+          type: string
+        rule_name:
+          type: string
+          x-argos-untrusted: true
+        severity:
+          enum:
+          - warning
+          - critical
+          type: string
+        since:
+          format: date-time
+          type: string
+        state:
+          type: string
+        value:
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - event_id
+      - group
+      - rule_id
+      - rule_name
+      - severity
+      - since
+      - state
+      - value
+      type: object
+    AwsResourceDetailView:
+      properties:
+        alerts:
+          items:
+            $ref: '#/components/schemas/AwsResourceAlertView'
+          type: array
+        metrics:
+          description: The newest point of every series of the last 3 hours, by name
+          items:
+            $ref: '#/components/schemas/AwsResourceMetricView'
+          type: array
+        resource:
+          $ref: '#/components/schemas/AwsResourceView'
+      required:
+      - alerts
+      - metrics
+      - resource
+      type: object
+    AwsResourceMetricView:
+      properties:
+        labels:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+        name:
+          type: string
+        ts:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        value:
+          format: double
+          type:
+          - number
+          - 'null'
+      required:
+      - labels
+      - name
+      - ts
+      - value
+      type: object
+    AwsResourceView:
+      properties:
+        aws_account:
+          description: The 12-digit AWS account id
+          type:
+          - string
+          - 'null'
+        entity_id:
+          type: string
+        identity_key:
+          description: aws:<account>:<region>:<namespace>:<dimension>=<value>, aws:<account>:<region>:<namespace> or aws:<account>:<region> (the collection entity)
+          type: string
+          x-argos-untrusted: true
+        last_seen:
+          format: date-time
+          type: string
+        name:
+          description: The resource dimension's value (e.g. app/web/50dc6c495c0c9188), the namespace and region, or the connection name and region of the collection entity
+          type: string
+          x-argos-untrusted: true
+        namespace:
+          description: The CloudWatch namespace; null for the collection entity
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        open_alerts:
+          description: Open alerts that name the resource
+          format: int32
+          type: integer
+        region:
+          type:
+          - string
+          - 'null'
+        tags:
+          additionalProperties:
+            type: string
+            x-argos-untrusted: true
+          type: object
+          x-argos-untrusted: true
+      required:
+      - aws_account
+      - entity_id
+      - identity_key
+      - last_seen
+      - name
+      - namespace
+      - open_alerts
+      - region
+      - tags
       type: object
     BrokerRow:
       properties:
@@ -24944,6 +25587,13 @@ components:
         name:
           type: string
           x-argos-untrusted: true
+        period_seconds:
+          description: 'The CloudWatch period of the instance''s metrics in seconds: 60 with detailed monitoring (period auto) or the account''s fixed period, else 300'
+          enum:
+          - '60'
+          - '300'
+          format: int32
+          type: integer
         private_dns_name:
           type:
           - string
@@ -24967,7 +25617,7 @@ components:
           additionalProperties:
             type: string
             x-argos-untrusted: true
-          description: The account's mapped tags only (env, team and name tag keys)
+          description: 'The instance''s tags as imported (at most 50, aws: and excluded keys never), or the account''s mapped tags only (env, team and name tag keys) when tag import is off'
           type: object
           x-argos-untrusted: true
       required:
@@ -24978,6 +25628,7 @@ components:
       - instance_type
       - launch_time
       - name
+      - period_seconds
       - private_dns_name
       - region
       - scheduled_events
@@ -25017,6 +25668,301 @@ components:
       - server_value
       - source
       - value
+      type: object
+    EnrollRequest:
+      properties:
+        arch:
+          enum:
+          - amd64
+          - arm64
+          type: string
+        code:
+          type: string
+        host_name:
+          description: Required for host codes
+          type: string
+        kind:
+          enum:
+          - host
+          - java
+          type: string
+        os:
+          type: string
+        package:
+          description: 'Host codes: the collector package format'
+          enum:
+          - rpm
+          - tar.gz
+          type: string
+      required:
+      - code
+      - kind
+      type: object
+    EnrollResponse:
+      properties:
+        agent_jar_sha256:
+          description: 'java: SHA-256 of the agent jar'
+          type: string
+        agent_tarball_sha256:
+          description: 'java: SHA-256 of /downloads/argos-agent.tar.gz'
+          type: string
+        agent_version:
+          description: 'java: the agent version'
+          type: string
+        app:
+          description: 'java: the application name'
+          type: string
+          x-argos-untrusted: true
+        bound_to_other_token:
+          description: 'host: the host name is bound to another host token already'
+          type: boolean
+        collector_address:
+          description: host:port of the collector
+          type: string
+        collector_server_name:
+          description: The TLS server name to check when it differs from the host, else empty
+          type: string
+        collector_tls:
+          type: boolean
+        env:
+          description: 'java: the environment'
+          type: string
+          x-argos-untrusted: true
+        host_agent_tarball_sha256:
+          description: 'host: SHA-256 of /downloads/argos-host-agent.tar.gz'
+          type: string
+        kind:
+          enum:
+          - host
+          - java
+          type: string
+        otelcol_version:
+          description: 'host: the pinned collector version'
+          type: string
+        package_file:
+          description: 'host: the collector package file of the host'
+          type: string
+        package_on_server:
+          description: 'host: whether /downloads/host-agent/<package_file> serves it'
+          type: boolean
+        package_sha256:
+          description: 'host: its pinned SHA-256'
+          type: string
+        token:
+          description: 'host: a new host token; java: the agent token of the code'
+          type: string
+      required:
+      - collector_address
+      - collector_server_name
+      - collector_tls
+      - kind
+      - token
+      type: object
+    EnrollmentCodeCreateRequest:
+      properties:
+        api_url:
+          description: The URL of this server that the installing host reaches
+          type: string
+        app_id:
+          description: 'Java codes: the application'
+          format: int32
+          type: integer
+        env:
+          description: 'Java codes: the environment, default the application''s'
+          type: string
+        expires_in_hours:
+          description: 1 to 168, default 24
+          format: int32
+          type: integer
+        kind:
+          enum:
+          - host
+          - java
+          type: string
+        max_uses:
+          description: 1 to 1000, default 50
+          format: int32
+          type: integer
+        name:
+          maxLength: 64
+          type: string
+        profile_id:
+          description: 'Host codes: the default profile of the issued host tokens'
+          type: string
+        run_as_user:
+          description: 'Java codes: the user that runs the application (--user)'
+          type: string
+        teams:
+          description: 'Host codes: team ids, at most 20'
+          items:
+            type: string
+          type: array
+      required:
+      - api_url
+      - kind
+      - name
+      type: object
+    EnrollmentCodeCreated:
+      properties:
+        code:
+          description: Shown once, never again
+          type: string
+        enrollment:
+          $ref: '#/components/schemas/EnrollmentCodeView'
+        install_command:
+          description: The one-line command
+          type: string
+        install_command_private_ca:
+          description: The command for a server certificate of a private CA
+          type: string
+      required:
+      - code
+      - enrollment
+      - install_command
+      - install_command_private_ca
+      type: object
+    EnrollmentCodeView:
+      properties:
+        app:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        app_id:
+          format: int32
+          type:
+          - integer
+          - 'null'
+        app_token_id:
+          description: 'Java codes: the agent token issued with the code'
+          type:
+          - string
+          - 'null'
+        code_prefix:
+          description: argos_e_ and 4 characters
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        created_by_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        env:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        expires_at:
+          format: date-time
+          type: string
+        id:
+          format: uuid
+          type: string
+        kind:
+          enum:
+          - host
+          - java
+          type: string
+        max_uses:
+          format: int32
+          type: integer
+        name:
+          type: string
+          x-argos-untrusted: true
+        profile_id:
+          type:
+          - string
+          - 'null'
+        revoked_at:
+          format: date-time
+          type:
+          - string
+          - 'null'
+        state:
+          enum:
+          - active
+          - expired
+          - exhausted
+          - revoked
+          type: string
+        teams:
+          items:
+            type: string
+          type: array
+        uses:
+          format: int32
+          type: integer
+      required:
+      - app
+      - app_id
+      - app_token_id
+      - code_prefix
+      - created_at
+      - created_by_name
+      - env
+      - expires_at
+      - id
+      - kind
+      - max_uses
+      - name
+      - profile_id
+      - revoked_at
+      - state
+      - teams
+      - uses
+      type: object
+    EnrollmentUseView:
+      properties:
+        address:
+          type:
+          - string
+          - 'null'
+        arch:
+          type:
+          - string
+          - 'null'
+        entity_id:
+          description: 'Host codes: the host entity'
+          type:
+          - string
+          - 'null'
+        host_name:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        host_token_id:
+          type:
+          - string
+          - 'null'
+        id:
+          format: uuid
+          type: string
+        os:
+          type:
+          - string
+          - 'null'
+          x-argos-untrusted: true
+        result:
+          enum:
+          - issued
+          - bound_to_other_token
+          type: string
+        used_at:
+          format: date-time
+          type: string
+      required:
+      - address
+      - arch
+      - entity_id
+      - host_name
+      - host_token_id
+      - id
+      - os
+      - result
+      - used_at
       type: object
     Entity:
       properties:
@@ -25060,6 +26006,7 @@ components:
           - database
           - network_device
           - network_interface
+          - aws_resource
           type: string
         last_seen:
           format: date-time
@@ -25207,6 +26154,7 @@ components:
           - database
           - network_device
           - network_interface
+          - aws_resource
           type: string
         last_seen:
           format: date-time
@@ -25628,6 +26576,16 @@ components:
       - data
       - meta
       type: object
+    EnvelopeAwsResourceDetailView:
+      properties:
+        data:
+          $ref: '#/components/schemas/AwsResourceDetailView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeChannelView:
       properties:
         data:
@@ -25882,6 +26840,36 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/Ec2InstanceView'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeEnrollResponse:
+      properties:
+        data:
+          $ref: '#/components/schemas/EnrollResponse'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeEnrollmentCodeCreated:
+      properties:
+        data:
+          $ref: '#/components/schemas/EnrollmentCodeCreated'
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeEnrollmentCodeView:
+      properties:
+        data:
+          $ref: '#/components/schemas/EnrollmentCodeView'
         meta:
           $ref: '#/components/schemas/QueryMeta'
       required:
@@ -26322,6 +27310,30 @@ components:
       - data
       - meta
       type: object
+    EnvelopeListAwsExtraMetricPreset:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AwsExtraMetricPreset'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListAwsResourceView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/AwsResourceView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
     EnvelopeListChannelView:
       properties:
         data:
@@ -26447,6 +27459,30 @@ components:
         data:
           items:
             $ref: '#/components/schemas/EffectiveConfigEntry'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListEnrollmentCodeView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/EnrollmentCodeView'
+          type: array
+        meta:
+          $ref: '#/components/schemas/QueryMeta'
+      required:
+      - data
+      - meta
+      type: object
+    EnvelopeListEnrollmentUseView:
+      properties:
+        data:
+          items:
+            $ref: '#/components/schemas/EnrollmentUseView'
           type: array
         meta:
           $ref: '#/components/schemas/QueryMeta'
@@ -31525,6 +32561,14 @@ components:
         consumer_lag_pairs:
           format: int32
           type: integer
+        cwagent_series:
+          description: CloudWatch agent series of running instances (one metric each)
+          format: int32
+          type: integer
+        extra_series:
+          description: Extra metric series polled (one metric each)
+          format: int32
+          type: integer
         instances:
           format: int32
           type: integer
@@ -31536,6 +32580,8 @@ components:
       - burstable
       - clusters
       - consumer_lag_pairs
+      - cwagent_series
+      - extra_series
       - instances
       - metrics_per_poll
       type: object
@@ -37421,6 +38467,11 @@ components:
           type:
           - string
           - 'null'
+        extra_metrics:
+          description: The series of every extra metric entry in this region
+          items:
+            $ref: '#/components/schemas/AwsExtraMetricCount'
+          type: array
         inventory:
           $ref: '#/components/schemas/InventoryView'
         items:
@@ -37435,6 +38486,7 @@ components:
           type: integer
       required:
       - aws_account
+      - extra_metrics
       - inventory
       - items
       - region

@@ -101,6 +101,8 @@ import org.springframework.util.unit.DataSize;
  * @param integrations the server-embedded integrations runner (ADR-0011 C-295 (4))
  * @param ndm network device monitoring (SNMP polling, ADR-0011 C-307)
  * @param hostAgent the host agent's OTLP intake limits (docs/27 section 3.3.2, ADR-0011 C-339 (3))
+ * @param downloads files served for the one-command installation (docs/27 section 3.3.14, ADR-0011
+ *     C-346)
  * @param testing test hooks of development builds, ignored by release builds (18 §15)
  */
 @ConfigurationProperties("argos")
@@ -140,6 +142,7 @@ public record ArgosProperties(
     @Valid @DefaultValue Integrations integrations,
     @Valid @DefaultValue Ndm ndm,
     @Valid @DefaultValue HostAgent hostAgent,
+    @Valid @DefaultValue Downloads downloads,
     @Valid @DefaultValue Testing testing) {
 
   public ArgosProperties {
@@ -225,6 +228,8 @@ public record ArgosProperties(
         + ndm
         + ", hostAgent="
         + hostAgent
+        + ", downloads="
+        + downloads
         + ", testing="
         + testing
         + "]";
@@ -454,6 +459,22 @@ public record ArgosProperties(
         throw new IllegalArgumentException(
             "argos.retention.heap-dumps-days must be between 1 and 30");
       }
+    }
+  }
+
+  /**
+   * Files served for the one-command installation (docs/27 section 3.3.14, ADR-0011 C-346).
+   *
+   * @param hostAgentDir the directory of the collector packages served at {@code
+   *     /downloads/host-agent/<file>} (Compose mounts {@code ./downloads/host-agent} read-only at
+   *     {@code /opt/argos/downloads/host-agent}); a file is served only when its name and SHA-256
+   *     are the ones pinned in {@code deploy/host-agent/install.sh}. Empty: none (hosts download
+   *     the package themselves)
+   */
+  public record Downloads(String hostAgentDir) {
+
+    public Downloads {
+      hostAgentDir = blankToNull(hostAgentDir);
     }
   }
 

@@ -12,6 +12,7 @@ import io.argos.server.auth.ArgosPrincipal;
 import io.argos.server.auth.ObjectAccessPolicy;
 import io.argos.server.auth.RequiresRole;
 import io.argos.server.auth.Role;
+import io.argos.server.integrations.aws.account.AwsExtraMetrics;
 import io.argos.server.integrations.embedded.aws.AwsAccountService;
 import io.argos.server.web.security.RateLimitBucket;
 import io.argos.server.web.security.RateLimited;
@@ -56,6 +57,16 @@ public class AwsAccountsController {
         (truncated ? all.subList(0, AwsAccountService.MAX_ACCOUNTS) : all)
             .stream().map(AwsAccountDtos.AccountView::of).toList(),
         truncated);
+  }
+
+  /**
+   * The extra metric presets of the screen (ADR-0011 C-347: ALB, NLB, NAT Gateway, EBS, SQS,
+   * Lambda): entries to add to {@code extra_metrics}.
+   */
+  @GetMapping("/presets")
+  public Envelope<List<AwsAccountDtos.PresetView>> presets() {
+    return Envelope.of(
+        AwsExtraMetrics.PRESETS.stream().map(AwsAccountDtos.PresetView::of).toList());
   }
 
   /** One connection. */

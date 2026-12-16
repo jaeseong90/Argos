@@ -10,6 +10,7 @@ import io.argos.server.entity.api.EntityRegistry;
 import io.argos.server.integrations.aws.account.AwsAccountGatewayFactory;
 import io.argos.server.integrations.aws.account.AwsAccountRunner;
 import io.argos.server.integrations.embedded.IntegrationsConfiguration;
+import io.argos.server.metricstore.api.MetricLastPoints;
 import io.argos.server.metricstore.api.MetricSink;
 import io.argos.server.secrets.EnvelopeCipher;
 import io.argos.server.storage.postgres.aws.AwsAccountRepository;
@@ -103,6 +104,7 @@ public class AwsAccountConfiguration {
       ObjectProvider<EntityAliases> aliases,
       ObjectProvider<MetricSink> metrics,
       ObjectProvider<MeterRegistry> meters,
+      ObjectProvider<MetricLastPoints> lastPoints,
       Clock clock) {
     MeterRegistry registry = meters.getIfAvailable();
     LongConsumer requested;
@@ -125,7 +127,8 @@ public class AwsAccountConfiguration {
             aliases.getObject(),
             metrics.getIfAvailable(),
             clock,
-            requested);
+            requested,
+            lastPoints.getIfAvailable());
     if (registry != null) {
       runner.costListener(new CostGauges(registry));
     }

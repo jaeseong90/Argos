@@ -115,7 +115,8 @@ final class EntityDtos {
                 "host",
                 "database",
                 "network_device",
-                "network_interface"
+                "network_interface",
+                "aws_resource"
               })
           String kind,
       @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted String name,
@@ -225,7 +226,8 @@ final class EntityDtos {
                 "host",
                 "database",
                 "network_device",
-                "network_interface"
+                "network_interface",
+                "aws_resource"
               })
           String kind,
       @Schema(requiredMode = RequiredMode.REQUIRED) @ArgosUntrusted String name,

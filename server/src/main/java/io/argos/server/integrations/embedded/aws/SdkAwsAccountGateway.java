@@ -17,6 +17,7 @@ import software.amazon.awssdk.services.cloudwatch.model.DimensionFilter;
 import software.amazon.awssdk.services.cloudwatch.model.ListMetricsRequest;
 import software.amazon.awssdk.services.cloudwatch.model.ListMetricsResponse;
 import software.amazon.awssdk.services.cloudwatch.model.Metric;
+import software.amazon.awssdk.services.cloudwatch.model.RecentlyActive;
 import software.amazon.awssdk.services.ec2.Ec2Client;
 import software.amazon.awssdk.services.ec2.model.DescribeInstanceStatusRequest;
 import software.amazon.awssdk.services.ec2.model.DescribeInstanceStatusResponse;
@@ -101,7 +102,8 @@ final class SdkAwsAccountGateway implements AwsAccountGateway {
                   i.placement() == null ? null : i.placement().availabilityZone(),
                   emptyToNull(i.privateDnsName()),
                   i.launchTime(),
-                  tags));
+                  tags,
+                  i.monitoring() != null && "enabled".equals(i.monitoring().stateAsString())));
         }
       }
       token = emptyToNull(resp.nextToken());
@@ -220,8 +222,19 @@ final class SdkAwsAccountGateway implements AwsAccountGateway {
   @Override
   public List<ListedMetric> listMetrics(
       String namespace, String metricName, Map<String, String> dimensions) {
+    return listMetrics(namespace, metricName, dimensions, false);
+  }
+
+  @Override
+  public List<ListedMetric> listMetrics(
+      String namespace, String metricName, Map<String, String> dimensions, boolean recentlyActive) {
     List<DimensionFilter> filters = new ArrayList<>();
-    dimensions.forEach((k, v) -> filters.add(DimensionFilter.builder().name(k).value(v).build()));
+    dimensions.forEach(
+        (k, v) ->
+            filters.add(
+                ANY_VALUE.equals(v)
+                    ? DimensionFilter.builder().name(k).build()
+                    : DimensionFilter.builder().name(k).value(v).build()));
     List<ListedMetric> out = new ArrayList<>();
     String token = null;
     int pages = 0;
@@ -230,6 +243,9 @@ final class SdkAwsAccountGateway implements AwsAccountGateway {
           ListMetricsRequest.builder().namespace(namespace).metricName(metricName);
       if (!filters.isEmpty()) {
         r.dimensions(filters);
+      }
+      if (recentlyActive) {
+        r.recentlyActive(RecentlyActive.PT3_H);
       }
       if (token != null) {
         r.nextToken(token);

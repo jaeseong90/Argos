@@ -132,6 +132,10 @@ export const SHELL_ROUTES: readonly ShellRoute[] = [
   { pattern: '/kafka', kind: 'screen', role: 'viewer' },
   { pattern: '/kafka/:entityId', kind: 'screen', role: 'viewer' },
   { pattern: '/kafka/:entityId/groups/:groupEntityId', kind: 'screen', role: 'viewer' },
+  // AWS resources (docs/27 §3.1.8, ADR-0011 C-347): the list and one resource (a well-formed id
+  // that may not exist: the not-found state).
+  { pattern: '/aws/resources', kind: 'screen', role: 'viewer' },
+  { pattern: '/aws/resources/:entityId', kind: 'screen', role: 'viewer' },
 ];
 
 /** Fills the route parameters with ids of the seed manifest (64-bit ids stay strings). */

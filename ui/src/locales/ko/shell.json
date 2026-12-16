@@ -190,6 +190,8 @@
     "kafka": "Kafka 클러스터",
     "kafkaCluster": "Kafka 클러스터",
     "kafkaGroup": "컨슈머 그룹",
+    "awsResources": "AWS 리소스",
+    "awsResource": "AWS 리소스",
     "databaseLive": "DB 실시간 세션",
     "databaseQueries": "DB 쿼리",
     "databaseEvents": "DB 변경·이벤트",

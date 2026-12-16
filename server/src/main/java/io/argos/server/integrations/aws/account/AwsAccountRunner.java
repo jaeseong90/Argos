@@ -12,6 +12,7 @@ import io.argos.server.integrations.aws.AwsFailure;
 import io.argos.server.integrations.aws.AwsGateway.MetricQuery;
 import io.argos.server.integrations.aws.AwsGateway.MetricSeries;
 import io.argos.server.integrations.aws.AwsReasons;
+import io.argos.server.integrations.aws.CloudWatchWindow;
 import io.argos.server.integrations.aws.account.AwsAccountGateway.Ec2Event;
 import io.argos.server.integrations.aws.account.AwsAccountGateway.Ec2Instance;
 import io.argos.server.integrations.aws.account.AwsAccountGateway.Ec2Status;
@@ -20,17 +21,28 @@ import io.argos.server.integrations.aws.account.AwsAccountGateway.MskBroker;
 import io.argos.server.integrations.aws.account.AwsAccountGateway.MskCluster;
 import io.argos.server.integrations.aws.account.AwsInventory.Ec2Fact;
 import io.argos.server.integrations.aws.account.AwsInventory.MskFact;
+import io.argos.server.integrations.aws.account.AwsMetricDiscovery.AgentFound;
+import io.argos.server.integrations.aws.account.AwsMetricDiscovery.AgentMetric;
+import io.argos.server.integrations.aws.account.AwsMetricDiscovery.AgentSeries;
+import io.argos.server.integrations.aws.account.AwsMetricDiscovery.ExtraFound;
+import io.argos.server.integrations.aws.account.AwsMetricDiscovery.ExtraSeries;
 import io.argos.server.metricstore.api.MetricKind;
+import io.argos.server.metricstore.api.MetricLastPoints;
 import io.argos.server.metricstore.api.MetricPoint;
 import io.argos.server.metricstore.api.MetricSink;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +50,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
@@ -73,9 +86,21 @@ import org.slf4j.LoggerFactory;
  *       kafka_consumer_group} entities {@code <arn>/<group id>}; at most 200 groups per cluster and
  *       50 topics per group).
  *   <li>CloudWatch, every CloudWatch interval (300 s): the EC2 and MSK metrics of docs/27 section
- *       2.2 through {@code GetMetricData} (500 per call), the newest point of each. The
- *       flow-watched clusters get their total {@code aws_msk_messages_in_per_sec} (sum of the
- *       brokers).
+ *       2.2, the CloudWatch agent metrics and the extra metrics through {@code GetMetricData} (500
+ *       per call). The window and which points are written follow {@link CloudWatchWindow}
+ *       (ADR-0011 C-347): every completed point after its series' last written time, a period that
+ *       has not ended plus the settle time held for a later poll, up to 3 hours filled after a
+ *       restart from the metric store's newest points; a Sum per second is divided by the point's
+ *       period. The flow-watched clusters get their total {@code aws_msk_messages_in_per_sec} per
+ *       minute (the sum of every broker of that minute).
+ *   <li>Metric discovery, every 15 minutes per region ({@code ListMetrics}, free, recently active
+ *       only): the CloudWatch agent series ({@code cwagent}) of the known instances and the series
+ *       of the extra metric entries ({@code extra_metrics}, at most 500 per entry and 5,000 per
+ *       account), put on the EC2 host of their {@code InstanceId} or on an {@code aws_resource}
+ *       entity that the account's teams see.
+ *   <li>{@code aws_collection_ok}, every minute: 1 or 0 per health item of every region on the
+ *       account and region's {@code aws_resource} entity (identity {@code aws:<AWS account
+ *       id>:<region>}, labels {@code item} and {@code connection}).
  *   <li>The monthly cap (docs/27 section 3.1.5): after every discovery the monthly estimate of what
  *       every region of the account found ({@link AwsCost}) is checked against the cap. Over it,
  *       the CloudWatch requests are trimmed to fit, in a fixed order (the series of the
@@ -105,8 +130,14 @@ public final class AwsAccountRunner implements AutoCloseable {
   /** A terminated instance is archived this long after it was first seen terminated. */
   public static final Duration TERMINATED_KEEP = Duration.ofHours(24);
 
-  /** The window of a CloudWatch request (the newest point in it is written). */
-  public static final Duration CLOUDWATCH_WINDOW = Duration.ofMinutes(20);
+  /** The CloudWatch agent series and the extra metric series are searched again after this. */
+  public static final Duration METRIC_DISCOVERY = Duration.ofMinutes(15);
+
+  /** How often {@value #COLLECTION_OK} is written. */
+  public static final Duration COLLECTION_OK_EVERY = Duration.ofMinutes(1);
+
+  /** The self-written metric of the collection health (ADR-0011 C-347). */
+  public static final String COLLECTION_OK = "aws_collection_ok";
 
   /** At most this many consumer groups per cluster. */
   public static final int MAX_GROUPS = 200;
@@ -119,6 +150,12 @@ public final class AwsAccountRunner implements AutoCloseable {
 
   /** The health item of the CloudWatch polls. */
   public static final String CLOUDWATCH = "cloudwatch";
+
+  /** The health item of the CloudWatch agent series discovery. */
+  public static final String CWAGENT = "cwagent";
+
+  /** The health item of the extra metric series discovery. */
+  public static final String EXTRA_METRICS = "extra_metrics";
 
   /** Cost plan status: no region discovered yet, so nothing billable is requested. */
   public static final String COST_PENDING = "pending";
@@ -135,8 +172,11 @@ public final class AwsAccountRunner implements AutoCloseable {
   /** Trim tier: the series of the other templates. */
   static final int TIER_ALERT = 1;
 
-  /** Trim tier: the remaining detail series (dropped first). */
+  /** Trim tier: the remaining detail series. */
   static final int TIER_DETAIL = 2;
+
+  /** Trim tier: the extra metrics (dropped first, ADR-0011 C-347). */
+  static final int TIER_EXTRA = 3;
 
   private static final Logger LOG = LoggerFactory.getLogger(AwsAccountRunner.class);
   private static final String NS_EC2 = "AWS/EC2";
@@ -170,13 +210,27 @@ public final class AwsAccountRunner implements AutoCloseable {
    * @param inventory what the CloudWatch polls cover
    * @param serverlessClusters MSK Serverless clusters seen (not supported)
    * @param awsAccount the AWS account id the credentials belong to, or null before the first call
+   * @param extraMetrics the series found and polled per extra metric entry
    */
   public record RegionStatus(
       String region,
       Map<String, Health> health,
       AwsCost.Inventory inventory,
       int serverlessClusters,
-      @Nullable String awsAccount) {}
+      @Nullable String awsAccount,
+      List<ExtraCount> extraMetrics) {}
+
+  /**
+   * The series of one extra metric entry in one region.
+   *
+   * @param index the entry's index in the settings
+   * @param found the series {@code ListMetrics} found that match
+   * @param polled those polled (the entry's cap)
+   */
+  public record ExtraCount(int index, int found, int polled) {}
+
+  /** An extra metric series with the entity it is put on. */
+  private record ExtraTarget(ExtraSeries series, long entityId) {}
 
   /**
    * What the CloudWatch polls of an account may request under its monthly cap (docs/27 section
@@ -219,8 +273,11 @@ public final class AwsAccountRunner implements AutoCloseable {
     void changed(UUID accountId, @Nullable CostPlan plan);
   }
 
-  /** A cost plan with the plan ids of the metrics it requests. */
-  private record PlanState(CostPlan plan, Set<String> allowed) {}
+  /**
+   * A cost plan with the plan ids of the metrics it requests and whether the account's extra metric
+   * cap left series out.
+   */
+  private record PlanState(CostPlan plan, Set<String> allowed, boolean extraCapped) {}
 
   /** One metric of an account's plan, in its region. */
   private record Planned(String region, Target target) {
@@ -245,6 +302,7 @@ public final class AwsAccountRunner implements AutoCloseable {
   private final @Nullable MetricSink metrics;
   private final Clock clock;
   private final LongConsumer requested;
+  private final @Nullable MetricLastPoints lastPoints;
   private final Map<String, Slot> slots = new ConcurrentHashMap<>();
   private final Object reloadLock = new Object();
   private volatile Instant nextReload = Instant.EPOCH;
@@ -270,7 +328,17 @@ public final class AwsAccountRunner implements AutoCloseable {
     final Map<String, Map<Integer, Long>> brokerIds = new ConcurrentHashMap<>();
     final Map<String, Map<String, List<String>>> lagPairs = new ConcurrentHashMap<>();
     final Map<String, Long> groupIds = new ConcurrentHashMap<>();
-    final Map<String, Instant> lastWritten = new HashMap<>();
+    final CloudWatchWindow window;
+    final Set<String> seeded = new HashSet<>();
+    volatile Instant nextMetricsAt = Instant.EPOCH;
+    volatile boolean discoveredMetrics;
+    volatile List<AgentSeries> agentSeries = List.of();
+    volatile List<ExtraTarget> extraTargets = List.of();
+    volatile List<ExtraCount> extraCounts = List.of();
+    volatile boolean extraEntryCapped;
+    final Map<Long, Set<UUID>> resourceTeams = new ConcurrentHashMap<>();
+    volatile @Nullable Long collectionEntity;
+    volatile Instant nextOkAt = Instant.EPOCH;
     volatile int serverless;
 
     Slot(AwsAccount account, String region, Instant now) {
@@ -278,7 +346,12 @@ public final class AwsAccountRunner implements AutoCloseable {
       this.region = region;
       this.nextStatusAt = now;
       this.nextCloudWatchAt = now;
+      this.window = new CloudWatchWindow(settle(account), null);
     }
+  }
+
+  private static Duration settle(AwsAccount a) {
+    return Duration.ofMinutes(a.settings().depth().settleMinutes());
   }
 
   public AwsAccountRunner(
@@ -289,6 +362,24 @@ public final class AwsAccountRunner implements AutoCloseable {
       @Nullable MetricSink metrics,
       Clock clock,
       LongConsumer requested) {
+    this(source, factory, entities, aliases, metrics, clock, requested, null);
+  }
+
+  /**
+   * A runner.
+   *
+   * @param lastPoints the newest stored point of series (the backfill after a restart), or null
+   */
+  public AwsAccountRunner(
+      AwsAccountSource source,
+      AwsAccountGatewayFactory factory,
+      EntityRegistry entities,
+      EntityAliases aliases,
+      @Nullable MetricSink metrics,
+      Clock clock,
+      LongConsumer requested,
+      @Nullable MetricLastPoints lastPoints) {
+    this.lastPoints = lastPoints;
     this.source = Objects.requireNonNull(source, "source");
     this.factory = Objects.requireNonNull(factory, "factory");
     this.entities = Objects.requireNonNull(entities, "entities");
@@ -355,6 +446,7 @@ public final class AwsAccountRunner implements AutoCloseable {
         if (s.account.id().equals(accountId)) {
           s.nextStatusAt = now;
           s.nextCloudWatchAt = now;
+          s.nextMetricsAt = now;
         }
       }
     }
@@ -369,7 +461,8 @@ public final class AwsAccountRunner implements AutoCloseable {
         for (String item : items(s.account)) {
           h.put(item, s.health.getOrDefault(item, Health.PENDING));
         }
-        out.add(new RegionStatus(s.region, h, inventory(s), s.serverless, s.awsAccount));
+        out.add(
+            new RegionStatus(s.region, h, inventory(s), s.serverless, s.awsAccount, s.extraCounts));
       }
     }
     out.sort(Comparator.comparing(RegionStatus::region));
@@ -416,6 +509,15 @@ public final class AwsAccountRunner implements AutoCloseable {
         }
       }
       if (settings.has(AwsAccount.EC2) && !known.ec2TagFilters().equals(settings.ec2TagFilters())) {
+        return Optional.empty();
+      }
+      // The series a discovery found belong to its agent namespace and extra metric entries.
+      AwsAccount.Depth kd = known.depth();
+      AwsAccount.Depth nd = settings.depth();
+      boolean agent = settings.has(AwsAccount.EC2) && nd.cwagent();
+      if ((agent && !nd.cwagentNamespace().equals(kd.cwagentNamespace()))
+          || !nd.extraMetrics().equals(kd.extraMetrics())
+          || ((agent || !nd.extraMetrics().isEmpty()) && !s.discoveredMetrics)) {
         return Optional.empty();
       }
       total = total.plus(inventory(s, settings));
@@ -475,6 +577,7 @@ public final class AwsAccountRunner implements AutoCloseable {
         reload();
       }
       Instant now = clock.instant();
+      collectionTick(now);
       ThreadPoolExecutor w = workers;
       for (Slot s : slots.values()) {
         if (w == null || !s.account.enabled() || !due(s, now)) {
@@ -539,8 +642,11 @@ public final class AwsAccountRunner implements AutoCloseable {
           } else if (!s.account.updatedAt().equals(a.updatedAt())) {
             s.account = a;
             closeGateway(s);
+            s.window.settle(settle(a));
+            s.discoveredMetrics = false;
             s.nextStatusAt = now;
             s.nextCloudWatchAt = now;
+            s.nextMetricsAt = now;
           }
         }
       }
@@ -575,6 +681,24 @@ public final class AwsAccountRunner implements AutoCloseable {
       }
     }
     out.add(CLOUDWATCH);
+    if (a.settings().has(AwsAccount.EC2) && a.settings().depth().cwagent()) {
+      out.add(CWAGENT);
+    }
+    if (!a.settings().depth().extraMetrics().isEmpty()) {
+      out.add(EXTRA_METRICS);
+    }
+    return out;
+  }
+
+  /** The endpoint overrides of an account in a region (service to URL). */
+  private static Map<String, String> endpoints(AwsAccount a, String region) {
+    Map<String, String> out = new LinkedHashMap<>();
+    for (String service : AwsAccount.ENDPOINT_SERVICES) {
+      String url = a.settings().depth().endpoint(service, region);
+      if (url != null) {
+        out.put(service, url);
+      }
+    }
     return out;
   }
 
@@ -596,9 +720,10 @@ public final class AwsAccountRunner implements AutoCloseable {
     AwsAccountGateway g = s.gateway;
     if (g == null) {
       try {
-        g = factory.open(source.access(a, s.region));
+        g = factory.open(source.access(a, s.region), endpoints(a, s.region));
         s.awsAccount = g.callerIdentity().account();
         s.gateway = g;
+        collectionEntity(s);
       } catch (AwsFailure f) {
         if (g != null) {
           g.close();
@@ -623,8 +748,13 @@ public final class AwsAccountRunner implements AutoCloseable {
       }
       int interval = a.settings().statusIntervalSeconds();
       s.nextStatusAt = now.plus(ok ? Duration.ofSeconds(interval) : backoff(s, "status", interval));
+      if (!now.isBefore(s.nextMetricsAt) && s.gateway != null) {
+        metricDiscovery(s, g, now);
+        s.nextMetricsAt = now.plus(METRIC_DISCOVERY);
+      }
       // Every discovery checks the account's monthly estimate against its cap (docs/27 3.1.5).
-      plan(a, now);
+      PlanState ps = plan(a, now);
+      extraHealth(s, ps, now);
     }
     if (!now.isBefore(s.nextCloudWatchAt) && s.gateway != null) {
       int interval = a.settings().cloudWatchIntervalSeconds();
@@ -750,9 +880,16 @@ public final class AwsAccountRunner implements AutoCloseable {
     String env = mapped(a.settings().envTag(), i, mapped);
     String team = mapped(a.settings().teamTag(), i, mapped);
     mapped(a.settings().nameTag(), i, mapped);
-    long id = hostEntity(s, i, name, env, state);
+    // ADR-0011 C-347: the instance's other tags, unless the account turned the import off.
+    Map<String, String> imported =
+        a.settings().depth().importTags()
+            ? AwsTagImport.imported(i.tags(), a.settings().depth().excludeTagKeys(), OWN_HOST_TAGS)
+            : Map.of();
+    Map<String, String> tags = new LinkedHashMap<>(imported);
+    tags.putAll(mapped);
+    long id = hostEntity(s, i, name, env, state, imported);
     if (since != null && !now.isBefore(since.plus(TERMINATED_KEEP))) {
-      Ec2Fact f = fact(s, id, i, name, "archived", st, mapped, now);
+      Ec2Fact f = fact(s, id, i, name, "archived", st, tags, now);
       archive(s, f);
       return null;
     }
@@ -763,9 +900,29 @@ public final class AwsAccountRunner implements AutoCloseable {
         LOG.debug("Team mapping of an EC2 host failed: {}", e.getClass().getSimpleName());
       }
     }
-    Ec2Fact f = fact(s, id, i, name, state, st, mapped, now);
+    Ec2Fact f = fact(s, id, i, name, state, st, tags, now);
     s.instances.put(i.instanceId(), f);
     return f;
+  }
+
+  /** The entity keys of the runner's own host tags (imported tags never replace them). */
+  private static final Set<String> OWN_HOST_TAGS =
+      Set.of(
+          "cloud_provider",
+          "cloud_region",
+          "aws_instance_id",
+          "aws_account",
+          "availability_zone",
+          "instance_type",
+          "ec2_state");
+
+  /** The CloudWatch period of an instance's metrics (ADR-0011 C-347: {@code period}). */
+  static int period(AwsAccount a, boolean detailedMonitoring) {
+    String p = a.settings().depth().period();
+    if (AwsAccount.PERIOD_AUTO.equals(p)) {
+      return detailedMonitoring ? 60 : 300;
+    }
+    return Integer.parseInt(p);
   }
 
   private static Ec2Fact fact(
@@ -775,7 +932,7 @@ public final class AwsAccountRunner implements AutoCloseable {
       String name,
       String state,
       @Nullable Ec2Status st,
-      Map<String, String> mapped,
+      Map<String, String> tags,
       Instant now) {
     return new Ec2Fact(
         id,
@@ -792,14 +949,22 @@ public final class AwsAccountRunner implements AutoCloseable {
         st == null ? null : st.instance(),
         st == null ? null : st.ebs(),
         st == null ? List.of() : pending(st.events()),
-        mapped,
-        now);
+        tags,
+        now,
+        period(s.account, i.detailedMonitoring()));
   }
 
   private void archive(Slot s, Ec2Fact f) {
     Map<String, String> tags =
         new LinkedHashMap<>(hostTags(s, f.instanceId(), f.instanceType(), f.availabilityZone()));
     tags.put("ec2_state", "archived");
+    if (s.account.settings().depth().importTags()) {
+      tags.putAll(
+          AwsTagImport.entityTags(
+              AwsTagImport.imported(
+                  f.tags(), s.account.settings().depth().excludeTagKeys(), OWN_HOST_TAGS),
+              AwsTagImport.ENTITY_TAGS - tags.size()));
+    }
     Optional<EntityView> v = entities.find(f.entityId());
     if (v.isPresent()) {
       entities.upsert(
@@ -824,10 +989,17 @@ public final class AwsAccountRunner implements AutoCloseable {
             null,
             List.of(),
             f.tags(),
-            f.seenAt()));
+            f.seenAt(),
+            f.period()));
   }
 
-  private long hostEntity(Slot s, Ec2Instance i, String name, @Nullable String env, String state) {
+  private long hostEntity(
+      Slot s,
+      Ec2Instance i,
+      String name,
+      @Nullable String env,
+      String state,
+      Map<String, String> imported) {
     String alias = "ec2:" + i.instanceId();
     long resolved = aliases.resolve(EntityKind.HOST, alias);
     String identity = null;
@@ -842,6 +1014,9 @@ public final class AwsAccountRunner implements AutoCloseable {
     Map<String, String> tags =
         new LinkedHashMap<>(hostTags(s, i.instanceId(), i.instanceType(), i.availabilityZone()));
     tags.put("ec2_state", state);
+    // The imported EC2 tags as entity tags within the producer's 32 (ADR-0011 C-347); a tag gone
+    // from the instance is gone from the host with this upsert.
+    tags.putAll(AwsTagImport.entityTags(imported, AwsTagImport.ENTITY_TAGS - tags.size()));
     long id = entities.upsert(new EntityUpsert(EntityKind.HOST, identity, name, env, tags, SOURCE));
     if (registerAlias && !identity.equals(alias)) {
       try {
@@ -1122,6 +1297,299 @@ public final class AwsAccountRunner implements AutoCloseable {
     s.lagPairs.put(c.arn(), Collections.unmodifiableMap(frozen));
   }
 
+  // --- metric discovery (ADR-0011 C-347)
+  // -----------------------------------------------------------
+
+  /**
+   * Searches the CloudWatch agent series of the known instances and the series of the extra metric
+   * entries ({@code ListMetrics}, recently active only). A failure keeps what was found before and
+   * shows on its item.
+   */
+  private void metricDiscovery(Slot s, AwsAccountGateway g, Instant now) {
+    AwsAccount a = s.account;
+    AwsAccount.Depth d = a.settings().depth();
+    if (a.settings().has(AwsAccount.EC2) && d.cwagent()) {
+      try {
+        Set<String> known = new HashSet<>();
+        for (Ec2Fact f : s.instances.values()) {
+          if (!"archived".equals(f.state())) {
+            known.add(f.instanceId());
+          }
+        }
+        List<AgentSeries> all = new ArrayList<>();
+        int without = 0;
+        int found = 0;
+        for (AgentMetric m : AwsMetricDiscovery.AGENT_METRICS) {
+          AgentFound f =
+              AwsMetricDiscovery.agentSeries(
+                  m,
+                  g.listMetrics(d.cwagentNamespace(), m.cloudWatchName(), Map.of(), true),
+                  known);
+          all.addAll(f.series());
+          without += f.withoutInstanceId();
+          found += f.found();
+        }
+        s.agentSeries = List.copyOf(all);
+        if (all.isEmpty() && without > 0) {
+          Health prev = s.health.get(CWAGENT);
+          s.health.put(
+              CWAGENT,
+              new Health(
+                  "warning",
+                  AwsReasons.CWAGENT_NO_INSTANCE_ID,
+                  without + " of " + found + " agent series have no InstanceId dimension",
+                  null,
+                  prev == null ? null : prev.lastOkAt(),
+                  now));
+        } else {
+          ok(s, CWAGENT, now);
+        }
+      } catch (AwsFailure f) {
+        fail(s, CWAGENT, f, "cloudwatch:ListMetrics", now);
+      }
+    } else {
+      s.agentSeries = List.of();
+    }
+    if (!d.extraMetrics().isEmpty() && s.gateway != null) {
+      try {
+        List<ExtraTarget> targets = new ArrayList<>();
+        List<ExtraCount> counts = new ArrayList<>();
+        boolean capped = false;
+        Set<String> seen = new HashSet<>();
+        for (int i = 0; i < d.extraMetrics().size(); i++) {
+          AwsAccount.ExtraMetric e = d.extraMetrics().get(i);
+          ExtraFound f =
+              AwsMetricDiscovery.extraSeries(
+                  i, e, g.listMetrics(e.namespace(), e.metric(), e.dimensions(), true));
+          capped |= f.capped();
+          int polled = 0;
+          for (ExtraSeries x : f.series()) {
+            Long entity = extraEntity(s, x);
+            if (entity != null
+                && seen.add(entity + "|" + AwsExtraMetrics.storedName(e) + "|" + x.labels())) {
+              targets.add(new ExtraTarget(x, entity));
+              polled++;
+            }
+          }
+          counts.add(new ExtraCount(i, f.found(), polled));
+        }
+        s.extraTargets = List.copyOf(targets);
+        s.extraCounts = List.copyOf(counts);
+        s.extraEntryCapped = capped;
+        ok(s, EXTRA_METRICS, now);
+      } catch (AwsFailure f) {
+        fail(s, EXTRA_METRICS, f, "cloudwatch:ListMetrics", now);
+      }
+    } else {
+      s.extraTargets = List.of();
+      s.extraCounts = List.of();
+      s.extraEntryCapped = false;
+    }
+    s.discoveredMetrics = true;
+  }
+
+  /**
+   * The {@code extra_metrics} item after a discovery and a plan: a warning {@code
+   * extra_metrics_capped} while an entry or the account found more series than are polled.
+   */
+  private static void extraHealth(Slot s, PlanState ps, Instant now) {
+    Health h = s.health.get(EXTRA_METRICS);
+    if (h == null) {
+      return;
+    }
+    boolean capped = s.extraEntryCapped || ps.extraCapped();
+    if (capped && ("ok".equals(h.status()) || AwsReasons.EXTRA_METRICS_CAPPED.equals(h.reason()))) {
+      int found = 0;
+      int polled = 0;
+      for (ExtraCount c : s.extraCounts) {
+        found += c.found();
+        polled += c.polled();
+      }
+      s.health.put(
+          EXTRA_METRICS,
+          new Health(
+              "warning",
+              AwsReasons.EXTRA_METRICS_CAPPED,
+              found + " series found, " + polled + " kept in this region",
+              null,
+              h.lastOkAt() == null ? now : h.lastOkAt(),
+              now));
+    } else if (!capped && AwsReasons.EXTRA_METRICS_CAPPED.equals(h.reason())) {
+      s.health.put(EXTRA_METRICS, new Health("ok", null, null, null, now, now));
+    }
+  }
+
+  /**
+   * The entity an extra metric series goes on: the EC2 host of its {@code InstanceId} (null when
+   * the account does not know the instance), else the {@code aws_resource} of its resource
+   * dimension's value, else the account and region's resource of its namespace.
+   */
+  private @Nullable Long extraEntity(Slot s, ExtraSeries x) {
+    if (x.instanceId() != null) {
+      Ec2Fact f = s.instances.get(x.instanceId());
+      return f == null || "archived".equals(f.state()) ? null : f.entityId();
+    }
+    String ns = x.entry().namespace();
+    if (x.resource() != null && x.entry().resourceDimension() != null) {
+      return resourceEntity(
+          s, ns + ":" + x.entry().resourceDimension() + "=" + x.resource(), x.resource(), ns);
+    }
+    return resourceEntity(s, ns, ns + " / " + s.region, ns);
+  }
+
+  /**
+   * Registers an {@code aws_resource} entity {@code aws:<AWS account id>:<region>:<suffix>} with
+   * the account's teams; null before the AWS account id is known.
+   */
+  private @Nullable Long resourceEntity(Slot s, String suffix, String name, String namespace) {
+    String acct = s.awsAccount;
+    if (acct == null || acct.isEmpty()) {
+      return null;
+    }
+    String identity = resourceIdentity("aws:" + acct + ":" + s.region + ":" + suffix);
+    Map<String, String> tags = new LinkedHashMap<>();
+    tags.put("cloud_provider", "aws");
+    tags.put("cloud_region", s.region);
+    tags.put("aws_account", acct);
+    tags.put("aws_namespace", clip(namespace));
+    long id =
+        entities.upsert(
+            new EntityUpsert(
+                EntityKind.AWS_RESOURCE, identity, clipName(name), null, tags, SOURCE));
+    resourceTeams(s, id);
+    return id;
+  }
+
+  /** An identity within the catalog's 512 characters (a long one ends with a hash of the rest). */
+  static String resourceIdentity(String identity) {
+    if (identity.length() <= 512) {
+      return identity;
+    }
+    try {
+      byte[] h =
+          MessageDigest.getInstance("SHA-256").digest(identity.getBytes(StandardCharsets.UTF_8));
+      return identity.substring(0, 495) + "#" + HexFormat.of().formatHex(h, 0, 8);
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private static String clipName(String name) {
+    return name.length() <= 255 ? name : name.substring(0, 255);
+  }
+
+  /** Gives an aws_resource entity the account's teams when they changed. */
+  private void resourceTeams(Slot s, long entityId) {
+    Set<UUID> teams = Set.copyOf(s.account.settings().depth().teams());
+    if (teams.equals(s.resourceTeams.get(entityId))) {
+      return;
+    }
+    try {
+      source.assignTeams(entityId, teams);
+      s.resourceTeams.put(entityId, teams);
+    } catch (RuntimeException e) {
+      LOG.debug("Teams of an AWS resource not assigned: {}", e.getClass().getSimpleName());
+    }
+  }
+
+  /**
+   * The account and region's {@code aws_resource} entity (identity {@code aws:<AWS account
+   * id>:<region>}, alias {@code aws-conn:<connection id>:<region>}), which carries {@value
+   * #COLLECTION_OK}; found by its alias while the AWS account id is not known (credentials that
+   * fail since a restart).
+   */
+  private void collectionEntity(Slot s) {
+    String alias = "aws-conn:" + s.account.id() + ":" + s.region;
+    String acct = s.awsAccount;
+    try {
+      if (acct != null && !acct.isEmpty()) {
+        Map<String, String> tags = new LinkedHashMap<>();
+        tags.put("cloud_provider", "aws");
+        tags.put("cloud_region", s.region);
+        tags.put("aws_account", acct);
+        long id =
+            entities.upsert(
+                new EntityUpsert(
+                    EntityKind.AWS_RESOURCE,
+                    "aws:" + acct + ":" + s.region,
+                    clipName(s.account.name() + " / " + s.region),
+                    null,
+                    tags,
+                    SOURCE));
+        if (aliases.resolve(EntityKind.AWS_RESOURCE, alias) != id) {
+          aliases.addAlias(EntityKind.AWS_RESOURCE, alias, id, SOURCE);
+        }
+        resourceTeams(s, id);
+        s.collectionEntity = id;
+        return;
+      }
+      long resolved = aliases.resolve(EntityKind.AWS_RESOURCE, alias);
+      if (entities.find(resolved).isPresent()) {
+        s.collectionEntity = resolved;
+      }
+    } catch (RuntimeException e) {
+      LOG.debug("AWS collection entity not registered: {}", e.getClass().getSimpleName());
+    }
+  }
+
+  /**
+   * Writes {@value #COLLECTION_OK} of every slot whose minute is due: 1 for an item that works, 0
+   * for one that fails, that found nothing it can collect, whose CloudWatch polls returned no data
+   * point or that the cost cap trims to nothing; nothing for an item not tried yet.
+   */
+  public void collectionTick(Instant now) {
+    List<MetricPoint> points = new ArrayList<>();
+    for (Slot s : slots.values()) {
+      if (!s.account.enabled() || now.isBefore(s.nextOkAt)) {
+        continue;
+      }
+      Instant minute = now.truncatedTo(ChronoUnit.MINUTES);
+      s.nextOkAt = minute.plus(COLLECTION_OK_EVERY);
+      if (s.collectionEntity == null) {
+        collectionEntity(s);
+      }
+      Long entity = s.collectionEntity;
+      if (entity == null) {
+        continue;
+      }
+      PlanState ps = plans.get(s.account.id());
+      for (String item : items(s.account)) {
+        Health h = s.health.get(item);
+        Double v = collectionValue(item, h, ps == null ? null : ps.plan());
+        if (v != null) {
+          points.add(
+              point(
+                  entity,
+                  COLLECTION_OK,
+                  Map.of("item", item, "connection", s.account.id().toString()),
+                  "1",
+                  minute,
+                  v));
+        }
+      }
+    }
+    write(points);
+  }
+
+  static @Nullable Double collectionValue(
+      String item, @Nullable Health h, @Nullable CostPlan plan) {
+    if (h == null || "pending".equals(h.status())) {
+      return null;
+    }
+    if ("ok".equals(h.status())) {
+      return 1.0;
+    }
+    if ("warning".equals(h.status())) {
+      if (AwsReasons.EXTRA_METRICS_CAPPED.equals(h.reason())) {
+        return 1.0;
+      }
+      if (AwsReasons.COST_LIMIT.equals(h.reason())) {
+        return plan != null && plan.requestedPerPoll() > 0 ? 1.0 : 0.0;
+      }
+    }
+    return 0.0;
+  }
+
   // --- CloudWatch -------------------------------------------------------------------------------
 
   /**
@@ -1164,11 +1632,17 @@ public final class AwsAccountRunner implements AutoCloseable {
         targets.add(t);
       }
     }
+    CloudWatchWindow w = s.window;
+    Instant end = CloudWatchWindow.end(now);
     if (targets.isEmpty()) {
+      w.succeeded(end);
       cloudWatchDone(s, ps.plan(), now);
       return true;
     }
-    Set<Long> wholeInflow = wholeInflow(s, ps.allowed());
+    Map<Long, Long> inflowOf = inflowClusters(s, ps.allowed());
+    seed(s, targets, inflowOf, now);
+    int interval = a.settings().cloudWatchIntervalSeconds();
+    Instant start = w.start(end, Duration.ofSeconds(2L * interval), true);
     Map<String, Target> byId = new HashMap<>();
     List<MetricQuery> queries = new ArrayList<>();
     for (Target t : targets) {
@@ -1176,37 +1650,41 @@ public final class AwsAccountRunner implements AutoCloseable {
       queries.add(t.query());
     }
     List<MetricPoint> points = new ArrayList<>();
-    Map<Long, Double> inflow = new HashMap<>();
-    Map<Long, Instant> inflowAt = new HashMap<>();
+    // The total inflow of a watched cluster per minute: the sum and the number of brokers.
+    Map<Long, Map<Instant, double[]>> inflow = new HashMap<>();
+    int dataPoints = 0;
     try {
       for (int from = 0; from < queries.size(); from += QUERIES_PER_CALL) {
         List<MetricQuery> chunk =
             queries.subList(from, Math.min(queries.size(), from + QUERIES_PER_CALL));
-        List<MetricSeries> series = g.metricData(chunk, now.minus(CLOUDWATCH_WINDOW), now);
+        List<MetricSeries> series = g.metricData(chunk, start, end);
         requested.accept(chunk.size());
         for (MetricSeries ms : series) {
           Target t = byId.get(ms.id());
-          if (t == null || ms.timestamps().isEmpty()) {
+          if (t == null) {
             continue;
           }
-          int last = newest(ms);
-          Instant ts = ms.timestamps().get(last);
-          Double raw = ms.values().get(last);
-          if (raw == null || raw.isNaN()) {
-            continue;
-          }
-          double value = raw / t.divisor();
-          String k = t.entityId() + "|" + t.metric() + "|" + t.labels();
-          Instant prev = s.lastWritten.get(k);
-          if (prev == null || ts.isAfter(prev)) {
-            s.lastWritten.put(k, ts);
-            points.add(point(t.entityId(), t.metric(), t.labels(), t.unit(), ts, value));
-          }
-          if (t.metric().equals("aws_msk_messages_in_per_sec") && t.labels().isEmpty()) {
-            Long cluster = clusterOfBroker(s, t.entityId());
-            if (cluster != null && wholeInflow.contains(cluster)) {
-              inflow.merge(cluster, value, Double::sum);
-              inflowAt.merge(cluster, ts, (x, y) -> x.isAfter(y) ? x : y);
+          int period = t.query().periodSeconds();
+          String key = seriesKey(t.entityId(), t.metric(), t.labels());
+          Long cluster = INFLOW.equals(t.metric()) ? inflowOf.get(t.entityId()) : null;
+          for (int i : CloudWatchWindow.oldestFirst(ms.timestamps())) {
+            Instant ts = ms.timestamps().get(i).truncatedTo(ChronoUnit.SECONDS);
+            Double raw = ms.values().get(i);
+            if (raw == null || !Double.isFinite(raw)) {
+              continue;
+            }
+            dataPoints++;
+            double value = raw / t.divisor();
+            if (cluster != null && !ts.isBefore(start) && w.complete(ts, period, now)) {
+              double[] acc =
+                  inflow
+                      .computeIfAbsent(cluster, k -> new TreeMap<>())
+                      .computeIfAbsent(ts, k -> new double[2]);
+              acc[0] += value;
+              acc[1]++;
+            }
+            if (w.take(key, ts, period, start, now)) {
+              points.add(point(t.entityId(), t.metric(), t.labels(), t.unit(), ts, value));
             }
           }
         }
@@ -1216,19 +1694,83 @@ public final class AwsAccountRunner implements AutoCloseable {
       fail(s, CLOUDWATCH, f, "cloudwatch:GetMetricData", now);
       return false;
     }
-    for (Map.Entry<Long, Double> e : inflow.entrySet()) {
-      points.add(
-          point(
-              e.getKey(),
-              "aws_msk_messages_in_per_sec",
-              Map.of(),
-              "1/s",
-              inflowAt.get(e.getKey()),
-              e.getValue()));
+    for (Map.Entry<Long, Map<Instant, double[]>> c : inflow.entrySet()) {
+      long cluster = c.getKey();
+      long brokers = inflowOf.values().stream().filter(v -> v == cluster).count();
+      String key = seriesKey(cluster, INFLOW, Map.of());
+      for (Map.Entry<Instant, double[]> e : c.getValue().entrySet()) {
+        // Only a minute every broker reported: a partial sum would look like a drop.
+        if (e.getValue()[1] >= brokers && w.take(key, e.getKey(), 60, start, now)) {
+          points.add(point(cluster, INFLOW, Map.of(), "1/s", e.getKey(), e.getValue()[0]));
+        }
+      }
     }
     write(points);
+    w.succeeded(end);
+    if (dataPoints == 0 && !ps.plan().limited()) {
+      Health prev = s.health.get(CLOUDWATCH);
+      s.health.put(
+          CLOUDWATCH,
+          new Health(
+              "warning",
+              AwsReasons.NO_DATA,
+              "no data point for " + queries.size() + " metrics",
+              null,
+              prev == null ? null : prev.lastOkAt(),
+              now));
+      return true;
+    }
     cloudWatchDone(s, ps.plan(), now);
     return true;
+  }
+
+  /** The metric of the brokers' inflow and of a watched cluster's total. */
+  private static final String INFLOW = "aws_msk_messages_in_per_sec";
+
+  /** The key of a series in the window: entity, name and labels in key order. */
+  private static String seriesKey(long entityId, String name, Map<String, String> labels) {
+    return entityId + "|" + name + "|" + new TreeMap<>(labels);
+  }
+
+  /**
+   * Reads the newest stored point of the series not read yet (every series after a restart, then
+   * the new ones), so that the window neither writes a stored point again nor leaves a gap.
+   */
+  private void seed(Slot s, List<Target> targets, Map<Long, Long> inflowOf, Instant now) {
+    MetricLastPoints lp = lastPoints;
+    if (lp == null) {
+      return;
+    }
+    Map<String, MetricLastPoints.Series> all = new LinkedHashMap<>();
+    for (Target t : targets) {
+      all.put(
+          seriesKey(t.entityId(), t.metric(), t.labels()),
+          new MetricLastPoints.Series(t.entityId(), t.metric(), t.labels()));
+    }
+    for (Long cluster : Set.copyOf(inflowOf.values())) {
+      all.put(
+          seriesKey(cluster, INFLOW, Map.of()),
+          new MetricLastPoints.Series(cluster, INFLOW, Map.of()));
+    }
+    s.seeded.retainAll(all.keySet());
+    List<MetricLastPoints.Series> todo = new ArrayList<>();
+    all.forEach(
+        (k, v) -> {
+          if (!s.seeded.contains(k)) {
+            todo.add(v);
+          }
+        });
+    if (todo.isEmpty()) {
+      return;
+    }
+    Instant since = now.minus(CloudWatchWindow.MAX_BACKFILL).minus(CloudWatchWindow.LATE);
+    try {
+      lp.newest(todo, since)
+          .forEach((k, ts) -> s.window.seed(seriesKey(k.entityId(), k.name(), k.labels()), ts));
+    } catch (RuntimeException e) {
+      LOG.debug("Newest stored AWS points unavailable: {}", e.getClass().getSimpleName());
+    }
+    s.seeded.addAll(all.keySet());
   }
 
   /** The health of a CloudWatch poll that went through: ok, or the cap's warning when trimmed. */
@@ -1255,26 +1797,29 @@ public final class AwsAccountRunner implements AutoCloseable {
   }
 
   /**
-   * The flow-watched clusters of a slot whose every broker inflow is requested: only their total is
-   * written (a partial sum would look like a drop).
+   * The broker entities of the flow-watched clusters whose every broker inflow is requested, to
+   * their cluster entity: only their total is written (a partial sum would look like a drop).
    */
-  private static Set<Long> wholeInflow(Slot s, Set<String> allowed) {
-    Set<Long> out = new HashSet<>();
+  private static Map<Long, Long> inflowClusters(Slot s, Set<String> allowed) {
+    Map<Long, Long> out = new HashMap<>();
     for (MskFact f : s.clusters.values()) {
       if (!f.flowWatched()) {
         continue;
       }
       boolean whole = true;
       String ckey = "msk/" + f.cluster().arn();
-      for (Integer broker : s.brokerIds.getOrDefault(f.cluster().arn(), Map.of()).keySet()) {
+      Map<Integer, Long> brokers = s.brokerIds.getOrDefault(f.cluster().arn(), Map.of());
+      for (Integer broker : brokers.keySet()) {
         String bkey = String.format(Locale.ROOT, "%s/b/%06d", ckey, broker);
-        if (!allowed.contains(s.region + "|" + bkey + "|aws_msk_messages_in_per_sec|" + Map.of())) {
+        if (!allowed.contains(s.region + "|" + bkey + "|" + INFLOW + "|" + Map.of())) {
           whole = false;
           break;
         }
       }
       if (whole) {
-        out.add(f.entityId());
+        for (Long b : brokers.values()) {
+          out.put(b, f.entityId());
+        }
       }
     }
     return out;
@@ -1308,12 +1853,18 @@ public final class AwsAccountRunner implements AutoCloseable {
       }
       boolean found = false;
       List<Planned> all = new ArrayList<>();
+      List<Planned> extra = new ArrayList<>();
       for (Slot s : mine) {
         found |= discovered(s);
         for (Target t : targets(s, s.account)) {
-          all.add(new Planned(s.region, t));
+          (t.tier() == TIER_EXTRA ? extra : all).add(new Planned(s.region, t));
         }
       }
+      // ADR-0011 C-347: at most 5,000 extra metric series per account, the first in name order.
+      extra.sort(
+          Comparator.comparing((Planned p) -> p.target().key()).thenComparing(Planned::region));
+      boolean extraCapped = extra.size() > AwsExtraMetrics.MAX_SERIES_PER_ACCOUNT;
+      all.addAll(extraCapped ? extra.subList(0, AwsExtraMetrics.MAX_SERIES_PER_ACCOUNT) : extra);
       double cap = a.settings().monthlyCostLimitUsd();
       int interval = a.settings().cloudWatchIntervalSeconds();
       CostPlan plan;
@@ -1343,7 +1894,7 @@ public final class AwsAccountRunner implements AutoCloseable {
                 droppedTargets.size(),
                 now);
       }
-      PlanState next = new PlanState(plan, Set.copyOf(allowed));
+      PlanState next = new PlanState(plan, Set.copyOf(allowed), extraCapped);
       PlanState prev = plans.put(a.id(), next);
       planChanged(a.id(), prev == null ? null : prev.plan(), plan);
       return next;
@@ -1393,35 +1944,10 @@ public final class AwsAccountRunner implements AutoCloseable {
     }
   }
 
-  private static int newest(MetricSeries ms) {
-    int best = 0;
-    for (int i = 1; i < ms.timestamps().size(); i++) {
-      if (ms.timestamps().get(i).isAfter(ms.timestamps().get(best))) {
-        best = i;
-      }
-    }
-    return best;
-  }
-
-  /** The flow-watched cluster of a broker entity, or null. */
-  private static @Nullable Long clusterOfBroker(Slot s, long brokerEntityId) {
-    for (MskFact f : s.clusters.values()) {
-      if (!f.flowWatched()) {
-        continue;
-      }
-      Map<Integer, Long> ids = s.brokerIds.get(f.cluster().arn());
-      if (ids != null && ids.containsValue(brokerEntityId)) {
-        return f.entityId();
-      }
-    }
-    return null;
-  }
-
   private static List<Target> targets(Slot s, AwsAccount a) {
     List<Target> out = new ArrayList<>();
     int[] n = {0};
     if (a.settings().has(AwsAccount.EC2)) {
-      int period = Math.max(60, Math.min(300, a.settings().cloudWatchIntervalSeconds()));
       for (Ec2Fact f : s.instances.values()) {
         if (!"running".equals(f.state())) {
           continue;
@@ -1429,111 +1955,65 @@ public final class AwsAccountRunner implements AutoCloseable {
         Map<String, String> dims = Map.of("InstanceId", f.instanceId());
         long id = f.entityId();
         String ekey = "ec2/" + f.instanceId();
-        out.add(
-            t(
-                n,
-                ekey,
-                NS_EC2,
-                "CPUUtilization",
-                dims,
-                "Average",
-                period,
-                id,
-                "aws_ec2_cpu_utilization",
-                "percent",
-                1));
-        out.add(
-            t(
-                n,
-                ekey,
-                NS_EC2,
-                "NetworkIn",
-                dims,
-                "Sum",
-                period,
-                id,
-                "aws_ec2_network_in_bytes",
-                "bytes/s",
-                period));
-        out.add(
-            t(
-                n,
-                ekey,
-                NS_EC2,
-                "NetworkOut",
-                dims,
-                "Sum",
-                period,
-                id,
-                "aws_ec2_network_out_bytes",
-                "bytes/s",
-                period));
-        out.add(
-            t(
-                n,
-                ekey,
-                NS_EC2,
-                "EBSReadBytes",
-                dims,
-                "Sum",
-                period,
-                id,
-                "aws_ec2_ebs_read_bytes",
-                "bytes/s",
-                period));
-        out.add(
-            t(
-                n,
-                ekey,
-                NS_EC2,
-                "EBSWriteBytes",
-                dims,
-                "Sum",
-                period,
-                id,
-                "aws_ec2_ebs_write_bytes",
-                "bytes/s",
-                period));
-        out.add(
-            t(
-                n,
-                ekey,
-                NS_EC2,
-                "EBSReadOps",
-                dims,
-                "Sum",
-                period,
-                id,
-                "aws_ec2_ebs_read_ops",
-                "1/s",
-                period));
-        out.add(
-            t(
-                n,
-                ekey,
-                NS_EC2,
-                "EBSWriteOps",
-                dims,
-                "Sum",
-                period,
-                id,
-                "aws_ec2_ebs_write_ops",
-                "1/s",
-                period));
-        if (AwsCost.burstable(f.instanceType())) {
+        int period = f.period();
+        for (Ec2Metric m : EC2_METRICS) {
           out.add(
               t(
                   n,
                   ekey,
                   NS_EC2,
-                  "CPUCreditBalance",
+                  m.cloudWatchName(),
                   dims,
-                  "Minimum",
+                  m.stat(),
                   period,
                   id,
-                  "aws_ec2_cpu_credit_balance",
-                  "1",
-                  1));
+                  m.storedName(),
+                  m.unit(),
+                  m.perSecond() ? period : 1));
+        }
+        if (AwsCost.burstable(f.instanceType())) {
+          for (Ec2Metric m : BURSTABLE_METRICS) {
+            // CloudWatch publishes the credit metrics every five minutes only.
+            out.add(
+                t(
+                    n,
+                    ekey,
+                    NS_EC2,
+                    m.cloudWatchName(),
+                    dims,
+                    m.stat(),
+                    300,
+                    id,
+                    m.storedName(),
+                    m.unit(),
+                    1));
+          }
+        }
+      }
+      if (a.settings().depth().cwagent()) {
+        String ns = a.settings().depth().cwagentNamespace();
+        for (AgentSeries x : s.agentSeries) {
+          Ec2Fact f = s.instances.get(x.instanceId());
+          if (f == null || !"running".equals(f.state())) {
+            continue;
+          }
+          String id = "q" + n[0]++;
+          out.add(
+              new Target(
+                  new MetricQuery(
+                      id,
+                      ns,
+                      x.metric().cloudWatchName(),
+                      x.dimensions(),
+                      x.metric().stat(),
+                      f.period()),
+                  f.entityId(),
+                  x.metric().storedName(),
+                  x.labels(),
+                  x.metric().unit(),
+                  1,
+                  "ec2/" + f.instanceId(),
+                  tier(x.metric().storedName())));
         }
       }
     }
@@ -1807,8 +2287,60 @@ public final class AwsAccountRunner implements AutoCloseable {
         }
       }
     }
+    for (ExtraTarget x : s.extraTargets) {
+      AwsAccount.ExtraMetric e = x.series().entry();
+      String id = "q" + n[0]++;
+      out.add(
+          new Target(
+              new MetricQuery(
+                  id, e.namespace(), e.metric(), x.series().dimensions(), e.stat(), e.period()),
+              x.entityId(),
+              AwsExtraMetrics.storedName(e),
+              x.series().labels(),
+              e.perSecond() ? "1/s" : "1",
+              e.perSecond() ? e.period() : 1,
+              "extra/" + AwsExtraMetrics.storedName(e) + "/" + x.series().key(),
+              TIER_EXTRA));
+    }
     return out;
   }
+
+  /**
+   * One EC2 metric of docs/27 section 2.2.
+   *
+   * @param perSecond a Sum divided by the point's period
+   */
+  record Ec2Metric(
+      String cloudWatchName, String stat, String storedName, String unit, boolean perSecond) {}
+
+  /** The EC2 metrics of every running instance, in the order of docs/27 section 2.2. */
+  static final List<Ec2Metric> EC2_METRICS =
+      List.of(
+          new Ec2Metric("CPUUtilization", "Average", "aws_ec2_cpu_utilization", "percent", false),
+          new Ec2Metric("NetworkIn", "Sum", "aws_ec2_network_in_bytes", "bytes/s", true),
+          new Ec2Metric("NetworkOut", "Sum", "aws_ec2_network_out_bytes", "bytes/s", true),
+          new Ec2Metric("NetworkPacketsIn", "Sum", "aws_ec2_network_packets_in", "1/s", true),
+          new Ec2Metric("NetworkPacketsOut", "Sum", "aws_ec2_network_packets_out", "1/s", true),
+          new Ec2Metric("EBSReadBytes", "Sum", "aws_ec2_ebs_read_bytes", "bytes/s", true),
+          new Ec2Metric("EBSWriteBytes", "Sum", "aws_ec2_ebs_write_bytes", "bytes/s", true),
+          new Ec2Metric("EBSReadOps", "Sum", "aws_ec2_ebs_read_ops", "1/s", true),
+          new Ec2Metric("EBSWriteOps", "Sum", "aws_ec2_ebs_write_ops", "1/s", true),
+          new Ec2Metric(
+              "EBSIOBalance%", "Minimum", "aws_ec2_ebs_io_balance_percent", "percent", false),
+          new Ec2Metric(
+              "EBSByteBalance%", "Minimum", "aws_ec2_ebs_byte_balance_percent", "percent", false));
+
+  /** The credit metrics of a burstable (t family) instance. */
+  static final List<Ec2Metric> BURSTABLE_METRICS =
+      List.of(
+          new Ec2Metric("CPUCreditBalance", "Minimum", "aws_ec2_cpu_credit_balance", "1", false),
+          new Ec2Metric("CPUCreditUsage", "Sum", "aws_ec2_cpu_credit_usage", "1", false),
+          new Ec2Metric(
+              "CPUSurplusCreditBalance",
+              "Maximum",
+              "aws_ec2_cpu_surplus_credit_balance",
+              "1",
+              false));
 
   private static Target t(
       int[] n,
@@ -1863,14 +2395,16 @@ public final class AwsAccountRunner implements AutoCloseable {
     return switch (metric) {
       case "aws_msk_active_controller_count",
           "aws_msk_offline_partitions",
-          "aws_msk_under_min_isr_partitions" ->
+          "aws_msk_under_min_isr_partitions",
+          "aws_ec2_disk_used_percent" ->
           TIER_OUTAGE;
       case "aws_msk_under_replicated_partitions",
           "aws_msk_data_logs_disk_used_percent",
           "aws_msk_cpu_user_percent",
           "aws_msk_consumer_estimated_max_time_lag_seconds",
           "aws_ec2_cpu_utilization",
-          "aws_ec2_cpu_credit_balance" ->
+          "aws_ec2_cpu_credit_balance",
+          "aws_ec2_mem_used_percent" ->
           TIER_ALERT;
       default -> TIER_DETAIL;
     };
@@ -1883,12 +2417,15 @@ public final class AwsAccountRunner implements AutoCloseable {
   /** What a slot found of the services of {@code settings}. */
   private static AwsCost.Inventory inventory(Slot s, AwsAccount.Settings settings) {
     AwsCost.Inventory all = inventoryAll(s);
+    boolean ec2 = settings.has(AwsAccount.EC2);
     return new AwsCost.Inventory(
-        settings.has(AwsAccount.EC2) ? all.instances() : 0,
-        settings.has(AwsAccount.EC2) ? all.burstable() : 0,
+        ec2 ? all.instances() : 0,
+        ec2 ? all.burstable() : 0,
         settings.has(AwsAccount.MSK) ? all.clusters() : 0,
         settings.has(AwsAccount.MSK) ? all.brokers() : 0,
-        settings.has(AwsAccount.MSK) ? all.lagPairs() : 0);
+        settings.has(AwsAccount.MSK) ? all.lagPairs() : 0,
+        ec2 && settings.depth().cwagent() ? all.cwagentSeries() : 0,
+        settings.depth().extraMetrics().isEmpty() ? 0 : all.extraSeries());
   }
 
   private static AwsCost.Inventory inventoryAll(Slot s) {
@@ -1910,7 +2447,15 @@ public final class AwsAccountRunner implements AutoCloseable {
         pairs += topics.size();
       }
     }
-    return new AwsCost.Inventory(instances, burstable, s.clusters.size(), brokers, pairs);
+    int agent = 0;
+    for (AgentSeries x : s.agentSeries) {
+      Ec2Fact f = s.instances.get(x.instanceId());
+      if (f != null && "running".equals(f.state())) {
+        agent++;
+      }
+    }
+    return new AwsCost.Inventory(
+        instances, burstable, s.clusters.size(), brokers, pairs, agent, s.extraTargets.size());
   }
 
   // --- writing ----------------------------------------------------------------------------------

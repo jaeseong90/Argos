@@ -19,8 +19,14 @@ public final class AwsCost {
   /** Seconds in the 30-day month of the estimate. */
   public static final long MONTH_SECONDS = 30L * 24 * 3600;
 
-  /** CloudWatch metrics per EC2 instance (CPU, network in and out, EBS bytes and ops). */
-  public static final int EC2_METRICS = 7;
+  /**
+   * CloudWatch metrics per EC2 instance: CPU, network bytes and packets in and out, EBS bytes and
+   * ops read and write, EBS IO and byte balance (ADR-0011 C-347: 7 before).
+   */
+  public static final int EC2_METRICS = 11;
+
+  /** CloudWatch metrics of a t-family instance more: CPU credit balance, usage, surplus balance. */
+  public static final int BURSTABLE_METRICS = 3;
 
   /** CloudWatch metrics per MSK cluster (controller, offline partitions, partitions, topics). */
   public static final int MSK_CLUSTER_METRICS = 4;
@@ -35,21 +41,37 @@ public final class AwsCost {
    * What an account polls.
    *
    * @param instances EC2 instances (not terminated)
-   * @param burstable of which t-family instances (one more metric: CPU credit balance)
+   * @param burstable of which t-family instances ({@value #BURSTABLE_METRICS} more metrics)
    * @param clusters provisioned MSK clusters
    * @param brokers their brokers
    * @param lagPairs consumer group and topic pairs
+   * @param cwagentSeries CloudWatch agent series found (one metric each)
+   * @param extraSeries extra metric series found (one metric each)
    */
-  public record Inventory(int instances, int burstable, int clusters, int brokers, int lagPairs) {
-    public static final Inventory EMPTY = new Inventory(0, 0, 0, 0, 0);
+  public record Inventory(
+      int instances,
+      int burstable,
+      int clusters,
+      int brokers,
+      int lagPairs,
+      int cwagentSeries,
+      int extraSeries) {
+    public static final Inventory EMPTY = new Inventory(0, 0, 0, 0, 0, 0, 0);
+
+    /** An inventory without CloudWatch agent or extra metric series. */
+    public Inventory(int instances, int burstable, int clusters, int brokers, int lagPairs) {
+      this(instances, burstable, clusters, brokers, lagPairs, 0, 0);
+    }
 
     /** Every metric of one CloudWatch poll. */
     public long metricsPerPoll() {
       return (long) instances * EC2_METRICS
-          + burstable
+          + (long) burstable * BURSTABLE_METRICS
           + (long) clusters * MSK_CLUSTER_METRICS
           + (long) brokers * MSK_BROKER_METRICS
-          + (long) lagPairs * MSK_LAG_METRICS;
+          + (long) lagPairs * MSK_LAG_METRICS
+          + cwagentSeries
+          + extraSeries;
     }
 
     /** The sum of two inventories (regions of one account). */
@@ -59,7 +81,9 @@ public final class AwsCost {
           burstable + o.burstable,
           clusters + o.clusters,
           brokers + o.brokers,
-          lagPairs + o.lagPairs);
+          lagPairs + o.lagPairs,
+          cwagentSeries + o.cwagentSeries,
+          extraSeries + o.extraSeries);
     }
   }
 

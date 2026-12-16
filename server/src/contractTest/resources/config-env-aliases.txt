@@ -20,6 +20,7 @@ ARGOS_CH_URL	argos.clickhouse.url
 ARGOS_CH_WRITER_PASSWORD_FILE	argos.clickhouse.writer.password-file
 ARGOS_CH_WRITER_USER	argos.clickhouse.writer.user
 ARGOS_DEMO_MODE	argos.demo.enabled
+ARGOS_DOWNLOADS_HOST_AGENT_DIR	argos.downloads.host-agent-dir
 ARGOS_IP_MODE	argos.privacy.default-ip-mode
 ARGOS_LOG_LEVEL	logging.level.root
 ARGOS_PG_OWNER_PASSWORD_FILE	argos.postgres.owner.password-file

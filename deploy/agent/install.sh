@@ -19,6 +19,8 @@
 #   --dir DIR           installation directory (default /opt/argos-agent)
 #   --ca-file FILE      PEM certificate(s) of the CA that issued the server certificate, when the
 #                       application's JVM does not trust it (copied to DIR/argos-ca.crt)
+#   --plaintext         evaluation or demo servers whose collector runs without TLS only: writes
+#                       server.tls: false (the data crosses the network unencrypted; not with --ca-file)
 #   --token-file FILE   copy the agent token from this file. Without it a new installation asks for
 #                       the token (hidden input; or one line on standard input). The token is never
 #                       taken as an argument (it would show in the process list and the history)
@@ -80,6 +82,7 @@ user=
 server=
 dir=
 ca_file=
+plaintext=false
 token_file=
 java=
 skip_check=false
@@ -109,6 +112,7 @@ while [ $# -gt 0 ]; do
     --java) need_value "$1" $#; java=$2; shift 2 ;;
     --java=*) java=${1#*=}; shift ;;
     --skip-check) skip_check=true; shift ;;
+    --plaintext) plaintext=true; shift ;;
     --jar) need_value "$1" $#; jar=$(abs_path "$2"); shift 2 ;;
     --jar=*) jar=$(abs_path "${1#*=}"); shift ;;
     --jar-sha256) need_value "$1" $#; jar_sha256=$2; shift 2 ;;
@@ -417,6 +421,12 @@ else
     warn "$yml exists and is kept: --app, --env and --server apply to a new file only (edit the file, or move it away to write a new one)"
   fi
 fi
+if $plaintext && [ -n "$ca_file" ]; then
+  die 2 "--plaintext and --ca-file exclude each other: a collector without TLS has no certificate"
+fi
+if $plaintext && ! $configured; then
+  warn "--plaintext: server.tls: false, the agent sends its data unencrypted (evaluation or demo servers only)"
+fi
 if [ -n "$ca_file" ]; then
   [ -r "$ca_file" ] || die 2 "cannot read --ca-file $ca_file"
   grep -q -- '-----BEGIN CERTIFICATE-----' "$ca_file" || die 2 "--ca-file $ca_file holds no PEM certificate"
@@ -496,16 +506,30 @@ if [ -f "$link" ] && [ ! -L "$link" ]; then
   note "moved the jar installed by hand to versions/$legacy/"
 fi
 
+# Whether two files have the same bytes. cmp is missing on minimal images (Rocky Linux 9 minimal):
+# then the SHA-256 of both decides; with neither tool the files count as different (a new slot).
+same_file() {
+  if command -v cmp >/dev/null 2>&1; then
+    cmp -s "$1" "$2"
+    return
+  fi
+  if command -v sha256sum >/dev/null 2>&1; then
+    [ "$(sha256sum <"$1")" = "$(sha256sum <"$2")" ]
+    return
+  fi
+  return 1
+}
+
 # The slot of this jar: versions/<version>, or versions/<version>-<sha256 prefix> when a different
 # jar of the same version is installed already (a development build). An existing jar is never
 # written to.
 slot=$version
-if [ -f "$vdir/$slot/argos-agent.jar" ] && ! cmp -s "$jar" "$vdir/$slot/argos-agent.jar"; then
+if [ -f "$vdir/$slot/argos-agent.jar" ] && ! same_file "$jar" "$vdir/$slot/argos-agent.jar"; then
   sum=$(sha256sum "$jar" 2>/dev/null | cut -c1-8 || true)
   [ -n "$sum" ] || sum=$(date -u '+%Y%m%d%H%M%S')
   slot=$version-$sum
 fi
-if [ -f "$vdir/$slot/argos-agent.jar" ] && cmp -s "$jar" "$vdir/$slot/argos-agent.jar"; then
+if [ -f "$vdir/$slot/argos-agent.jar" ] && same_file "$jar" "$vdir/$slot/argos-agent.jar"; then
   note "versions/$slot/argos-agent.jar is installed already"
 else
   mkdir -p "$vdir/$slot"
@@ -566,7 +590,9 @@ if ! $configured; then
     printf '# Every key: docs/agent-config.md of Argos; argos-agent.yml.example of the tarball shows more.\n'
     printf 'server:\n'
     printf '  address: "%s"\n' "$server"
-    if [ -n "$ca_file" ]; then
+    if $plaintext; then
+      printf '  tls: false\n'
+    elif [ -n "$ca_file" ]; then
       printf '  tls:\n'
       printf '    ca-file: "%s"\n' "$dir/argos-ca.crt"
     fi

@@ -26,6 +26,8 @@ public final class AboutViews {
    *     path (no outbound call, the UI links it as a document of the source distribution)
    * @param agentDownload the version and SHA-256 of the agent files this server serves at {@code
    *     /downloads} (ADR-0011 C-339 (7)), null for a build without them
+   * @param hostAgentDownload the SHA-256 of the host agent script bundle and the pinned collector
+   *     version of the one-command installation (ADR-0011 C-346), null for a build without them
    */
   @Schema(name = "About")
   public record About(
@@ -38,7 +40,8 @@ public final class AboutViews {
           List<AgentVersion> agentVersions,
       @JsonProperty("uptime_s") @Schema(requiredMode = RequiredMode.REQUIRED) long uptimeS,
       @JsonProperty("support_policy_url") @Nullable String supportPolicyUrl,
-      @JsonProperty("agent_download") @Nullable AgentDownload agentDownload) {
+      @JsonProperty("agent_download") @Nullable AgentDownload agentDownload,
+      @JsonProperty("host_agent_download") @Nullable HostAgentDownload hostAgentDownload) {
 
     public About {
       agentVersions = List.copyOf(agentVersions);
@@ -60,6 +63,19 @@ public final class AboutViews {
       @JsonProperty("tarball_sha256") @Schema(requiredMode = RequiredMode.REQUIRED)
           String tarballSha256,
       @JsonProperty("jar_sha256") @Schema(requiredMode = RequiredMode.REQUIRED) String jarSha256) {}
+
+  /**
+   * The host agent files of this server (ADR-0011 C-346): the script bundle the one-command
+   * installation downloads and the collector version whose packages it installs.
+   *
+   * @param tarballSha256 SHA-256 of {@code /downloads/argos-host-agent.tar.gz}, 64 lower-case hex
+   * @param otelcolVersion the collector version pinned in {@code install.sh}, null when unknown
+   */
+  @Schema(name = "AboutHostAgentDownload")
+  public record HostAgentDownload(
+      @JsonProperty("tarball_sha256") @Schema(requiredMode = RequiredMode.REQUIRED)
+          String tarballSha256,
+      @JsonProperty("otelcol_version") @Nullable String otelcolVersion) {}
 
   /**
    * An agent version in use.

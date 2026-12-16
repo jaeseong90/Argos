@@ -8,6 +8,9 @@
 // address, environment, EC2, watched processes, nginx status URLs, TLS) turn into the generated
 // config.yaml and the install.sh command line for Rocky Linux 8 and 9 and Amazon Linux 2023,
 // both with copy buttons. Administrators only.
+// ADR-0011 C-346: "Add hosts" (HostEnrollment) comes first, the recommended way: an enrollment code
+// and its one-line command; the codes of both kinds are listed under it. The install guide below
+// is the manual install with a token issued here.
 // ADR-0011 C-339, C-341 (SEC-HOST): a token is issued with an expiry (365 days unless changed) or
 // explicitly none, and with the teams its hosts join (up to 20); the list shows each token's
 // teams, hosts and expiry. Each host shows the token it is bound to, and "Rebind" (after a
@@ -81,6 +84,7 @@ import {
   TelemetryPortField,
   telemetryPortValid,
 } from './HostAgentRemoteInstall';
+import { EnrollmentCard, HOST_TOKENS_CARD_ID } from './HostEnrollment';
 import { Drawer, StatusPill } from './parts';
 import { useSettled } from './useSettled';
 
@@ -107,6 +111,7 @@ export function HostAgentsTab({ tabs }: { readonly tabs: ReactNode }) {
         description={t('infra:hostAdmin.description')}
       />
       {tabs}
+      <EnrollmentCard />
       <TokensCard />
       <ProfilesCard />
       <AgentsCard />
@@ -259,13 +264,16 @@ function TokensCard() {
     <Card
       compact
       flush
+      id={HOST_TOKENS_CARD_ID}
       title={t('infra:hostAdmin.token.title')}
       description={t('infra:hostAdmin.token.description')}
       data-testid="infra-host-tokens"
       actions={
+        // "Add hosts" above is the recommended way (C-346); a token issued here is for the
+        // manual install.
         <button
           type="button"
-          className="control-button control-button--primary"
+          className="control-button"
           onClick={() => {
             setIssuing(true);
           }}

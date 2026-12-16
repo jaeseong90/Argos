@@ -11,3 +11,6 @@ backups/
 upgrade-state.json
 # JDBC driver jars an operator puts there (MySQL Connector/J, Oracle ojdbc): never committed.
 drivers/
+# The collector packages of the host agent that the installation bundle puts there (ADR-0011
+# C-346): never committed.
+downloads/

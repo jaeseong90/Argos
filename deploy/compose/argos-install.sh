@@ -34,7 +34,9 @@
 # installed host (.env exists) every option may be left out: .env, secrets/ and tls/ are kept, the
 # stack is brought up and checked again; an option that is given changes only its own setting.
 # The installed directory is deploy/compose next to this script (the installation bundle) or the
-# directory of this script.
+# directory of this script. The collector packages of the host agent in host-agent/ of the bundle
+# go to deploy/compose/downloads/host-agent, which the server serves to the one-command host
+# installation (ADR-0011 C-346); without them hosts download the package from GitHub.
 #
 # Exit codes: 0 installed (smoke.sh passed); 1 a step failed (the message names it; fix the cause
 # and run the same command again), also when a file of the bundle does not match its SHA256SUMS on
@@ -479,6 +481,43 @@ if [ -n "$image_tar" ]; then
   fi
 else
   note "no image archive: the image of .env (or the default of compose.yaml) must be in the local image store"
+fi
+
+# The collector packages of the host agent in the bundle (host-agent/, checked with SHA256SUMS
+# above; ADR-0011 C-346): into downloads/host-agent, which compose.yaml mounts read-only for the
+# server, which serves them to the one-command host installation. Packages of another collector
+# version are removed (the server serves only those pinned by its install.sh). Without them the
+# server answers 404 and hosts download the package from GitHub.
+if [ "$compose_dir" != "$here" ] && [ -d "$here/host-agent" ]; then
+  mkdir -p downloads/host-agent
+  chmod 0755 downloads downloads/host-agent
+  ha_names=
+  for f in "$here"/host-agent/otelcol-contrib_*; do
+    [ -f "$f" ] || continue
+    name=${f##*/}
+    case $name in
+      otelcol-contrib_*_linux_amd64.rpm | otelcol-contrib_*_linux_arm64.rpm | \
+        otelcol-contrib_*_linux_amd64.tar.gz | otelcol-contrib_*_linux_arm64.tar.gz) ;;
+      *) continue ;;
+    esac
+    if ! cmp -s "$f" "downloads/host-agent/$name"; then
+      cp "$f" "downloads/host-agent/.$name.tmp.$$"
+      chmod 0644 "downloads/host-agent/.$name.tmp.$$"
+      mv -f "downloads/host-agent/.$name.tmp.$$" "downloads/host-agent/$name"
+    fi
+    ha_names="$ha_names $name"
+  done
+  for f in downloads/host-agent/otelcol-contrib_*; do
+    [ -f "$f" ] || continue
+    case "$ha_names " in
+      *" ${f##*/} "*) ;;
+      *) rm -f "$f" ;;
+    esac
+  done
+  if $is_linux; then
+    chown -R 0:0 downloads
+  fi
+  note "collector packages of the host agent:$ha_names (downloads/host-agent, served at /downloads/host-agent/)"
 fi
 
 # ---------------------------------------------------------------------------------------------

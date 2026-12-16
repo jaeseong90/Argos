@@ -64,6 +64,22 @@
     {
       "url": "https://argos.example.internal",
       "reason": "Argos: placeholder example of the Argos address field (install.sh --api-url) of the host agent install guide in remote mode; an example host name under the reserved .internal name, text only, the UI never requests it."
+    },
+    {
+      "url": "https://vpce-0123abcd.monitoring.ap-northeast-2.vpce.amazonaws.com",
+      "reason": "Argos: placeholder example of the monitoring endpoint override field of the AWS account form (Administration > Integrations > AWS accounts, ADR-0011 C-347), a VPC interface endpoint name with a made-up id; text only, the UI never requests it."
+    },
+    {
+      "url": "https://vpce-0123abcd.ec2.ap-northeast-2.vpce.amazonaws.com",
+      "reason": "Argos: placeholder example of the ec2 endpoint override field of the AWS account form (Administration > Integrations > AWS accounts, ADR-0011 C-347), a VPC interface endpoint name with a made-up id; text only, the UI never requests it."
+    },
+    {
+      "url": "https://vpce-0123abcd.sts.ap-northeast-2.vpce.amazonaws.com",
+      "reason": "Argos: placeholder example of the sts endpoint override field of the AWS account form (Administration > Integrations > AWS accounts, ADR-0011 C-347), a VPC interface endpoint name with a made-up id; text only, the UI never requests it."
+    },
+    {
+      "url": "https://vpce-0123abcd.kafka.ap-northeast-2.vpce.amazonaws.com",
+      "reason": "Argos: placeholder example of the kafka endpoint override field of the AWS account form (Administration > Integrations > AWS accounts, ADR-0011 C-347), a VPC interface endpoint name with a made-up id; text only, the UI never requests it."
     }
   ]
 }

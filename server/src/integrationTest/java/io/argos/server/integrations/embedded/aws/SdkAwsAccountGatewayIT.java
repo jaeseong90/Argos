@@ -45,7 +45,11 @@ import org.junit.jupiter.api.Test;
 @Tag("req:SEC-141")
 class SdkAwsAccountGatewayIT {
 
-  private static final String KEY_ID = "AKIAFAKEARGOSACCOUNT";
+  private static final String KEY_ID =
+      "AKIAFAKEARGOSACCOUNT"; // gitleaks:allow (fake key id of FakeAwsServer)
+
+  private static final String UNKNOWN_KEY_ID =
+      "AKIAUNKNOWNARGOSKEY1"; // gitleaks:allow (fake key id)
 
   private FakeAwsServer fake;
   private String secret;
@@ -271,14 +275,77 @@ class SdkAwsAccountGatewayIT {
     }
     assertThat(fake.requests("DescribeInstanceStatus").get(0).status()).isEqualTo(403);
     Access unknown =
-        new Access(
-            FakeAwsServer.REGION, AwsAuth.ACCESS_KEY, "AKIAUNKNOWNARGOSKEY1", secret, null, null);
+        new Access(FakeAwsServer.REGION, AwsAuth.ACCESS_KEY, UNKNOWN_KEY_ID, secret, null, null);
     try (AwsAccountGateway g = factory.open(unknown)) {
       assertThatThrownBy(g::callerIdentity)
           .isInstanceOf(AwsFailure.class)
           .extracting(e -> ((AwsFailure) e).reason())
           .isEqualTo(AwsReasons.AUTH_FAILED);
     }
+    noSecretOnTheWire();
+  }
+
+  @Test
+  @Tag("req:C-347")
+  @DisplayName(
+      "T-SV-973 (C-347) DescribeInstances answers Monitoring.State (detailed monitoring on or"
+          + " off); ListMetrics with a name-only dimension filter (any value) and RecentlyActive"
+          + " PT3H finds the CloudWatch agent's series of every path; an endpoint override that"
+          + " is not the service's AWS name is refused when the clients open (no request made)")
+  void depth() {
+    fake.ec2(FakeAwsServer.Ec2Instance.running("i-0a1b2c3d4e5f60011", "m6i.large", Map.of()));
+    fake.ec2(FakeAwsServer.Ec2Instance.running("i-0a1b2c3d4e5f60012", "m6i.large", Map.of()));
+    fake.detailedMonitoring("i-0a1b2c3d4e5f60011");
+    fake.listed(
+        "CWAgent", "disk_used_percent", Map.of("InstanceId", "i-0a1b2c3d4e5f60011", "path", "/"));
+    fake.listed(
+        "CWAgent",
+        "disk_used_percent",
+        Map.of("InstanceId", "i-0a1b2c3d4e5f60011", "path", "/data"));
+    fake.listed("CWAgent", "disk_used_percent", Map.of("host", "ip-10-0-0-9"));
+    try (AwsAccountGateway g = factory.open(keyAccess())) {
+      Map<String, Boolean> detailed =
+          g.describeInstances(Map.of()).stream()
+              .collect(Collectors.toMap(Ec2Instance::instanceId, Ec2Instance::detailedMonitoring));
+      assertThat(detailed)
+          .containsEntry("i-0a1b2c3d4e5f60011", true)
+          .containsEntry("i-0a1b2c3d4e5f60012", false);
+      List<ListedMetric> disks =
+          g.listMetrics(
+              "CWAgent",
+              "disk_used_percent",
+              Map.of("InstanceId", AwsAccountGateway.ANY_VALUE),
+              true);
+      assertThat(disks)
+          .extracting(m -> m.dimensions().get("path"))
+          .containsExactlyInAnyOrder("/", "/data");
+    }
+    assertThat(fake.listMetricsCalls()).contains("CWAgent/disk_used_percent recent");
+
+    // Without the development test endpoint the overrides are checked again when the clients open.
+    int before = fake.requests().size();
+    SdkAwsAccountGatewayFactory real = factory(null);
+    assertThatThrownBy(
+            () -> real.open(keyAccess(), Map.of("sts", "https://sts.evil.example")).close())
+        .isInstanceOf(AwsFailure.class)
+        .extracting(e -> ((AwsFailure) e).reason())
+        .isEqualTo(AwsReasons.CONFIGURATION);
+    assertThatThrownBy(
+            () ->
+                real.open(
+                        keyAccess(),
+                        Map.of(
+                            "monitoring", "https://abc.execute-api.ap-northeast-2.amazonaws.com"))
+                    .close())
+        .isInstanceOf(AwsFailure.class);
+    // An allowed override opens (nothing is called until a request).
+    real.open(
+            keyAccess(),
+            Map.of(
+                "monitoring",
+                "https://vpce-0a1b2c3d.monitoring." + FakeAwsServer.REGION + ".vpce.amazonaws.com"))
+        .close();
+    assertThat(fake.requests()).hasSize(before);
     noSecretOnTheWire();
   }
 

@@ -194,6 +194,8 @@
     "kafka": "Kafka clusters",
     "kafkaCluster": "Kafka cluster",
     "kafkaGroup": "Consumer group",
+    "awsResources": "AWS resources",
+    "awsResource": "AWS resource",
     "databaseLive": "Database live sessions",
     "databaseQueries": "Database queries",
     "databaseEvents": "Database changes and events",

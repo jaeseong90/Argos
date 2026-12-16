@@ -142,7 +142,9 @@
     "aws_cost_limit": "Daily CloudWatch metric limit reached",
     "aws_no_data": "CloudWatch returned no data",
     "aws_service_error": "AWS service error",
-    "aws_configuration": "CloudWatch settings incomplete"
+    "aws_configuration": "CloudWatch settings incomplete",
+    "cwagent_no_instance_id": "CloudWatch agent metrics have no InstanceId dimension",
+    "extra_metrics_capped": "More series found than are read"
   },
   "warning": {
     "cluster_endpoint_host": "This host is a cluster, reader or custom endpoint. Metrics differ per instance: connect to the instance endpoint and enter the cluster endpoints below.",

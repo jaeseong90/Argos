@@ -529,7 +529,9 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
           // EC2 hosts without an application, ADR-0011 C-336).
           usedFromVisibleApp(n, RelationKind.RUNS_ON, visible) || assignedToAny(n, userTeams);
       case DATABASE -> databaseVisible(n, visible, userTeams, true);
-      case NETWORK_DEVICE, KAFKA_CLUSTER -> assignedToAny(n, userTeams);
+      // AWS resources: the teams of their account connection (ADR-0011 C-347); none = admins and
+      // all-entity viewers only.
+      case NETWORK_DEVICE, KAFKA_CLUSTER, AWS_RESOURCE -> assignedToAny(n, userTeams);
       case NETWORK_INTERFACE -> {
         // Interfaces follow their device (ADR-0011 C-307 (13) PD-5).
         Node device = deviceOf(n);
@@ -548,6 +550,9 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
 
   /** The reserved tag of a Kafka consumer group: its group id (ADR-0011 C-333). */
   private static final String KAFKA_CONSUMER_GROUP_TAG = "consumer_group";
+
+  /** The reserved tag of an AWS resource: its name (ADR-0011 C-347). */
+  private static final String AWS_RESOURCE_TAG = "aws_resource";
 
   /** The Kafka cluster a broker or consumer group is a member of, or null. */
   private @Nullable Node kafkaClusterOf(Node n) {
@@ -2012,8 +2017,8 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
           }
         }
       }
-      case NETWORK_DEVICE, KAFKA_CLUSTER -> {
-        // Assigned teams only (ADR-0011 C-307 (13) PD-5, C-333).
+      case NETWORK_DEVICE, KAFKA_CLUSTER, AWS_RESOURCE -> {
+        // Assigned teams only (ADR-0011 C-307 (13) PD-5, C-333, C-347).
       }
       case NETWORK_INTERFACE -> {
         Node device = deviceOf(n);
@@ -2216,6 +2221,9 @@ public final class EntityCatalog implements EntityRegistry, EntityAccess {
                 });
       }
       case KAFKA_CLUSTER -> tags.put("kafka_cluster", cutValue(name));
+      // ADR-0011 C-347 (docs/27 section 2.1): a CloudWatch resource is named by its resource
+      // dimension's value (or "<namespace>" / "<connection> / <region>").
+      case AWS_RESOURCE -> tags.put(AWS_RESOURCE_TAG, cutValue(name));
       case KAFKA_BROKER, KAFKA_CONSUMER_GROUP -> {
         // ADR-0011 C-333 (docs/27 section 2.1): the producer names a broker by its broker id and a
         // group by its group id; both inherit the cluster's tags (their own win) and environment.

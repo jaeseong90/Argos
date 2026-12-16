@@ -83,6 +83,8 @@ public final class EnvironmentAliases {
     // WO-41: the Compose demo profile (17 §3.2) and the applications registered at start (17 §3.8)
     m.put("ARGOS_DEMO_MODE", "argos.demo.enabled");
     m.put("ARGOS_BOOTSTRAP_APPS_FILE", "argos.bootstrap.apps-file");
+    // ADR-0011 C-346: the collector packages served for the one-command installation
+    m.put("ARGOS_DOWNLOADS_HOST_AGENT_DIR", "argos.downloads.host-agent-dir");
     return Collections.unmodifiableMap(m);
   }
 

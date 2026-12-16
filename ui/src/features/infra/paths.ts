@@ -2,10 +2,11 @@
 //
 // The paths of the host and Kafka screens (docs/27 §4, routes/screens.ts) and the screen of an
 // entity an incident or alert names (host, Kafka cluster, broker or consumer group, network
-// device, database).
+// device, database, AWS resource of ADR-0011 C-347).
 
 export const HOSTS_PATH = '/hosts';
 export const KAFKA_PATH = '/kafka';
+export const AWS_RESOURCES_PATH = '/aws/resources';
 export const ADMIN_INTEGRATIONS_PATH = '/admin/integrations';
 
 /** One host, by its entity id. */
@@ -21,6 +22,11 @@ export function kafkaClusterPath(entityId: string): string {
 /** One consumer group of a cluster. */
 export function kafkaGroupPath(clusterEntityId: string, groupEntityId: string): string {
   return `${kafkaClusterPath(clusterEntityId)}/groups/${encodeURIComponent(groupEntityId)}`;
+}
+
+/** One AWS resource (an extra metric's resource or a connection's collection), by its entity id. */
+export function awsResourcePath(entityId: string): string {
+  return `${AWS_RESOURCES_PATH}/${encodeURIComponent(entityId)}`;
 }
 
 /** A tab of Administration > Integrations. */
@@ -49,6 +55,8 @@ export function affectedEntityPath(kind: string, entityId: string): string | nul
       return `/network/interfaces/${encodeURIComponent(entityId)}`;
     case 'database':
       return `/databases/${encodeURIComponent(entityId)}`;
+    case 'aws_resource':
+      return awsResourcePath(entityId);
     default:
       return null;
   }

@@ -77,7 +77,14 @@ public enum SecretField {
    * {@code aws_accounts.secret_enc}: the secret access key of an AWS account connection of the EC2
    * and MSK collection (docs/27 section 3.1.1, SEC-141); row id the account id (UUID).
    */
-  AWS_ACCOUNT_SECRET_KEY("aws_accounts", "secret_enc");
+  AWS_ACCOUNT_SECRET_KEY("aws_accounts", "secret_enc"),
+
+  /**
+   * {@code enrollment_codes.app_token_enc}: the agent token a Java enrollment code hands to the
+   * installations it enrolls (docs/27 section 3.3.14, ADR-0011 C-346, SEC-147), kept only while the
+   * code is active; row id the code id (UUID).
+   */
+  ENROLLMENT_APP_TOKEN("enrollment_codes", "app_token_enc");
 
   private final String table;
   private final String column;

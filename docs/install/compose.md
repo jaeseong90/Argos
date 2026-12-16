@@ -35,7 +35,10 @@ a message that says what to do:
    CA, and the intermediate CA certificates are there (a warning when the file holds the server
    certificate only: Java agents need them; add them with `--chain <file>`). Any PEM key (PKCS#1,
    SEC1 or PKCS#8, unencrypted) is converted to PKCS#8;
-3. loads the server image (`argos-server-image.tar.gz` next to the script, or `--image-tar`);
+3. loads the server image (`argos-server-image.tar.gz` next to the script, or `--image-tar`) and
+   puts the collector packages of the host agent (`host-agent/` of the bundle) into
+   `deploy/compose/downloads/host-agent/`, from where the server serves them to the
+   [one-command host installation](../../deploy/host-agent/README.md#one-command-installation-recommended);
 4. runs `argos-env-init.sh` with the public URL `https://<domain>` and `8080` on `127.0.0.1`, and
    sets `ARGOS_PROXY=true` and `ARGOS_TZ_DISPLAY` (`--tz`) in `.env`;
 5. places the certificate for the agents' gRPC port (`tls/server.crt` with the chain,
@@ -232,14 +235,27 @@ For the [quick install](#quick-install), make one archive on the build machine, 
 deploy/compose/offline-bundle.sh bundle
 ```
 
-It writes `build/bundle/argos-<version>.tar.gz` (about 250 MB) and prints its SHA-256. The archive
+It writes `build/bundle/argos-<version>.tar.gz` (about 250 MB, plus the four collector packages of
+the host agent, together several hundred MB) and prints its SHA-256. The archive
 unpacks to `argos-<version>/` with `argos-install.sh`, `argos-server-image.tar.gz` (`docker save`,
-gzip), `argos-agent-<version>.tar.gz`, the committed `deploy/` tree (a warning lists local changes
-under `deploy/` that it leaves out), a `README` and `SHA256SUMS`, which `argos-install.sh` checks
-before it changes anything. Copy it to the Argos host (for example with `scp`) and compare the
+gzip), `argos-agent-<version>.tar.gz`, `host-agent/` (the four OpenTelemetry Collector contrib
+packages that `deploy/host-agent/install.sh` pins: rpm and tar.gz for amd64 and arm64), the
+committed `deploy/` tree (a warning lists local changes under `deploy/` that it leaves out), a
+`README` and `SHA256SUMS`, which `argos-install.sh` checks before it changes anything. Copy it to the Argos host (for example with `scp`) and compare the
 archive's SHA-256 with the value the build printed (`sha256sum argos-<version>.tar.gz`) before you
 unpack it: `SHA256SUMS` inside the archive only proves that the files match each other. The ClickHouse,
 PostgreSQL and nginx images are not in it: the host downloads them from Docker Hub.
+
+The build machine downloads the collector packages from the GitHub release named in
+`deploy/host-agent/install.sh`, over HTTPS, and stops (exit `1`) when one does not have the pinned
+SHA-256. Without Internet access on the build machine, give a directory with the four files:
+`--host-agent-packages <dir>` (missing files: exit `2`). `--no-host-agent-packages` leaves them out:
+hosts then download the package from GitHub during the one-command installation. `argos-install.sh`
+puts the packages into `deploy/compose/downloads/host-agent/` (root, files `0644`), which
+`compose.yaml` mounts read-only into the server (`ARGOS_DOWNLOADS_HOST_AGENT_DIR`); the server
+serves a file there only under its pinned name with its pinned SHA-256. Without the directory the
+stack starts as before (the server answers `404` for the packages). An installation made without the
+bundle can copy the four files there by hand.
 
 ### A host without Internet access
 
@@ -252,13 +268,16 @@ deploy/compose/offline-bundle.sh save
 
 It writes `build/offline-bundle/argos-offline-<version>/`: the server image, the ClickHouse,
 PostgreSQL and nginx images pinned by digest (linux/amd64), `deploy.tar` (the committed `deploy/`
-directory), the agent jar and `SHA256SUMS`, about 650 MB. Copy the whole directory to the Argos
+directory), the agent jar, the collector packages of the host agent (`host-agent/`, the same options
+as `bundle`) and `SHA256SUMS`, about 650 MB without the collector packages. Copy the whole directory to the Argos
 host and run there:
 
 ```sh
 sudo ./offline-bundle.sh load            # unpacks into /opt/argos; --dest <dir> to change
 cd /opt/argos/deploy/compose
 ```
+
+`load` also puts the collector packages into `deploy/compose/downloads/host-agent/`.
 
 `load` checks the checksums, loads the images and checks that every pinned reference resolves
 without a pull. It needs Docker Engine with the containerd image store (the default of a new Docker
@@ -1498,6 +1517,147 @@ and the critical ones declare an incident for the team that owns the instance or
   the same proxy setting as the RDS CloudWatch metrics above. MSK Serverless is not supported.
 - Problems show per region and service (`ec2`, `msk`, `cloudwatch`) with a reason, a hint and the
   missing IAM action.
+
+#### CloudWatch depth: points, agent metrics, extra metrics and tags
+
+- **Every point once.** Each poll writes every completed CloudWatch point after the last one it
+  wrote. A period is written once its end plus the settle time (3 minutes by default, 1 to 15 on
+  the connection) has passed, so a late CloudWatch point is never cut short. After a server
+  restart, or after failed polls, the next poll fills the gap, at most 3 hours back.
+- **Period.** `auto` (the default) reads one-minute points from instances with detailed
+  monitoring and five-minute points from the others; `60` or `300` fixes it. The period does not
+  change the cost (CloudWatch bills per metric requested), the CloudWatch interval does.
+- **EC2 metrics.** Besides CPU, network and disk, Argos reads packets in and out per second, the
+  EBS IO and byte balances (burstable Nitro volumes) and, for t-family instances, the CPU credit
+  usage and surplus balance: 11 metrics an instance, 3 more for t-family.
+- **CloudWatch agent.** If the instances run the CloudWatch agent, Argos reads `mem_used_percent`,
+  `swap_used_percent`, `disk_used_percent` and `disk_inodes_free` (free inodes) from the agent's
+  namespace (`CWAgent` by default; empty turns it off) onto the same host, disks by mount path (16
+  an instance). The agent must add the instance id to its metrics:
+
+  ```json
+  {
+    "metrics": {
+      "namespace": "CWAgent",
+      "append_dimensions": { "InstanceId": "${aws:InstanceId}" },
+      "metrics_collected": {
+        "mem": { "measurement": ["mem_used_percent"] },
+        "swap": { "measurement": ["swap_used_percent"] },
+        "disk": { "measurement": ["used_percent", "inodes_free"], "resources": ["*"] }
+      }
+    }
+  }
+  ```
+
+  Agents without `InstanceId` show the warning `cwagent_no_instance_id` and are skipped. The alert
+  templates `ec2_disk_full` (declares an incident) and `ec2_memory_high` use these metrics; a host
+  that is down holds them back.
+- **Extra metrics.** Up to 50 entries of any CloudWatch namespace, metric and statistic with
+  dimension conditions (`name=value`, `name=*` for any value). The presets fill in typical
+  entries for Application and Network Load Balancers, NAT gateways, EBS volumes, SQS queues and
+  Lambda functions. A series is stored as `aws_cw_<namespace>_<metric>` (for example
+  `aws_cw_applicationelb_requestcount`) on a new `aws_resource` entity named by the resource
+  dimension's value (the load balancer, queue or function), or on the EC2 host when it has an
+  `InstanceId` dimension; the other dimensions become labels. At most 500 series an entry and
+  5,000 a connection are read (`extra_metrics_capped`), and extra metrics are the first left out
+  when the cost cap is reached. The connection's teams see its `aws_resource` entities; without
+  teams only administrators do. The API lists them at `GET /api/v1/aws/resources`.
+- **Tags.** By default every EC2 tag becomes a host tag (at most 50; `aws:` keys never). Leave
+  tags out by key with glob patterns (for example `secret*`, `*-owner-email`), or turn the import
+  off to keep only the env, team and name tags.
+- **VPC endpoints.** To reach AWS through VPC interface endpoints, give per service
+  (`monitoring`, `ec2`, `sts`, `kafka`) and optionally per region the endpoint URL, for example
+  `https://vpce-0a1b2c3d4e5f.monitoring.ap-northeast-2.vpce.amazonaws.com`. Only the service's own
+  AWS endpoint names are accepted (https, port 443, no path); with private DNS turned on for the
+  endpoint, no override is needed.
+- **Collection health.** Every minute Argos writes `aws_collection_ok` (1 or 0) per connection,
+  region and item (`ec2`, `msk`, `cloudwatch`, `cwagent`, `extra_metrics`). The alert template
+  `aws_collection_failing` warns when an item has not worked for 15 minutes, for example after a
+  key expired, a permission was removed or the cost cap left nothing to request.
+
+#### A role per AWS account (external ID, CloudFormation, several accounts)
+
+Argos shows an external ID on every connection (a random UUID made when the connection is
+created; regenerate it, or type your own, on the connection). Put it in the trust policy of the
+role Argos assumes so that only this connection can assume it.
+
+1. Note the principal Argos runs as: the IAM user of its access key, or the role of the EC2
+   instance or ECS task of the server. Allow it to assume the role, for example:
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Effect": "Allow",
+         "Action": "sts:AssumeRole",
+         "Resource": "arn:aws:iam::*:role/ArgosReadOnly"
+       }
+     ]
+   }
+   ```
+
+2. In each account to watch, create the role with this CloudFormation template (AWS Console >
+   CloudFormation > Create stack, or `aws cloudformation deploy --template-file argos-role.yaml
+   --stack-name argos-read-only --capabilities CAPABILITY_NAMED_IAM --parameter-overrides
+   ArgosPrincipalArn=<principal ARN> ExternalId=<external ID>`):
+
+   ```yaml
+   AWSTemplateFormatVersion: "2010-09-09"
+   Description: Read-only role for Argos (EC2, MSK and CloudWatch metrics)
+   Parameters:
+     ArgosPrincipalArn:
+       Type: String
+       Description: ARN of the IAM user or role the Argos server runs as
+     ExternalId:
+       Type: String
+       Description: The external ID shown on the Argos connection
+       MinLength: 2
+   Resources:
+     ArgosReadOnlyRole:
+       Type: AWS::IAM::Role
+       Properties:
+         RoleName: ArgosReadOnly
+         MaxSessionDuration: 3600
+         AssumeRolePolicyDocument:
+           Version: "2012-10-17"
+           Statement:
+             - Effect: Allow
+               Principal:
+                 AWS: !Ref ArgosPrincipalArn
+               Action: sts:AssumeRole
+               Condition:
+                 StringEquals:
+                   sts:ExternalId: !Ref ExternalId
+         Policies:
+           - PolicyName: ArgosAwsAccountRead
+             PolicyDocument:
+               Version: "2012-10-17"
+               Statement:
+                 - Effect: Allow
+                   Action:
+                     - ec2:DescribeInstances
+                     - ec2:DescribeInstanceStatus
+                     - kafka:ListClustersV2
+                     - kafka:DescribeClusterV2
+                     - kafka:ListNodes
+                     - cloudwatch:ListMetrics
+                     - cloudwatch:GetMetricData
+                   Resource: "*"
+   Outputs:
+     RoleArn:
+       Value: !GetAtt ArgosReadOnlyRole.Arn
+   ```
+
+3. Add one connection per account with the role ARN from the stack's output, the external ID and
+   the access method of step 1, then press "Test": it shows the 12-digit account the role belongs
+   to.
+
+For many accounts of an AWS Organization, deploy the same template from the management account
+as a StackSet (service-managed permissions, the organizational units to watch). A StackSet takes
+one `ExternalId` value for all accounts: type that value as the external ID of each connection.
+Give each connection its teams so that the owners of an account see its resources.
+
 
 ## 17. Kiosk displays and alert sound
 

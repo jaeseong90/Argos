@@ -165,3 +165,96 @@
   text-align: start;
   vertical-align: top;
 }
+
+/* AWS account form sections at CloudWatch depth (docs/27 §3.1.8 item 10, ADR-0011 C-347). */
+.aws-depth {
+  margin: 0;
+}
+
+.aws-depth__legend {
+  padding: 0 var(--space-1);
+  font-size: var(--fs-md);
+}
+
+.aws-depth__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aws-depth__scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.aws-depth__table {
+  min-width: 1080px;
+  border-collapse: collapse;
+}
+
+.aws-depth__table th {
+  padding: var(--space-1);
+  color: var(--color-text-muted);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.aws-depth__table td {
+  padding: var(--space-1);
+  border-top: 1px solid var(--color-border);
+  vertical-align: top;
+}
+
+.aws-depth__table td .admin-input {
+  width: 100%;
+}
+
+.aws-depth__table textarea.admin-input {
+  min-width: 160px;
+  padding-block: var(--space-1);
+  resize: vertical;
+}
+
+.aws-depth__narrow {
+  width: 96px;
+}
+
+.aws-depth__checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+}
+
+.aws-depth__endpoint {
+  display: grid;
+  grid-template-columns: 140px 160px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border);
+}
+
+.aws-depth__url {
+  min-width: 0;
+}
+
+/* The remove button lines up with the inputs, below the labels. */
+.aws-depth__endpoint > .control-button {
+  margin-top: calc(var(--fs-md) * 1.5 + var(--space-1));
+}
+
+.aws-depth__inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.aws-depth__inline .admin-input {
+  flex: 1;
+  min-width: 0;
+}

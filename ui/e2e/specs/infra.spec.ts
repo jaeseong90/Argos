@@ -23,8 +23,13 @@
 // - T-E2E-infra-7: remote settings (C-342): the profiles card lists the built-in Default, and the
 //   remote install command and configuration are the server's for the same Argos address and
 //   policy flags; the firewall note names the API port.
+// - T-E2E-infra-8: one-command install (C-346, SEC-147): "Add hosts" creates a host enrollment code
+//   in the UI; the code is copied from the command and exchanged as a host would (POST /enroll, no
+//   cookie or CSRF, no-store); the drawer's counter and uses list follow without a reload; closed,
+//   the code is gone from the page and its storage, and the codes table counts the use.
 import type { Page } from '@playwright/test';
 
+import type { EnrollmentCode, EnrollmentUse } from '../../src/api/admin/enrollment';
 import type { HostToken } from '../../src/api/admin/hostAgents';
 import type { KafkaClusterConfig } from '../../src/api/admin/kafkaClusters';
 import type { KafkaClusterList } from '../../src/api/kafka';
@@ -32,12 +37,16 @@ import { t } from '../fixtures/i18n';
 import { expect, test } from '../fixtures/stack';
 import { expectShell } from '../fixtures/ui';
 import { runSuffix, secretTraces } from '../required/adminChecks';
+import { ApiSession } from '../stack/api';
 import { waitFor } from '../stack/wait';
 
 const REQ = { type: 'req', description: 'C-333' };
 const REQ_KAFKA = { type: 'req', description: 'C-335' };
 const REQ_HOST = { type: 'req', description: 'C-336' };
 const REQ_REMOTE = { type: 'req', description: 'C-342' };
+const REQ_ENROLL = { type: 'req', description: 'C-346' };
+/** The enrollment code shown once, exchanged without a session (SEC-147). */
+const SEC_ENROLL = { type: 'req', description: 'SEC-147' };
 /** AWS and Kafka secrets write-only (SEC-141); the host token shown once (SEC-142). */
 const SEC_SECRET = { type: 'req', description: 'SEC-141' };
 const SEC_TOKEN = { type: 'req', description: 'SEC-142' };
@@ -315,6 +324,116 @@ test.describe('infrastructure screens (C-333~C-337)', () => {
         answer.config.split('\n')[0] ?? '',
       );
       await expect(install.getByTestId('infra-host-install-firewall-api')).toBeVisible();
+    },
+  );
+});
+
+test.describe('one-command install (C-346)', () => {
+  test.use({ role: 'admin', permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test(
+    'T-E2E-infra-8 a host code made in the UI enrolls a host: the counter and the uses update live',
+    { annotation: [REQ_ENROLL, SEC_ENROLL] },
+    async ({ page, apiAs, session }) => {
+      test.setTimeout(3 * MINUTE);
+      const admin = await apiAs('admin');
+      const suffix = runSuffix(session.run_id).toLowerCase();
+      const name = `e2e-enroll-${suffix}`;
+      // install.sh sends the lower-case host name; the server accepts [a-z0-9][a-z0-9._-]*.
+      const hostName = `e2e-enroll-host-${suffix}`.replace(/[^a-z0-9._-]/g, '-');
+      let codeId: string | null = null;
+      let tokenId: string | null = null;
+      try {
+        await openTab(page, 'hosts', 'enroll-card');
+        await page.getByTestId('enroll-add-hosts').click();
+        const drawer = page.getByTestId('enroll-host-drawer');
+        await drawer.getByTestId('enroll-form-name').fill(name);
+        await drawer.getByTestId('enroll-form-max-uses').fill('2');
+        await expect(drawer.getByTestId('enroll-form-api-url')).toHaveValue(
+          new URL(page.url()).origin,
+        );
+        await drawer.getByTestId('enroll-form-submit').click();
+        const created = drawer.getByTestId('enroll-created');
+        await expect(created).toBeVisible({ timeout: 30_000 });
+        await expect(created.getByTestId('enroll-once')).toBeVisible();
+        // Copied as an administrator would, then read back from the clipboard.
+        await created.getByTestId('enroll-command-copy').click();
+        await expect(created.getByTestId('enroll-command-copy-status')).toHaveText(
+          t('admin:enroll.command.copied'),
+        );
+        const command = (await page.evaluate(() => navigator.clipboard.readText())).trim();
+        expect(command).toContain(`--url ${new URL(page.url()).origin}`);
+        const code = /--code (argos_e_[A-Z2-7]{32})/.exec(command)?.[1] ?? '';
+        expect(code, 'the code in the copied command').not.toBe('');
+        const listed = (
+          await admin.data<EnrollmentCode[]>('/admin/enrollment-codes', { kind: 'host' })
+        ).find((row) => String(row.name) === name);
+        expect(listed, 'the new code in the list').toBeDefined();
+        codeId = listed?.id ?? null;
+        expect(code.startsWith(listed?.code_prefix ?? '?'), 'the code starts with its prefix').toBe(
+          true,
+        );
+        expect(JSON.stringify(listed)).not.toContain(code);
+        const counter = drawer.getByTestId('enroll-counter-used');
+        await expect(counter).toHaveAttribute('data-used', '0');
+        // As a host would: no session cookie, no CSRF header.
+        const host = new ApiSession(session.stack_url);
+        const enrolled = await host.request<{ data?: { token?: string; kind?: string } }>(
+          'POST',
+          '/enroll',
+          {
+            body: {
+              code,
+              kind: 'host',
+              host_name: hostName,
+              os: 'rocky9.5',
+              arch: 'amd64',
+              package: 'rpm',
+            },
+          },
+        );
+        expect(enrolled.status).toBe(200);
+        expect(enrolled.headers.get('cache-control') ?? '').toContain('no-store');
+        expect(enrolled.body?.data?.kind).toBe('host');
+        const token = enrolled.body?.data?.token ?? '';
+        expect(token.length, 'the issued host token').toBeGreaterThan(20);
+        // The drawer follows without a reload.
+        await expect(counter).toHaveAttribute('data-used', '1', { timeout: 30_000 });
+        await expect(counter).toHaveText(
+          t('admin:enroll.live.hostUsed_other', 'en', { used: '1', count: '2' }),
+        );
+        const use = drawer.getByTestId('enroll-use').filter({ hasText: hostName });
+        await expect(use).toBeVisible({ timeout: 30_000 });
+        await expect(use.getByTestId('enroll-use-result')).toHaveAttribute('data-result', 'issued');
+        const uses = await admin.data<EnrollmentUse[]>(
+          `/admin/enrollment-codes/${String(codeId)}/uses`,
+        );
+        tokenId = uses.find((row) => String(row.host_name) === hostName)?.host_token_id ?? null;
+        expect(tokenId, 'the host token of the use').not.toBeNull();
+        // Closed: the code is gone from the page and its storage; the table counts the use.
+        await page.getByTestId('enroll-done').click();
+        await expect(drawer).toBeHidden();
+        expect(await secretTraces(page, code), 'the code after the drawer closed').toEqual([]);
+        expect(await secretTraces(page, token), 'the host token in the page').toEqual([]);
+        const row = page.locator(
+          `[data-table-id="enroll-codes"] [data-row-key="${String(codeId)}"]`,
+        );
+        await expect(row.getByTestId('enroll-code-used')).toHaveText('1 / 2', { timeout: 30_000 });
+        await page.reload();
+        await expect(page.getByTestId('enroll-card')).toBeVisible();
+        expect(await secretTraces(page, code), 'the code after a reload').toEqual([]);
+      } finally {
+        if (codeId !== null) {
+          await admin.request('DELETE', `/admin/enrollment-codes/${codeId}`, {
+            expect: [200, 404, 409],
+          });
+        }
+        if (tokenId !== null) {
+          await admin.request('DELETE', `/admin/host-agents/tokens/${tokenId}`, {
+            expect: [204, 404],
+          });
+        }
+      }
     },
   );
 });

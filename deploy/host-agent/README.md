@@ -29,6 +29,73 @@ Supported hosts, on x86_64 or aarch64 with systemd:
 
 On other Linux distributions the script warns and continues.
 
+## One-command installation (recommended)
+
+Install with one command copied from Argos instead of moving a token, a package and the scripts by
+hand. The long-lived host token never appears on a command line, in the shell history, in `ps` or
+in the output.
+
+1. An administrator opens Administration > Integrations > Host agents > **Add hosts**, chooses a
+   name, teams, a collection profile, how many hosts may use it (default 50) and when it expires
+   (default 24 hours). Argos shows a command with an **enrollment code** (`argos_e_...`) once.
+2. On each host, run it with root rights:
+
+```sh
+curl -fsSL https://argos.example.com/install/host.sh | sudo sh -s -- --url https://argos.example.com --code argos_e_...
+```
+
+With a private CA, give the CA both to curl and to the script (the "private CA" variant of the
+command):
+
+```sh
+curl -fsSL --cacert /root/argos-ca.pem https://argos.example.com/install/host.sh \
+  | sudo sh -s -- --url https://argos.example.com --code argos_e_... --ca-file /root/argos-ca.pem
+```
+
+What `enroll.sh` (served as `/install/host.sh`) does:
+
+1. Checks root, `curl`, `tar`, `gzip`, `systemctl`, `sha256sum` (or openssl) and the CPU (amd64 or
+   arm64). If one is missing it exits 1 and the code is not used.
+2. Downloads the scripts (`/downloads/argos-host-agent.tar.gz`) from Argos into a 0700 temporary
+   directory.
+3. Exchanges the code for a host token of this host (`POST /api/v1/enroll` with the host name, the
+   OS, the CPU and the package type). The answer is never run as shell code; every field is checked
+   against its format first.
+4. Compares the scripts with the SHA-256 that Argos states, and the collector package (from Argos,
+   else from the GitHub release) with the SHA-256 pinned in `install.sh`. A difference stops it
+   with exit 1 **before anything changes**.
+5. Puts the token in a 0600 temporary file and runs `install.sh --server ... --token-file ...
+   --api-url ... --package ...` in remote-settings mode (with `--ca-file` for a private CA and
+   `--plaintext` for a collector without TLS), then removes the temporary directory.
+6. Within a minute the host appears under Infrastructure > Hosts with the code's collection profile.
+   Codes and tokens in the output show as `argos_e_****` and `argos_h_****`.
+
+- On a host where the agent is installed, the same command **upgrades** it without using the code
+  (`install.sh --upgrade`: the token, the local policy and the remote settings stay). `--url` alone
+  is enough.
+- The local policy options `--allow-log-root`, `--allow-log-pattern`, `--deny-remote`,
+  `--telemetry-port` and `--ec2` go to `install.sh` (see "The local policy"; new installations
+  only). Collection options (`--log`, `--process`, ...) are refused: the collection profile decides.
+- To keep the code off the command line, use `--code-file <file>` (readable by root only) or the
+  environment variable `ARGOS_ENROLL_CODE`.
+- If the host name is bound to another token, the installation completes but Argos refuses its
+  reports; as the warning says, an administrator binds the host to the new token on the host page
+  (see "Binding").
+- Argos serves the package: the installation bundle (`argos-install.sh`) puts the four pinned
+  packages in `deploy/compose/downloads/host-agent/`. A Compose installation without the bundle can
+  put the same four files there (Argos serves a file only with its pinned SHA-256), or let hosts
+  reach GitHub.
+- A collector without TLS (evaluation) installs with a warning and `--plaintext`. An `http://` Argos
+  address needs `--plaintext` (the code and the token cross the network unencrypted; evaluation
+  only).
+- Exit codes: 0 done; 1 a step failed (the message names it; before any change the code is not
+  used); 2 usage error (nothing changed); otherwise the exit code of `install.sh`. If `install.sh`
+  fails, the host token issued for this host stays unused (revoke it in the administration, or run
+  the same command again for a new one).
+
+The sections below install with a token and a package by hand (local mode, configuration
+management tools, or when an enrollment code is not an option).
+
 ## What you need
 
 - The Argos collector address that the host can reach, usually `<argos-server>:9100`.
@@ -381,6 +448,10 @@ it pins. To upgrade, copy the new `deploy/host-agent` directory and package to t
 sh install.sh --upgrade --package ./otelcol-contrib_0.166.0_linux_amd64.rpm
 ```
 
+With the one-command installation, the same command (`curl -fsSL https://<argos>/install/host.sh |
+sudo sh -s -- --url https://<argos>`, no code needed) runs this upgrade with the scripts and the
+package of the Argos server's version.
+
 The token, the policy (with the telemetry port) and the installation settings stay. In local mode the stored options
 (`/etc/argos-host-agent/options`) are rendered again; in remote mode the running configuration
 stays and the next check renders the profile with the new template.
@@ -441,6 +512,7 @@ record per token and hour.
 | `install.sh` | The installer (POSIX sh). |
 | `lib.sh` | The options, their checks, the local policy and the renderer, shared by `install.sh` and the sync (installed to `/opt/argos-host-agent/lib.sh`). |
 | `argos-host-agent-sync` | Remote settings: fetch, check, render, validate, swap, reload, report (POSIX sh and curl). |
+| `enroll.sh` | The one-command installation (POSIX sh), served by the Argos server as `/install/host.sh`: exchanges an enrollment code for a host token and runs `install.sh` from the scripts tarball of the server. Not part of that tarball. Tests: `deploy/compose/test/host-agent-enroll.test.sh`. |
 | `config.yaml.tmpl` | The configuration template. The server's configuration generator uses an identical copy; a server unit test checks that they are equal. |
 | `test/cases.tsv`, `test/remote-cases.tsv`, `test/settings/`, `test/golden/*.yaml` | Option sets, remote settings bodies and the configurations they render, shared by the shell tests (`deploy/compose/test/host-agent-install.test.sh`, `host-agent-collector.test.sh`, which validates every golden file with the real otelcol-contrib) and the server test `HostAgentConfigRendererTest`. Regenerate with `sh test/update-golden.sh` after a template change. |
 

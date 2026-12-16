@@ -13,6 +13,102 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Added
 
+- Screens for the CloudWatch collection depth (docs/27 section 3.1 item 8, ADR-0011 C-347). The
+  AWS account form in Administration > Integrations has sections for collection (period with what
+  each costs, settle time), the CloudWatch agent namespace (empty turns it off), extra metrics
+  (presets, a table of entries with dimensions, statistic, per second, period and name, the series
+  each entry found, the cost and that extra metrics are trimmed first under the cost cap), tag
+  import with exclude globs, teams, endpoint overrides with the allowed host rule, and the
+  cross-account role (copy or regenerate the external ID after a confirmation, the CloudFormation
+  template and its deploy command). The browser checks every field with the server's rules, and
+  a refusal from the server is shown under its field. The account health shows each item's last
+  success, the CloudWatch agent and extra metric reasons and the series found. An EC2 host
+  without the host agent shows its CloudWatch charts (CPU, network, packets, EBS, CPU credits for
+  t-family, and memory, swap, disk and inodes from the CloudWatch agent) with the source and
+  period; a host agent host can open them below its own charts. The new Infrastructure screen
+  "AWS resources" (`/aws/resources`) lists the resources the extra metrics read, with their
+  namespace, dimension, account, region, tags and open alerts, and shows each one's charts,
+  latest values, tags and alerts; it appears in the menu once the user sees one.
+- CloudWatch collection of AWS account connections at the depth of a full AWS integration
+  (docs/27 section 3.1 item 8, ADR-0011 C-347). Every completed CloudWatch point is written once,
+  after a settle time (`settle_minutes`, 3 by default) and with the gap filled after a restart or
+  failed polls (up to 3 hours); the RDS CloudWatch collection uses the same window. `period`
+  `auto` reads one-minute points from instances with detailed monitoring. EC2 instances gain
+  packets per second, EBS balances and, for t-family, credit usage and surplus balance. The
+  CloudWatch agent's memory, swap, disk and inode use (`cwagent_namespace`, `CWAgent` by default)
+  is read onto the same host, disks by path, with the alert templates `ec2_disk_full` and
+  `ec2_memory_high`. Up to 50 extra metric entries of any namespace (presets for ALB, NLB, NAT
+  gateways, EBS, SQS and Lambda, `GET /api/v1/admin/aws-accounts/presets`) are stored as
+  `aws_cw_<namespace>_<metric>` on new `aws_resource` entities seen by the connection's `teams`
+  (`GET /api/v1/aws/resources`, `/{entityId}`). EC2 tags are imported as host tags (`import_tags`,
+  `exclude_tag_keys`). Per-service endpoint overrides reach AWS through VPC interface endpoints.
+  `aws_collection_ok` reports every minute whether each item works, with the template
+  `aws_collection_failing`. A connection's external ID is a generated UUID that can be
+  regenerated or typed. The installation guide has a CloudFormation template for the read-only
+  role and the steps for several accounts. EC2 instances in `GET /api/v1/aws/ec2/instances` show
+  `period_seconds`.
+- Install agents with one command and an enrollment code (docs/27 section 3.3.14, ADR-0011 C-346).
+  `curl -fsSL https://<argos>/install/host.sh | sudo sh -s -- --url https://<argos> --code <code>`
+  installs the host agent in remote-settings mode; `/install/java.sh ... --user <user>` installs
+  the Java agent of the code's application. The bootstrap scripts (`deploy/host-agent/enroll.sh`,
+  `deploy/agent/enroll.sh`) download the scripts from Argos first, exchange the code for a token
+  (written to a 0600 temporary file, never on a command line or in the output), check every field
+  of the answer against its format (nothing from the server is run as shell code), compare the
+  scripts with the SHA-256 Argos states and the collector package with the SHA-256 pinned in
+  `install.sh` before anything changes, and then run `install.sh`. Codes and tokens show as
+  `argos_e_****`, `argos_h_****` and `argos_****`. The same command on an installed host upgrades
+  it without using the code. A private CA (`--ca-file`) checks both the Argos address and the
+  collector. The Java script prints the `-javaagent` option and where it goes and does not change
+  how the application starts. Against an evaluation or demo server whose collector runs without TLS
+  both scripts warn and install with TLS off; the Java agent's `install.sh` has a new `--plaintext`
+  option for this (`server.tls: false`, not with `--ca-file`).
+- The installation bundle carries the four pinned OpenTelemetry Collector contrib packages of the
+  host agent: `offline-bundle.sh bundle` and `save` put them under `host-agent/` (downloaded over
+  HTTPS and checked against the SHA-256 values of `deploy/host-agent/install.sh`, or copied from
+  `--host-agent-packages <dir>`; `--no-host-agent-packages` leaves them out), and
+  `argos-install.sh` and `offline-bundle.sh load` place them in
+  `deploy/compose/downloads/host-agent/`. `compose.yaml` mounts that directory read-only into the
+  server (`ARGOS_DOWNLOADS_HOST_AGENT_DIR`), so hosts of a one-command installation get the package
+  from Argos instead of GitHub; a missing directory changes nothing.
+- Enrollment codes for the one-command installation (docs/27 section 3.3.14, ADR-0011 C-346).
+  Administrators create a code in `POST /api/v1/admin/enrollment-codes` (kind `host` with teams
+  and a default collection profile, or kind `java` with an application and environment; 1 to 1,000
+  uses, default 50; 1 to 168 hours, default 24; at most 100 active codes). The answer shows the code
+  once with the install command and its private CA variant; the database keeps only its SHA-256 and
+  a 12-character prefix. `GET /api/v1/admin/enrollment-codes`, `GET .../{id}/uses` and
+  `DELETE .../{id}` list, show the uses of and revoke codes. The bootstrap exchanges a code at
+  `POST /api/v1/enroll` (no session, `Cache-Control: no-store`): a host code issues a new host token
+  for each host, named `<code name>/<host>`, with the code's teams and default profile, and says
+  when the host name is already bound to another token (no automatic rebinding); a Java code
+  returns the agent token it issued at creation, which Argos keeps as a master key envelope only
+  while the code is active (new error `token_limit` when the application already has five active
+  tokens; `secret_unavailable` without a master key). Refused codes answer 401
+  `enroll_code_invalid` with the reason (`unknown`, `expired`, `exhausted`, `revoked`) or 400
+  `enroll_kind_mismatch`; ten refusals a minute from one address block it for ten minutes (429).
+  New audit events `ENROLLMENT_CODE_CREATED`, `ENROLLMENT_CODE_REVOKED`, `ENROLLMENT_USED` and
+  `ENROLLMENT_REFUSED`. Ended codes are deleted after 90 days.
+- Screens for the one-command installation (docs/15 section 9.10, docs/27 section 3.3.14,
+  ADR-0011 C-346). Administration > Integrations > Host agents starts with "Add hosts", now the
+  recommended way: name, teams, collection profile, number of hosts (1 to 1,000, default 50),
+  expiry (1 to 168 hours, default 24) and the Argos address (this page's address unless changed)
+  give the one-line command, shown once with a copy button and a private CA variant; while the
+  drawer is open a live counter ("N of M hosts installed with this code") and the list of the hosts
+  that used it (with links to their pages and whether they report yet) update every few seconds.
+  Below it, the enrollment codes of both kinds with prefix, uses, expiry, state and creator; the
+  uses of a code open under the table, and revoke says that the tokens it issued stay valid and
+  where to revoke them. The former install guide stays as "Manual install". The agent install
+  guide of an application starts with "Install with one command": environment, the run-as user
+  (required, not root), number of hosts and expiry; it says that the command issues a new agent
+  token of the application that counts towards its five active tokens, explains `token_limit` with
+  a link to the application's tokens, and counts the hosts that install. The code is kept only
+  while its view is open: never in browser storage, the URL or the page once closed. Operators see
+  the section disabled.
+- The server serves the installation files without sign-in: `/install/host.sh`, `/install/java.sh`,
+  `/downloads/argos-host-agent.tar.gz` (a reproducible bundle of the host agent scripts; its SHA-256
+  is in the enrollment answer and in `GET /api/v1/about` as `host_agent_download`) and
+  `/downloads/host-agent/<file>`, a collector package from `argos.downloads.host-agent-dir`
+  (`ARGOS_DOWNLOADS_HOST_AGENT_DIR`) served only when its name and SHA-256 are the ones pinned in
+  `deploy/host-agent/install.sh`.
 - Install the host agent once and change what it collects in Argos (docs/27 section 3.3.13,
   ADR-0011 C-342 to C-344). `deploy/host-agent/install.sh --api-url https://<argos>` installs in
   remote mode: no collection options on the host; the timer `argos-host-agent-sync.timer` checks
@@ -2658,6 +2754,9 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Fixed
 
+- The Java agent installer (`deploy/agent/install.sh`) installed the same jar again into a second
+  version directory when run twice on a host without `cmp` (Rocky Linux 9 minimal has no
+  diffutils): it now compares the SHA-256 of both files when `cmp` is missing.
 - Metric queries over a short range (minutes) could miss series that were alive, for up to an hour
   after a server restart and for some new series: the host page then showed the agent health as not
   reporting and blank HTTP check values, and short-window alert rules could miss those series. The
@@ -2866,6 +2965,10 @@ Every pull request adds a line under `## [Unreleased]` (in the matching `Added`,
 
 ### Security
 
+- AWS endpoint overrides accept only https URLs to the service's own AWS endpoint names (port
+  443, no path, query or user info) and are checked again when the clients open, so signed
+  requests never go to an IP address, another domain or an AWS host anyone can create (SEC-141).
+  The external ID of an AWS connection is not written to audit rows.
 - The host agent's log receivers now also skip `/root`, every `.ssh` directory, the agent's
   program directory and `*.pem`, `*.key`, `*.p12`, `*.jks` and `*.keystore` files, also in local
   mode, so a `--log` wildcard such as `/home/**/*.log` cannot reach them (SEC-146).

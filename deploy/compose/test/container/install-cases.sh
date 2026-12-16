@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# req: N-11, SEC-74, SEC-75
+# req: N-11, SEC-74, SEC-75, C-346
 # test-ids: T-BLD-042
 #
 # Cases of argos-install.sh without a stack (ADR-0010 C-272): option and prerequisite errors exit 2
@@ -357,6 +357,14 @@ cp -R /deploy/clickhouse /deploy/postgres "$BUNDLE/deploy/"
 rm -rf "$BUNDLE/deploy/compose/.env" "$BUNDLE/deploy/compose/secrets" "$BUNDLE/deploy/compose/tls" "$BUNDLE/deploy/compose/test"
 cp "$SRC/argos-install.sh" "$BUNDLE/argos-install.sh"
 printf 'image\n' >"$BUNDLE/argos-server-image.tar.gz"
+# The collector packages of the host agent (ADR-0011 C-346): argos-install.sh puts them into
+# deploy/compose/downloads/host-agent; a file that is not a package stays in the bundle.
+mkdir -p "$BUNDLE/host-agent"
+for p in otelcol-contrib_0.166.0_linux_amd64.rpm otelcol-contrib_0.166.0_linux_arm64.rpm \
+  otelcol-contrib_0.166.0_linux_amd64.tar.gz otelcol-contrib_0.166.0_linux_arm64.tar.gz; do
+  printf 'package %s\n' "$p" >"$BUNDLE/host-agent/$p"
+done
+printf 'not a package\n' >"$BUNDLE/host-agent/notes.txt"
 (cd "$BUNDLE" && find . -type f ! -name SHA256SUMS | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do sha256sum "$f"; done >SHA256SUMS)
 printf 'changed\n' >>"$BUNDLE/deploy/compose/compose.yaml"
 : >"$LOG"
@@ -371,10 +379,22 @@ check "T-BLD-043 bundle: nothing written, no image loaded, nothing started" bund
 expect_exit 0 "T-BLD-043 bundle: the intact bundle installs from the top-level installer into deploy/compose" \
   env FAKE_IMAGE_SERVER=argos-server:9.9.9 sh "$BUNDLE/argos-install.sh" --domain argos.example.test --self-signed-tls
 output_has "bundle files match SHA256SUMS" "T-BLD-043 bundle: the checksums are checked"
+output_has "collector packages of the host agent: otelcol-contrib_0.166.0_linux_amd64.rpm" "T-SV-946 bundle: the placement is reported"
 bundle_loaded() { grep -qx "load -i $BUNDLE/argos-server-image.tar.gz" "$LOG" || { cat "$LOG"; return 1; }; }
 check "T-BLD-043 bundle: the bundled image archive is loaded without --image-tar" bundle_loaded
 bundle_installed() { [ -f "$BUNDLE/deploy/compose/.env" ] && [ -f "$BUNDLE/deploy/compose/tls/server.crt" ]; }
 check "T-BLD-043 bundle: .env and tls/ are in deploy/compose of the bundle" bundle_installed
+HA_DL=$BUNDLE/deploy/compose/downloads/host-agent
+ha_placed() {
+  for p in otelcol-contrib_0.166.0_linux_amd64.rpm otelcol-contrib_0.166.0_linux_arm64.rpm \
+    otelcol-contrib_0.166.0_linux_amd64.tar.gz otelcol-contrib_0.166.0_linux_arm64.tar.gz; do
+    cmp -s "$BUNDLE/host-agent/$p" "$HA_DL/$p" || { echo "missing or different: $p"; return 1; }
+    [ "$(mode_of "$HA_DL/$p")" = "-rw-r--r--" ] && [ "$(owner_of "$HA_DL/$p")" = 0 ] || { ls -ln "$HA_DL/$p"; return 1; }
+  done
+  [ "$(mode_of "$HA_DL")" = drwxr-xr-x ] && [ "$(owner_of "$HA_DL")" = 0 ] || { ls -lnd "$HA_DL"; return 1; }
+  [ ! -e "$HA_DL/notes.txt" ] || { echo "notes.txt was copied"; return 1; }
+}
+check "T-SV-946 bundle: the four collector packages are in deploy/compose/downloads/host-agent, root 0644 in a 0755 directory" ha_placed
 
 # T-SV-740 (ADR-0011 C-339 (6)): on the installed host (.env exists) a tampered bundle file stops
 # the run (an upgrade) with exit 1 before anything changes; .env and compose.override.yaml are not
@@ -400,8 +420,11 @@ output_has "deploy/compose/README.md: FAILED open or read" "T-SV-740 bundle: the
 cp "$SRC/README.md" "$BUNDLE/deploy/compose/README.md"
 rm -f "$BUNDLE/deploy/compose/compose.override.yaml"
 : >"$LOG"
+printf 'old\n' >"$HA_DL/otelcol-contrib_0.100.0_linux_amd64.rpm"
 expect_exit 0 "T-SV-740 bundle: the restored bundle runs again on the installed host" \
   env FAKE_IMAGE_SERVER=argos-server:9.9.9 sh "$BUNDLE/argos-install.sh"
 output_has "bundle files match SHA256SUMS" "T-SV-740 bundle: the checksums match again"
+ha_stale_removed() { [ ! -e "$HA_DL/otelcol-contrib_0.100.0_linux_amd64.rpm" ] && [ -f "$HA_DL/otelcol-contrib_0.166.0_linux_amd64.rpm" ]; }
+check "T-SV-946 bundle: a package of another collector version is removed on the next run" ha_stale_removed
 
 finish

@@ -91,10 +91,21 @@ public class AwsInventoryController {
       @JsonProperty("launch_time") @Nullable Instant launchTime,
       @JsonProperty("status_checks") StatusChecksView statusChecks,
       @JsonProperty("scheduled_events") List<ScheduledEventView> scheduledEvents,
-      @Schema(description = "The account's mapped tags only (env, team and name tag keys)")
+      @Schema(
+              description =
+                  "The instance's tags as imported (at most 50, aws: and excluded keys never), or"
+                      + " the account's mapped tags only (env, team and name tag keys) when tag"
+                      + " import is off")
           @ArgosUntrusted
           Map<String, String> tags,
-      @JsonProperty("seen_at") Instant seenAt) {
+      @JsonProperty("seen_at") Instant seenAt,
+      @Schema(
+              description =
+                  "The CloudWatch period of the instance's metrics in seconds: 60 with detailed"
+                      + " monitoring (period auto) or the account's fixed period, else 300",
+              allowableValues = {"60", "300"})
+          @JsonProperty("period_seconds")
+          int periodSeconds) {
 
     static Ec2InstanceView of(Ec2Fact f) {
       return new Ec2InstanceView(
@@ -113,7 +124,8 @@ public class AwsInventoryController {
               .map(e -> new ScheduledEventView(e.code(), millis(e.notBefore()), e.description()))
               .toList(),
           new TreeMap<>(f.tags()),
-          millis(f.seenAt()));
+          millis(f.seenAt()),
+          f.period());
     }
   }
 

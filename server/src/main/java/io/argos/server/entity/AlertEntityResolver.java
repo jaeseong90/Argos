@@ -128,6 +128,15 @@ public final class AlertEntityResolver implements AlertUnitEntities {
           EntityKind.NETWORK_DEVICE,
           filters("device", device, "device_namespace", group.get("device_namespace")));
     }
+    // ADR-0011 C-347: a CloudWatch resource of an AWS account connection (its region narrows the
+    // name, since two regions may hold a queue or a load balancer of the same name).
+    String awsResource = group.get("aws_resource");
+    if (awsResource != null) {
+      one(
+          ids,
+          EntityKind.AWS_RESOURCE,
+          filters("aws_resource", awsResource, "cloud_region", group.get("cloud_region")));
+    }
     String db = group.get("db_instance");
     if (db != null && dbEntity == null) {
       one(ids, EntityKind.DATABASE, filters("db_instance", db, null, null));

@@ -144,9 +144,10 @@ class HostTemplatesTest {
 
   @Test
   @DisplayName(
-      "T-SV-677e T-SV-812: the V049 inhibition, with nginx_5xx_rate added by V051 and the HTTP"
-          + " check and agent health templates added by V053, names every host template but"
-          + " host_down and the EC2 templates as targets, host_down as source, equal on host")
+      "T-SV-677e T-SV-812: the V049 inhibition, with nginx_5xx_rate added by V051, the HTTP"
+          + " check and agent health templates added by V053 and the CloudWatch agent templates"
+          + " added by V055 (C-347), names every host template but host_down and the EC2"
+          + " templates as targets, host_down as source, equal on host")
   void inhibition() throws IOException {
     String sql = resource("/db/pg/V049__host_agents.sql");
     int values = sql.indexOf("\"values\": [");
@@ -183,6 +184,23 @@ class HostTemplatesTest {
       assertThat(v053).contains("'" + k + "'");
     }
     keys.addAll(v053Keys);
+    String v055 = resource("/db/pg/V055__aws_cloudwatch_depth.sql");
+    assertThat(v055).contains("WHERE id = '686f7374-0000-4000-8000-000000000001'");
+    int added55 = v055.indexOf("'[\"ec2_disk_full\"");
+    assertThat(added55).isPositive();
+    Matcher b =
+        Pattern.compile("\"([a-z0-9_]+)\"")
+            .matcher(v055.substring(added55, v055.indexOf("]'::jsonb", added55)));
+    List<String> v055Keys = new ArrayList<>();
+    while (b.find()) {
+      v055Keys.add(b.group(1));
+    }
+    assertThat(v055Keys).containsExactly(AwsTemplates.EC2_DISK_FULL, AwsTemplates.EC2_MEMORY_HIGH);
+    // The guard names the same two keys: a rule that has them both is left as it is.
+    for (String k : v055Keys) {
+      assertThat(v055).contains("'" + k + "'");
+    }
+    keys.addAll(v055Keys);
     Set<String> expected = new LinkedHashSet<>();
     for (Template t : HostTemplates.all()) {
       if (!t.key().equals(HostTemplates.HOST_DOWN)) {
@@ -195,7 +213,9 @@ class HostTemplatesTest {
             "ec2_not_running",
             "ec2_scheduled_event",
             "ec2_cpu",
-            "ec2_cpu_credit"));
+            "ec2_cpu_credit",
+            "ec2_disk_full",
+            "ec2_memory_high"));
     assertThat(keys).containsExactlyInAnyOrderElementsOf(expected);
     assertThat(sql).contains("\"value\": \"host_down\"");
     assertThat(sql).contains("\"equal\": [\"host\"]");

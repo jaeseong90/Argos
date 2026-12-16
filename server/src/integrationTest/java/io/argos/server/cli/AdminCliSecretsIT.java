@@ -158,6 +158,10 @@ class AdminCliSecretsIT {
           case AWS_ACCOUNT_SECRET_KEY ->
               assertThat(new String(plain, StandardCharsets.UTF_8))
                   .isEqualTo(rows.awsAccountSecret());
+          // ADR-0011 C-346 (T-SV-922): the agent token a Java enrollment code keeps.
+          case ENROLLMENT_APP_TOKEN ->
+              assertThat(new String(plain, StandardCharsets.UTF_8))
+                  .isEqualTo(rows.enrollmentAppToken());
         }
       }
     }
@@ -308,6 +312,7 @@ class AdminCliSecretsIT {
               case INTEGRATION_AWS_SECRET -> "target_id = '" + other.integrationTargetId() + "'";
               case KAFKA_PASSWORD -> "id = '" + other.kafkaClusterId() + "'";
               case AWS_ACCOUNT_SECRET_KEY -> "id = '" + other.awsAccountId() + "'";
+              case ENROLLMENT_APP_TOKEN -> "id = '" + other.enrollmentCodeId() + "'";
             };
         try (PreparedStatement ps =
             c.prepareStatement(
